@@ -1,0 +1,51 @@
+# Project Context
+
+## Purpose
+
+Provide a factory-maintained equipment system that connects the equipment register, risk review, preventive maintenance plans, operator inspections, repair work orders, and foreman acceptance.
+
+## Scope
+
+### In scope
+
+- One factory, approximately 200 assets; first pilot approximately 80 critical assets.
+- Responsive web/PWA used on desktop and phones, deployed on the factory network.
+- Excel asset import, QR/search, configurable risk scoring, maintenance templates and triggers, MES runtime readings, inspection and repair workflows, in-app notifications, dashboards, exports, role permissions, audit, and backup/recovery readiness.
+
+### Out of scope
+
+- Multi-factory management, a native mobile application, spare-parts inventory/procurement, predictive maintenance, and automatic production-window scheduling.
+- A promised failure-reduction percentage before a reliable system baseline exists.
+
+## Technical shape
+
+- Language/runtime: Python 3.12 + Django 5.2 LTS modular monolith, selected as the local project baseline; production support compatibility remains subject to IT review.
+- Database: PostgreSQL 16 baseline; production server version must be confirmed by IT.
+- Main entry points: No application code exists yet.
+- Deployment: On-premises server and factory network; core workflows must not depend on external cloud services.
+- Dependency manager: `uv` with `pyproject.toml` and `uv.lock`; factory package sourcing/install policy remains subject to IT review.
+- Verification commands: `./scripts/codex-check` for project structure. Application commands will be recorded as the Django shell is implemented.
+
+## Domain vocabulary
+
+- **Equipment owner:** The named maintenance person who receives that asset's work orders directly.
+- **Preventive maintenance:** Planned maintenance triggered by a calendar schedule, MES runtime threshold, or either condition when dual-triggered.
+- **Inspection rectification:** A corrective work item raised by an inspection finding and handled separately from a failure event when production has not stopped.
+- **Failure event:** A maintenance-confirmed equipment failure; a failure can count even when production did not stop.
+- **Unplanned downtime:** Production recovery time minus the recorded stop time for a failure that stopped production.
+- **Execution completion:** The time maintenance staff finish work; this drives preventive-maintenance completion metrics.
+- **Foreman acceptance:** A separate review/close decision after execution completion.
+
+## Durable decisions
+
+- The selected delivery route is a custom responsive web/PWA hosted on the factory network.
+- Calendar plans advance on fixed planned dates and do not drift based on actual completion dates.
+- For dual-trigger maintenance, whichever trigger occurs first creates one work order. There may be at most one open work order per asset and maintenance task.
+- Risk score changes request plan review; they do not silently change an approved maintenance interval.
+- Python 3.12 + Django 5.2 LTS + PostgreSQL 16 is the approved project development baseline. Confirm production versions and dependency policy with IT before deployment.
+- MES interface details, risk scoring parameters, identity, notification cadence, attachment limits, and operational targets remain undecided and must be confirmed before implementation depends on them.
+
+## Source of truth
+
+- Product requirements: `docs/superpowers/specs/2026-11-30-equipment-maintenance-system-design.md`
+- Task backlog: `docs/superpowers/plans/2026-11-30-equipment-maintenance-backlog.md`
