@@ -1,4 +1,4 @@
-from django.test import SimpleTestCase
+from django.test import Client, SimpleTestCase
 
 
 class HealthEndpointTests(SimpleTestCase):
@@ -16,6 +16,8 @@ class HealthEndpointTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
 
     def test_healthz_rejects_post(self) -> None:
-        response = self.client.post("/healthz/")
+        csrf_enforcing_client = Client(enforce_csrf_checks=True)
+        response = csrf_enforcing_client.post("/healthz/")
 
         self.assertEqual(response.status_code, 405)
+        self.assertEqual(response.headers["Allow"], "GET")
