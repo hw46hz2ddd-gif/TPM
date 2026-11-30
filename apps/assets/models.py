@@ -34,16 +34,18 @@ class Asset(models.Model):
         ]
 
     def save(self, *args, **kwargs):
-        self.asset_code = self.asset_code.strip()
-        self.asset_code_key = normalize_asset_code(self.asset_code)
-
         update_fields = kwargs.get("update_fields")
         if update_fields is not None:
-            kwargs["update_fields"] = set(update_fields) | {
-                "asset_code",
-                "asset_code_key",
-                "updated_at",
-            }
+            update_fields = set(update_fields)
+            if "asset_code" in update_fields:
+                self.asset_code = self.asset_code.strip()
+                self.asset_code_key = normalize_asset_code(self.asset_code)
+                update_fields.update({"asset_code_key"})
+            update_fields.add("updated_at")
+            kwargs["update_fields"] = update_fields
+        else:
+            self.asset_code = self.asset_code.strip()
+            self.asset_code_key = normalize_asset_code(self.asset_code)
 
         super().save(*args, **kwargs)
 

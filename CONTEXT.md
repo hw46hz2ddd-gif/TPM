@@ -26,6 +26,7 @@ Provide a factory-maintained equipment system that connects the equipment regist
 - Dependency manager: `uv` with `pyproject.toml` and `uv.lock`; factory package sourcing/install policy remains subject to IT review.
 - Local base install: `uv sync --python 3.12`; enable the local register/import/QR extras with `uv sync --python 3.12 --extra equipment-register`. Dependency versions are recorded in `uv.lock`; production sourcing remains subject to IT approval.
 - Local database: PostgreSQL 16 is configured through `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, and `DB_PORT`. In local `DEBUG=true` mode the defaults target a developer-created `tpm_dev` database on `127.0.0.1:5432`; production mode requires all five values explicitly.
+- Public QR origin: production mode requires `ASSET_PUBLIC_ORIGIN` with the canonical HTTP(S) scheme and factory hostname (plus an optional port); local debug mode can use the current request origin.
 - Verification commands: `./scripts/codex-check` for project structure, `DEBUG=true uv run python manage.py check` for Django configuration, and `DEBUG=true uv run python manage.py test --settings=config.test_settings` for the full suite using in-memory SQLite.
 
 ## Domain vocabulary
@@ -47,6 +48,7 @@ Provide a factory-maintained equipment system that connects the equipment regist
 - Python 3.12 + Django 5.2 LTS + PostgreSQL 16 is the approved project development baseline. Confirm production versions and dependency policy with IT before deployment.
 - Equipment codes are displayed with their entered casing and made unique using a trimmed Unicode `casefold()` key; public profile routes use stable UUIDs.
 - The equipment XLSX importer accepts only `.xlsx`, reads the first sheet without evaluating formulas, uses `defusedxml`, and writes no assets if any row or header has an issue. Failed/successful import summaries and issue rows are retained in PostgreSQL.
+- QR links use `ASSET_PUBLIC_ORIGIN` in production so incoming Host headers or ports cannot change the printed destination; debug mode uses the request origin for local development.
 - The local equipment register and import/QR extras are not production-ready until IT sets the upload-size limit, approves package sourcing, and the project completes authentication, authorization, audit, and proxy/TLS configuration.
 - MES interface details, risk scoring parameters, identity, notification cadence, attachment limits, and operational targets remain undecided and must be confirmed before implementation depends on them.
 

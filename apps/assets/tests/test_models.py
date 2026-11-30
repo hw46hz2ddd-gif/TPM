@@ -43,6 +43,20 @@ class AssetModelTests(TestCase):
         self.assertEqual(asset.asset_code, "Pump-A")
         self.assertEqual(asset.asset_code_key, "pump-a")
 
+    def test_partial_save_does_not_restore_stale_asset_code(self):
+        asset = Asset.objects.create(**asset_values())
+        stale_instance = Asset.objects.get(pk=asset.pk)
+
+        asset.asset_code = "Pump-B"
+        asset.save(update_fields={"asset_code"})
+        stale_instance.location = "Room 2"
+        stale_instance.save(update_fields={"location"})
+
+        asset.refresh_from_db()
+        self.assertEqual(asset.asset_code, "Pump-B")
+        self.assertEqual(asset.asset_code_key, "pump-b")
+        self.assertEqual(asset.location, "Room 2")
+
     def test_casefolded_asset_code_is_unique(self):
         Asset.objects.create(**asset_values(asset_code="Straße-1"))
 

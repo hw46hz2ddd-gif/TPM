@@ -18,6 +18,7 @@ from apps.assets.models import (
 )
 
 logger = logging.getLogger(__name__)
+MAX_POSTGRES_INTEGER = 2_147_483_647
 
 CHINESE_HEADERS = {
     "asset_code": "设备编号",
@@ -102,6 +103,10 @@ def _is_blank(value) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
+def _cell_at(row, column_index):
+    return row[column_index] if column_index < len(row) else None
+
+
 def _read_workbook(uploaded_file: BinaryIO, filename: str):
     if PurePath(filename).suffix.casefold() != ".xlsx":
         raise InvalidWorkbook("只支持 .xlsx 格式的工作簿。", original_value=filename)
@@ -110,10 +115,25 @@ def _read_workbook(uploaded_file: BinaryIO, filename: str):
     try:
         with zipfile.ZipFile(uploaded_file) as archive:
             names = {name.replace("\\", "/").casefold() for name in archive.namelist()}
+            has_vba_part = "xl/vbaproject.bin" in names
+            content_types_name = next(
+                (name for name in archive.namelist() if name.casefold() == "[content_types].xml"),
+                None,
+            )
+            has_macro_content_type = False
+            if content_types_name is not None:
+                from defusedxml import ElementTree
+
+                content_types = ElementTree.fromstring(archive.read(content_types_name))
+                has_macro_content_type = any(
+                    "vbaproject" in element.attrib.get("ContentType", "").casefold()
+                    or "macroenabled" in element.attrib.get("ContentType", "").casefold()
+                    for element in content_types
+                )
     except (OSError, zipfile.BadZipFile, zipfile.LargeZipFile) as exc:
         raise InvalidWorkbook("无法打开工作簿，请检查文件格式。", original_value=filename) from exc
 
-    if "xl/vbaproject.bin" in names:
+    if has_vba_part or has_macro_content_type:
         raise InvalidWorkbook("不接受包含宏的工作簿。", original_value=filename)
 
     uploaded_file.seek(0)
@@ -143,7 +163,7 @@ def _parse_year(value) -> int | None:
         year = int(value.strip())
     else:
         return None
-    return year if year > 0 else None
+    return year if 0 < year <= MAX_POSTGRES_INTEGER else None
 
 
 def _parse_sheet(workbook) -> tuple[list[dict], list[ImportIssue]]:
@@ -151,6 +171,7 @@ def _parse_sheet(workbook) -> tuple[list[dict], list[ImportIssue]]:
         return [], [_issue(None, "file", "", "工作簿中没有工作表。")]
 
     sheet = workbook.worksheets[0]
+    sheet.reset_dimensions()
     header_row = next(sheet.iter_rows(min_row=1, max_row=1), None)
     if not header_row or all(_is_blank(cell.value) for cell in header_row):
         return [], [_issue(1, "header", "", "首个工作表缺少表头。")]
@@ -194,8 +215,8 @@ def _parse_sheet(workbook) -> tuple[list[dict], list[ImportIssue]]:
                     _issue(row_number, "header", cell.value, "数据所在列没有可识别的表头。")
                 )
         for field_name, column_index in columns.items():
-            cell = row[column_index]
-            if cell.data_type == "f":
+            cell = _cell_at(row, column_index)
+            if cell is not None and cell.data_type == "f":
                 row_issues.append(
                     _issue(row_number, field_name, cell.value, "不接受公式单元格，请填写静态值。")
                 )
@@ -204,7 +225,8 @@ def _parse_sheet(workbook) -> tuple[list[dict], list[ImportIssue]]:
             continue
 
         values: dict = {}
-        code_value = row[columns["asset_code"]].value
+        code_cell = _cell_at(row, columns["asset_code"])
+        code_value = code_cell.value if code_cell is not None else None
         code = "" if code_value is None else str(code_value).strip()
         if not code:
             row_issues.append(_issue(row_number, "asset_code", code_value, "设备编号不能为空。"))
@@ -222,7 +244,8 @@ def _parse_sheet(workbook) -> tuple[list[dict], list[ImportIssue]]:
         for field_name in REQUIRED_FIELDS:
             if field_name in {"asset_code", "commissioning_year"}:
                 continue
-            raw_value = row[columns[field_name]].value
+            cell = _cell_at(row, columns[field_name])
+            raw_value = cell.value if cell is not None else None
             value = "" if raw_value is None else str(raw_value).strip()
             if not value:
                 row_issues.append(
@@ -235,11 +258,12 @@ def _parse_sheet(workbook) -> tuple[list[dict], list[ImportIssue]]:
             else:
                 values[field_name] = value
 
-        raw_year = row[columns["commissioning_year"]].value
+        year_cell = _cell_at(row, columns["commissioning_year"])
+        raw_year = year_cell.value if year_cell is not None else None
         year = _parse_year(raw_year)
         if year is None:
             row_issues.append(
-                _issue(row_number, "commissioning_year", raw_year, "投用年份必须是大于 0 的整数。")
+                _issue(row_number, "commissioning_year", raw_year, "投用年份必须是有效的正整数。")
             )
         else:
             values["commissioning_year"] = year
@@ -247,7 +271,8 @@ def _parse_sheet(workbook) -> tuple[list[dict], list[ImportIssue]]:
         for field_name in TEXT_FIELDS:
             if field_name in REQUIRED_FIELDS:
                 continue
-            raw_value = row[columns[field_name]].value if field_name in columns else None
+            cell = _cell_at(row, columns[field_name]) if field_name in columns else None
+            raw_value = cell.value if cell is not None else None
             value = "" if raw_value is None else str(raw_value).strip()
             if len(value) > 255:
                 row_issues.append(

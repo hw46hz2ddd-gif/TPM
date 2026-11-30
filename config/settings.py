@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -38,6 +39,29 @@ ALLOWED_HOSTS = [
 ]
 if not DEBUG and not ALLOWED_HOSTS:
     raise ImproperlyConfigured("Set ALLOWED_HOSTS to the application host names.")
+
+ASSET_PUBLIC_ORIGIN = os.environ.get("ASSET_PUBLIC_ORIGIN", "").strip().rstrip("/")
+if ASSET_PUBLIC_ORIGIN:
+    try:
+        asset_public_origin_parts = urlsplit(ASSET_PUBLIC_ORIGIN)
+        asset_public_origin_parts.port
+    except ValueError as exc:
+        raise ImproperlyConfigured("ASSET_PUBLIC_ORIGIN must be a valid HTTP(S) origin.") from exc
+    if (
+        asset_public_origin_parts.scheme not in {"http", "https"}
+        or not asset_public_origin_parts.netloc
+        or not asset_public_origin_parts.hostname
+        or asset_public_origin_parts.username is not None
+        or asset_public_origin_parts.password is not None
+        or asset_public_origin_parts.path
+        or asset_public_origin_parts.query
+        or asset_public_origin_parts.fragment
+    ):
+        raise ImproperlyConfigured(
+            "ASSET_PUBLIC_ORIGIN must contain only an HTTP(S) scheme and host, with an optional port."
+        )
+elif not DEBUG:
+    raise ImproperlyConfigured("Set ASSET_PUBLIC_ORIGIN to the canonical factory web origin.")
 
 _database_defaults = {
     "DB_NAME": "tpm_dev",

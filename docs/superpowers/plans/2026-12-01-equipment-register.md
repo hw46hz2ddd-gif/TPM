@@ -20,7 +20,8 @@
 - Required asset fields are asset code, name, model, location, commissioning year, and owner name; missing values are never defaulted.
 - A workbook with any issue writes zero assets, records a failed batch and row/file issues, and offers a CSV report; a valid workbook inserts all rows in one transaction and never overwrites existing assets.
 - QR payloads contain only the full equipment-profile URL; the QR route returns SVG and uses the stable asset UUID.
-- Do not implement authentication, role permissions, a full edit audit trail, or factory deployment settings in this slice; production use remains blocked on the related project tasks.
+- Production QR URLs use the canonical `ASSET_PUBLIC_ORIGIN`; debug mode may use the request origin. Production proxy/TLS must be configured around the same canonical origin.
+- Do not implement authentication, role permissions, a full edit audit trail, or the broader factory deployment configuration in this slice; production use remains blocked on the related project tasks. The canonical QR-origin setting is required to prevent request headers changing printed destinations.
 
 ## Review Focus
 
@@ -28,7 +29,7 @@
 - Formula cells, macro-enabled files, malformed ZIP/XLSX files, and XML entity expansion must fail safely without partial asset writes — Task 3 tests each rejected input and verifies the batch issue and zero inserted assets.
 - Unknown, repeated, or missing headers and mixed valid/invalid rows must produce actionable row/header issues while preserving all-or-nothing import behavior — Task 3 tests header mapping and mixed-row rollback.
 - Imported values containing HTML or CSV formula prefixes must not execute in rendered pages or when opening the anomaly report in spreadsheet software — Task 2 and Task 3 test escaped HTML and neutralized CSV cells.
-- Host headers and asset codes must not alter the QR destination or SVG content — Task 2 tests a trusted request host, stable UUID destination, and absence of business fields from SVG.
+- Incoming Host headers and ports must not alter the production QR destination or SVG content — tests use a configured canonical origin, stable UUID destination, and absence of business fields from SVG.
 
 ---
 
@@ -122,7 +123,7 @@ Expected: FAIL because routes, forms, views, and templates do not exist.
 
 - [x] **Step 3: Implement shared form validation and register views**
   - Implement list/search, detail, create, update, and QR views using the route names in the Interfaces block.
-  - Generate QR with Segno SVG output; use `request.build_absolute_uri(reverse(...))` only for the destination.
+  - Generate QR with Segno SVG output; use `ASSET_PUBLIC_ORIGIN` in production and the request origin in local debug mode.
   - Add responsive templates with list columns, no-result state, create/edit errors, profile fields, and links to edit/QR.
 
 - [x] **Step 4: Run focused page tests**

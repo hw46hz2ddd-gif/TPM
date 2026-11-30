@@ -1,3 +1,5 @@
+from django.conf import settings
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -36,8 +38,13 @@ def asset_create(request: HttpRequest) -> HttpResponse:
     if request.method == "POST":
         form = AssetForm(request.POST)
         if form.is_valid():
-            asset = form.save()
-            return redirect("assets:detail", asset_id=asset.pk)
+            try:
+                with transaction.atomic():
+                    asset = form.save()
+            except IntegrityError:
+                form.add_error("asset_code", "设备编号已被其他操作占用，请修改后重试。")
+            else:
+                return redirect("assets:detail", asset_id=asset.pk)
     else:
         form = AssetForm()
     return render(request, "assets/asset_form.html", {"form": form, "asset": None})
@@ -49,8 +56,13 @@ def asset_update(request: HttpRequest, asset_id) -> HttpResponse:
     if request.method == "POST":
         form = AssetForm(request.POST, instance=asset)
         if form.is_valid():
-            form.save()
-            return redirect("assets:detail", asset_id=asset.pk)
+            try:
+                with transaction.atomic():
+                    form.save()
+            except IntegrityError:
+                form.add_error("asset_code", "设备编号已被其他操作占用，请修改后重试。")
+            else:
+                return redirect("assets:detail", asset_id=asset.pk)
     else:
         form = AssetForm(instance=asset)
     return render(request, "assets/asset_form.html", {"form": form, "asset": asset})
@@ -62,7 +74,8 @@ def asset_qr(request: HttpRequest, asset_id) -> HttpResponse:
 
     asset = get_object_or_404(Asset, pk=asset_id)
     profile_path = reverse("assets:detail", kwargs={"asset_id": asset.pk})
-    profile_url = request.build_absolute_uri(profile_path)
+    origin = settings.ASSET_PUBLIC_ORIGIN or request.build_absolute_uri("/").rstrip("/")
+    profile_url = f"{origin}{profile_path}"
     qr = segno.make_qr(profile_url)
     return HttpResponse(qr.svg_inline(scale=4), content_type="image/svg+xml")
 

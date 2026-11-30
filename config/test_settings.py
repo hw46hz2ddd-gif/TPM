@@ -7,3 +7,4 @@ DATABASES = {
     }
 }
 ALLOWED_HOSTS = ["testserver", "example.test"]
+ASSET_PUBLIC_ORIGIN = "https://example.test"

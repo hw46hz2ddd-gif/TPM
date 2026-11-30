@@ -1,5 +1,6 @@
 import csv
 import io
+import re
 import zipfile
 from unittest import mock
 
@@ -83,6 +84,25 @@ def workbook_with_macro_marker(content):
     return output.getvalue()
 
 
+def workbook_with_custom_macro_part(content):
+    source = io.BytesIO(content)
+    output = io.BytesIO()
+    with zipfile.ZipFile(source) as original, zipfile.ZipFile(output, "w") as copy:
+        for item in original.infolist():
+            value = original.read(item.filename)
+            if item.filename == "[Content_Types].xml":
+                declaration = (
+                    b'<Override PartName="/xl/workbook.xml" '
+                    b'ContentType="application/vnd.ms-excel.sheet.macroEnabled.main+xml"/>'
+                    b'<Override PartName="/xl/customMacro.bin" '
+                    b'ContentType="application/vnd.ms-office.vbaProject"/>'
+                )
+                value = value.replace(b"</Types>", declaration + b"</Types>")
+            copy.writestr(item, value)
+        copy.writestr("xl/customMacro.bin", b"macro marker")
+    return output.getvalue()
+
+
 def workbook_with_xml_entity(content):
     source = io.BytesIO(content)
     output = io.BytesIO()
@@ -101,7 +121,50 @@ def workbook_with_xml_entity(content):
     return output.getvalue()
 
 
+def workbook_with_understated_dimensions(content):
+    source = io.BytesIO(content)
+    output = io.BytesIO()
+    with zipfile.ZipFile(source) as original, zipfile.ZipFile(output, "w") as copy:
+        for item in original.infolist():
+            value = original.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                value, replacements = re.subn(
+                    rb'<dimension ref="[^"]+"',
+                    b'<dimension ref="A1:I2"',
+                    value,
+                    count=1,
+                )
+                if replacements != 1:
+                    raise AssertionError("expected an XLSX worksheet dimension")
+            copy.writestr(item, value)
+    return output.getvalue()
+
+
 class AssetWorkbookImportTests(TestCase):
+    def test_understated_sheet_dimensions_do_not_skip_trailing_invalid_rows(self):
+        invalid_row = ("P-200", "Bad row", "M-2", "", "20xx", "Owner", "Line B", "Cooling", "Works")
+        content = workbook_with_understated_dimensions(xlsx_bytes(rows=(VALID_ROW, invalid_row)))
+
+        batch = import_asset_workbook(upload(content), filename="understated-dimensions.xlsx")
+
+        self.assertEqual(batch.status, AssetImportBatch.Status.FAILED)
+        self.assertEqual(batch.imported_count, 0)
+        self.assertEqual(Asset.objects.count(), 0)
+        self.assertTrue(
+            batch.issues.filter(row_number=3, field_name="location").exists()
+        )
+
+    def test_blank_trailing_optional_cells_are_treated_as_empty(self):
+        batch = import_asset_workbook(
+            upload(xlsx_bytes(rows=(VALID_ROW[:6],))), filename="blank-optionals.xlsx"
+        )
+
+        self.assertEqual(batch.status, AssetImportBatch.Status.SUCCESS)
+        asset = Asset.objects.get()
+        self.assertEqual(asset.production_line, "")
+        self.assertEqual(asset.process, "")
+        self.assertEqual(asset.manufacturer, "")
+
     def test_valid_workbook_imports_every_row_and_records_success_batch(self):
         content = xlsx_bytes(
             rows=(VALID_ROW, ("F-200", "Axial fan", "AF-20", "Room 2", 2021, "Zhang Min", "Line B", "Air", "Works"))
@@ -144,6 +207,16 @@ class AssetWorkbookImportTests(TestCase):
         self.assertTrue(any(issue.row_number == 3 and issue.field_name == "location" for issue in issues))
         self.assertTrue(any(issue.row_number == 3 and issue.field_name == "commissioning_year" for issue in issues))
         self.assertTrue(any(issue.row_number == 4 and issue.field_name == "commissioning_year" for issue in issues))
+
+    def test_commissioning_year_outside_database_integer_range_is_reported(self):
+        row = ("P-100", "Cooling pump", "CP-100", "Room 1", 2_147_483_648, "Li Wei", None, None, None)
+
+        batch = import_asset_workbook(upload(xlsx_bytes(rows=(row,))), filename="large-year.xlsx")
+
+        self.assertEqual(batch.status, AssetImportBatch.Status.FAILED)
+        self.assertEqual(batch.imported_count, 0)
+        self.assertEqual(Asset.objects.count(), 0)
+        self.assertEqual(batch.issues.get().field_name, "commissioning_year")
 
     def test_database_duplicate_and_casefolded_file_duplicate_are_reported(self):
         Asset.objects.create(
@@ -192,6 +265,7 @@ class AssetWorkbookImportTests(TestCase):
             (b"plain text", "assets.csv"),
             (valid, "assets.xlsm"),
             (workbook_with_macro_marker(valid), "macro-marker.xlsx"),
+            (workbook_with_custom_macro_part(valid), "custom-macro-part.xlsx"),
             (workbook_with_formula(), "formula.xlsx"),
             (b"not a workbook", "corrupt.xlsx"),
             (workbook_with_xml_entity(valid), "xml-entity.xlsx"),

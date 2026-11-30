@@ -16,7 +16,7 @@ uv sync --python 3.12 --extra equipment-register
 
 The `equipment-register` extra enables local XLSX parsing and SVG QR generation. Factory IT must approve package sourcing and installation before production use.
 
-For a local development run, set `DEBUG=true`. The development settings use a local-only secret key and default PostgreSQL connection values (`tpm_dev` at `127.0.0.1:5432`). Override them with `SECRET_KEY`, `ALLOWED_HOSTS`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, and `DB_PORT` as needed. Create the local database/user before running migrations.
+For a local development run, set `DEBUG=true`. The development settings use a local-only secret key and default PostgreSQL connection values (`tpm_dev` at `127.0.0.1:5432`). Override them with `SECRET_KEY`, `ALLOWED_HOSTS`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, and `DB_PORT` as needed. Create the local database/user before running migrations. Local QR links use the current request origin; production must set `ASSET_PUBLIC_ORIGIN` to the canonical factory web origin (for example `https://tpm.factory.example`).
 
 ```sh
 export DEBUG=true
@@ -33,7 +33,7 @@ The complete local test suite uses an in-memory SQLite database:
 env DEBUG=true uv run python manage.py test --settings=config.test_settings
 ```
 
-Production deployment must configure the factory upload-size limit, dependency source, identity/roles/audit, and trusted proxy/TLS host. These are not set by local defaults.
+Production deployment must configure the factory upload-size limit, dependency source, identity/roles/audit, `ASSET_PUBLIC_ORIGIN`, and trusted proxy/TLS host. These are not set by local defaults.
 
 `runserver` is for local development only. Production requires an IT-supported WSGI/ASGI application server, production secrets and database environment variables, HTTPS termination, and the approved factory deployment configuration.
 

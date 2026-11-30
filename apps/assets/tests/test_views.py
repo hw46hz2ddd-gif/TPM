@@ -1,6 +1,9 @@
-from django.test import TestCase
-from django.urls import reverse
+from unittest import mock
+
 import segno
+from django.db import IntegrityError
+from django.test import TestCase, override_settings
+from django.urls import reverse
 
 from apps.assets.models import Asset
 
@@ -83,6 +86,32 @@ class AssetFormAndViewTests(TestCase):
         )
         self.assertEqual(edit_response.status_code, 302)
 
+    def test_create_reports_code_collision_when_database_rejects_racing_save(self):
+        with mock.patch.object(Asset, "save", side_effect=IntegrityError("unique collision")):
+            response = self.client.post(reverse("assets:create"), form_values())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("asset_code", response.context["form"].errors)
+
+    def test_update_reports_code_collision_when_database_rejects_racing_save(self):
+        asset = Asset.objects.create(
+            asset_code="P-101",
+            name="Water pump",
+            model="A1",
+            location="North",
+            commissioning_year=2024,
+            owner_name="Owner A",
+        )
+
+        with mock.patch.object(Asset, "save", side_effect=IntegrityError("unique collision")):
+            response = self.client.post(
+                reverse("assets:update", kwargs={"asset_id": asset.pk}),
+                form_values(asset_code="P-102"),
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("asset_code", response.context["form"].errors)
+
     def test_asset_search_matches_code_name_and_location(self):
         code_match = Asset.objects.create(
             asset_code="P-101",
@@ -154,6 +183,28 @@ class AssetFormAndViewTests(TestCase):
             HTTP_HOST="untrusted.example",
         )
         self.assertEqual(invalid_host_response.status_code, 400)
+
+    @override_settings(ASSET_PUBLIC_ORIGIN="https://factory.example")
+    def test_qr_uses_configured_public_origin_instead_of_incoming_host_and_port(self):
+        asset = Asset.objects.create(
+            asset_code="P-102",
+            name="Air pump",
+            model="A2",
+            location="South",
+            commissioning_year=2024,
+            owner_name="Owner B",
+        )
+        detail_path = reverse("assets:detail", kwargs={"asset_id": asset.pk})
+
+        response = self.client.get(
+            reverse("assets:qr", kwargs={"asset_id": asset.pk}),
+            secure=True,
+            HTTP_HOST="example.test:4444",
+        )
+
+        expected_svg = segno.make_qr(f"https://factory.example{detail_path}").svg_inline(scale=4)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content.decode(), expected_svg)
 
     def test_asset_values_are_html_escaped(self):
         asset = Asset.objects.create(
