@@ -1,0 +1,48 @@
+import uuid
+
+from django.core.validators import MinValueValidator
+from django.db import models
+
+
+def normalize_asset_code(value: str) -> str:
+    """Return the case-insensitive comparison key for an asset code."""
+    return value.strip().casefold()
+
+
+class Asset(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    asset_code = models.CharField(max_length=255)
+    asset_code_key = models.TextField(unique=True, editable=False)
+    name = models.CharField(max_length=255)
+    model = models.CharField(max_length=255)
+    location = models.CharField(max_length=255)
+    commissioning_year = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    owner_name = models.CharField(max_length=255)
+    production_line = models.CharField(max_length=255, blank=True)
+    process = models.CharField(max_length=255, blank=True)
+    manufacturer = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("asset_code_key",)
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(commissioning_year__gt=0),
+                name="assets_commissioning_year_positive",
+            )
+        ]
+
+    def save(self, *args, **kwargs):
+        self.asset_code = self.asset_code.strip()
+        self.asset_code_key = normalize_asset_code(self.asset_code)
+
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            kwargs["update_fields"] = set(update_fields) | {
+                "asset_code",
+                "asset_code_key",
+                "updated_at",
+            }
+
+        super().save(*args, **kwargs)
