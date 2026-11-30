@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ asset.asset_code }} - 设备档案</title>
+  <style>
+    body { color: #17212b; font: 16px/1.5 system-ui, sans-serif; margin: 0; }
+    main { margin: 0 auto; max-width: 760px; padding: 1.25rem; }
+    dl { display: grid; grid-template-columns: minmax(8rem, 12rem) 1fr; gap: .45rem 1rem; }
+    dt { font-weight: 650; } dd { margin: 0; overflow-wrap: anywhere; }
+    a { color: #075a9c; } .actions { display: flex; flex-wrap: wrap; gap: 1rem; }
+    @media (max-width: 520px) { dl { grid-template-columns: 1fr; gap: .2rem; } dd { margin-bottom: .7rem; } }
+  </style>
+</head>
+<body>
+<main>
+  <p><a href="{% url 'assets:list' %}">返回设备台账</a></p>
+  <h1>{{ asset.name }}</h1>
+  <dl>
+    <dt>设备编号</dt><dd>{{ asset.asset_code }}</dd>
+    <dt>型号</dt><dd>{{ asset.model }}</dd>
+    <dt>位置</dt><dd>{{ asset.location }}</dd>
+    <dt>投用年份</dt><dd>{{ asset.commissioning_year }}</dd>
+    <dt>设备责任人</dt><dd>{{ asset.owner_name }}</dd>
+    <dt>所属产线</dt><dd>{{ asset.production_line|default:"—" }}</dd>
+    <dt>所属工序</dt><dd>{{ asset.process|default:"—" }}</dd>
+    <dt>制造商</dt><dd>{{ asset.manufacturer|default:"—" }}</dd>
+  </dl>
+  <div class="actions">
+    <a href="{% url 'assets:update' asset_id=asset.pk %}">编辑设备</a>
+    <a href="{% url 'assets:qr' asset_id=asset.pk %}">查看二维码 SVG</a>
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>设备台账</title>
+  <style>
+    body { color: #17212b; font: 16px/1.5 system-ui, sans-serif; margin: 0; }
+    main { margin: 0 auto; max-width: 1100px; padding: 1.25rem; }
+    header { align-items: center; display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; }
+    form { align-items: end; display: flex; flex-wrap: wrap; gap: .6rem; margin: 1.5rem 0; }
+    label { display: grid; flex: 1 1 15rem; gap: .3rem; }
+    input, button, a.button { font: inherit; min-height: 2.5rem; padding: .35rem .7rem; }
+    a { color: #075a9c; }
+    a.button { background: #075a9c; border-radius: .25rem; color: white; display: inline-flex; align-items: center; text-decoration: none; }
+    .table-wrap { overflow-x: auto; }
+    table { border-collapse: collapse; min-width: 720px; width: 100%; }
+    th, td { border-bottom: 1px solid #cbd3db; padding: .7rem; text-align: left; }
+    @media (max-width: 600px) { main { padding: .8rem; } header { align-items: flex-start; flex-direction: column; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>设备台账</h1>
+    <a class="button" href="{% url 'assets:create' %}">新增设备</a>
+  </header>
+  <form method="get" action="{% url 'assets:list' %}" role="search">
+    <label for="q">搜索设备编号、名称或位置
+      <input id="q" name="q" type="search" value="{{ query }}" autocomplete="off">
+    </label>
+    <button type="submit">搜索</button>
+  </form>
+  {% if assets %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>设备编号</th><th>设备名称</th><th>型号</th><th>位置</th><th>投用年份</th><th>设备责任人</th><th>所属产线</th></tr>
+        </thead>
+        <tbody>
+          {% for asset in assets %}
+            <tr>
+              <td><a href="{% url 'assets:detail' asset_id=asset.pk %}">{{ asset.asset_code }}</a></td>
+              <td>{{ asset.name }}</td><td>{{ asset.model }}</td><td>{{ asset.location }}</td>
+              <td>{{ asset.commissioning_year }}</td><td>{{ asset.owner_name }}</td><td>{{ asset.production_line|default:"—" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p>没有匹配的设备记录。</p>
+  {% endif %}
+</main>
+</body>
+</html>

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if asset %}编辑设备{% else %}新增设备{% endif %}</title>
+  <style>
+    body { color: #17212b; font: 16px/1.5 system-ui, sans-serif; margin: 0; }
+    main { margin: 0 auto; max-width: 680px; padding: 1.25rem; }
+    form p { display: grid; gap: .3rem; margin: .9rem 0; }
+    input { box-sizing: border-box; font: inherit; max-width: 100%; min-height: 2.5rem; padding: .4rem; width: 100%; }
+    button { font: inherit; min-height: 2.6rem; padding: .4rem .9rem; }
+    a { color: #075a9c; } .errorlist { color: #a12525; margin: 0; padding-left: 1.3rem; }
+  </style>
+</head>
+<body>
+<main>
+  <p><a href="{% if asset %}{% url 'assets:detail' asset_id=asset.pk %}{% else %}{% url 'assets:list' %}{% endif %}">返回</a></p>
+  <h1>{% if asset %}编辑设备{% else %}新增设备{% endif %}</h1>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">保存</button>
+  </form>
+</main>
+</body>
+</html>
