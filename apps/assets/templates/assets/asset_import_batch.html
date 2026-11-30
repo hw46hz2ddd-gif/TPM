@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>设备导入结果</title>
+  <style>
+    body { color: #17212b; font: 16px/1.5 system-ui, sans-serif; margin: 0; }
+    main { margin: 0 auto; max-width: 900px; padding: 1.25rem; }
+    .summary { background: #f1f5f8; padding: 1rem; }
+    .table-wrap { overflow-x: auto; }
+    table { border-collapse: collapse; min-width: 620px; width: 100%; }
+    th, td { border-bottom: 1px solid #cbd3db; padding: .65rem; text-align: left; vertical-align: top; }
+    td { overflow-wrap: anywhere; }
+    a { color: #075a9c; }
+  </style>
+</head>
+<body>
+<main>
+  <p><a href="{% url 'assets:list' %}">返回设备台账</a></p>
+  <h1>导入结果</h1>
+  <section class="summary" aria-label="批次摘要">
+    <p>文件：{{ batch.uploaded_filename }}</p>
+    <p>状态：{% if batch.status == "success" %}导入成功{% elif batch.status == "failed" %}导入失败{% else %}处理中{% endif %}</p>
+    <p>已导入：{{ batch.imported_count }} 台；异常：{{ batch.issue_count }} 项</p>
+    {% if batch.issue_count %}<p><a href="{% url 'assets:import_report' batch_id=batch.pk %}">下载异常 CSV</a></p>{% endif %}
+  </section>
+  {% if batch.issues.all %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Excel 行号</th><th>字段</th><th>原始值</th><th>原因</th></tr></thead>
+        <tbody>
+          {% for issue in batch.issues.all %}
+            <tr>
+              <td>{{ issue.row_number|default:"—" }}</td>
+              <td>{{ issue.field_name }}</td>
+              <td>{{ issue.original_value }}</td>
+              <td>{{ issue.reason }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</main>
+</body>
+</html>

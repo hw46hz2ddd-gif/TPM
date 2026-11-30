@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>导入设备台账</title>
+  <style>
+    body { color: #17212b; font: 16px/1.5 system-ui, sans-serif; margin: 0; }
+    main { margin: 0 auto; max-width: 680px; padding: 1.25rem; }
+    form { display: grid; gap: 1rem; margin-top: 1.5rem; }
+    input, button { box-sizing: border-box; font: inherit; max-width: 100%; min-height: 2.6rem; padding: .4rem; }
+    a { color: #075a9c; }
+  </style>
+</head>
+<body>
+<main>
+  <p><a href="{% url 'assets:list' %}">返回设备台账</a></p>
+  <h1>导入设备台账</h1>
+  <p>下载标准模板，按首个工作表的表头填写设备资料。导入会先校验整张表；有异常时不会写入任何设备。</p>
+  <p><a href="{% url 'assets:template' %}">下载 XLSX 模板</a></p>
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">上传并校验</button>
+  </form>
+</main>
+</body>
+</html>

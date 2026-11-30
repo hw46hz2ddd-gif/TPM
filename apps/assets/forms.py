@@ -38,3 +38,7 @@ class AssetForm(forms.ModelForm):
         if matches.exists():
             raise ValidationError("设备编号已存在。")
         return asset_code
+
+
+class AssetImportForm(forms.Form):
+    workbook = forms.FileField(label="选择 XLSX 文件")

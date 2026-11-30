@@ -4,8 +4,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_GET
 
-from apps.assets.forms import AssetForm
-from apps.assets.models import Asset
+from apps.assets.forms import AssetForm, AssetImportForm
+from apps.assets.models import Asset, AssetImportBatch
 
 
 @require_GET
@@ -65,3 +65,46 @@ def asset_qr(request: HttpRequest, asset_id) -> HttpResponse:
     profile_url = request.build_absolute_uri(profile_path)
     qr = segno.make_qr(profile_url)
     return HttpResponse(qr.svg_inline(scale=4), content_type="image/svg+xml")
+
+
+@require_http_methods(["GET", "POST"])
+def asset_import(request: HttpRequest) -> HttpResponse:
+    if request.method == "POST":
+        form = AssetImportForm(request.POST, request.FILES)
+        if form.is_valid():
+            from apps.assets.services.imports import import_asset_workbook
+
+            uploaded_file = form.cleaned_data["workbook"]
+            batch = import_asset_workbook(uploaded_file, filename=uploaded_file.name)
+            return redirect("assets:import_batch", batch_id=batch.pk)
+    else:
+        form = AssetImportForm()
+    return render(request, "assets/asset_import.html", {"form": form})
+
+
+@require_GET
+def asset_import_template(request: HttpRequest) -> HttpResponse:
+    from apps.assets.services.imports import build_asset_template
+
+    response = HttpResponse(
+        build_asset_template(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = 'attachment; filename="equipment-template.xlsx"'
+    return response
+
+
+@require_GET
+def asset_import_batch(request: HttpRequest, batch_id) -> HttpResponse:
+    batch = get_object_or_404(AssetImportBatch, pk=batch_id)
+    return render(request, "assets/asset_import_batch.html", {"batch": batch})
+
+
+@require_GET
+def asset_import_report(request: HttpRequest, batch_id) -> HttpResponse:
+    from apps.assets.services.imports import build_import_report
+
+    batch = get_object_or_404(AssetImportBatch, pk=batch_id)
+    response = HttpResponse(build_import_report(batch), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="import-report-{batch.pk}.csv"'
+    return response

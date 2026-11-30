@@ -23,7 +23,10 @@
 <main>
   <header>
     <h1>设备台账</h1>
-    <a class="button" href="{% url 'assets:create' %}">新增设备</a>
+    <nav aria-label="设备台账操作">
+      <a class="button" href="{% url 'assets:create' %}">新增设备</a>
+      <a href="{% url 'assets:import' %}">导入 XLSX</a>
+    </nav>
   </header>
   <form method="get" action="{% url 'assets:list' %}" role="search">
     <label for="q">搜索设备编号、名称或位置

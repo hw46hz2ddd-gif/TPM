@@ -46,3 +46,32 @@ class Asset(models.Model):
             }
 
         super().save(*args, **kwargs)
+
+
+class AssetImportBatch(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "处理中"
+        SUCCESS = "success", "成功"
+        FAILED = "failed", "失败"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    uploaded_filename = models.TextField()
+    status = models.CharField(max_length=10, choices=Status.choices)
+    imported_count = models.PositiveIntegerField(default=0)
+    issue_count = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+
+
+class AssetImportIssue(models.Model):
+    batch = models.ForeignKey(
+        AssetImportBatch,
+        on_delete=models.CASCADE,
+        related_name="issues",
+    )
+    row_number = models.PositiveIntegerField(null=True, blank=True)
+    field_name = models.CharField(max_length=255, blank=True)
+    original_value = models.TextField(blank=True)
+    reason = models.TextField()
