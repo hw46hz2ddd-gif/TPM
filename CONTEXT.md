@@ -21,12 +21,12 @@ Provide a factory-maintained equipment system that connects the equipment regist
 
 - Language/runtime: Python 3.12 + Django 5.2 LTS modular monolith, selected as the local project baseline; production support compatibility remains subject to IT review.
 - Database: PostgreSQL 16 baseline; production server version must be confirmed by IT.
-- Main entry points: No application code exists yet.
+- Main entry points: `config/urls.py` routes `/healthz/` and `apps.assets.urls`; the initial equipment register lives in `apps.assets`.
 - Deployment: On-premises server and factory network; core workflows must not depend on external cloud services.
 - Dependency manager: `uv` with `pyproject.toml` and `uv.lock`; factory package sourcing/install policy remains subject to IT review.
-- Local install: `uv sync --python 3.12`; dependencies and exact versions are recorded in `uv.lock`.
+- Local base install: `uv sync --python 3.12`; enable the local register/import/QR extras with `uv sync --python 3.12 --extra equipment-register`. Dependency versions are recorded in `uv.lock`; production sourcing remains subject to IT approval.
 - Local database: PostgreSQL 16 is configured through `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, and `DB_PORT`. In local `DEBUG=true` mode the defaults target a developer-created `tpm_dev` database on `127.0.0.1:5432`; production mode requires all five values explicitly.
-- Verification commands: `./scripts/codex-check` for project structure and `DEBUG=true uv run python manage.py check` for Django configuration.
+- Verification commands: `./scripts/codex-check` for project structure, `DEBUG=true uv run python manage.py check` for Django configuration, and `DEBUG=true uv run python manage.py test --settings=config.test_settings` for the full suite using in-memory SQLite.
 
 ## Domain vocabulary
 
@@ -45,9 +45,14 @@ Provide a factory-maintained equipment system that connects the equipment regist
 - For dual-trigger maintenance, whichever trigger occurs first creates one work order. There may be at most one open work order per asset and maintenance task.
 - Risk score changes request plan review; they do not silently change an approved maintenance interval.
 - Python 3.12 + Django 5.2 LTS + PostgreSQL 16 is the approved project development baseline. Confirm production versions and dependency policy with IT before deployment.
+- Equipment codes are displayed with their entered casing and made unique using a trimmed Unicode `casefold()` key; public profile routes use stable UUIDs.
+- The equipment XLSX importer accepts only `.xlsx`, reads the first sheet without evaluating formulas, uses `defusedxml`, and writes no assets if any row or header has an issue. Failed/successful import summaries and issue rows are retained in PostgreSQL.
+- The local equipment register and import/QR extras are not production-ready until IT sets the upload-size limit, approves package sourcing, and the project completes authentication, authorization, audit, and proxy/TLS configuration.
 - MES interface details, risk scoring parameters, identity, notification cadence, attachment limits, and operational targets remain undecided and must be confirmed before implementation depends on them.
 
 ## Source of truth
 
 - Product requirements: `docs/superpowers/specs/2026-11-30-equipment-maintenance-system-design.md`
+- Equipment-register slice design: `docs/superpowers/specs/2026-12-01-equipment-register-design.md`
+- Equipment-register implementation plan: `docs/superpowers/plans/2026-12-01-equipment-register.md`
 - Task backlog: `docs/superpowers/plans/2026-11-30-equipment-maintenance-backlog.md`

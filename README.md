@@ -11,8 +11,10 @@ The requirements, approved architecture, and implementation backlog are in `docs
 Install Python 3.12 and `uv`, then install the locked dependencies:
 
 ```sh
-uv sync --python 3.12
+uv sync --python 3.12 --extra equipment-register
 ```
+
+The `equipment-register` extra enables local XLSX parsing and SVG QR generation. Factory IT must approve package sourcing and installation before production use.
 
 For a local development run, set `DEBUG=true`. The development settings use a local-only secret key and default PostgreSQL connection values (`tpm_dev` at `127.0.0.1:5432`). Override them with `SECRET_KEY`, `ALLOWED_HOSTS`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, and `DB_PORT` as needed. Create the local database/user before running migrations.
 
@@ -22,6 +24,16 @@ uv run python manage.py check
 uv run python manage.py migrate
 uv run python manage.py runserver
 ```
+
+Open `http://127.0.0.1:8000/assets/` for the register, or `/assets/import/` to download the XLSX template and import a workbook. Device profiles expose their SVG QR at `/assets/<uuid>/qr.svg`. Imports accept the documented Chinese headers or their English `snake_case` aliases; any invalid row blocks the entire batch and provides an anomaly CSV.
+
+The complete local test suite uses an in-memory SQLite database:
+
+```sh
+env DEBUG=true uv run python manage.py test --settings=config.test_settings
+```
+
+Production deployment must configure the factory upload-size limit, dependency source, identity/roles/audit, and trusted proxy/TLS host. These are not set by local defaults.
 
 `runserver` is for local development only. Production requires an IT-supported WSGI/ASGI application server, production secrets and database environment variables, HTTPS termination, and the approved factory deployment configuration.
 
