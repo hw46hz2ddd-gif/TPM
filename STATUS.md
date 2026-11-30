@@ -1,6 +1,6 @@
 # Project Status
 
-Status: first implementation plan ready for review
+Status: Django project shell established; liveness endpoint is next
 Last updated: 2026-11-30
 
 ## Current baseline
@@ -13,10 +13,11 @@ Last updated: 2026-11-30
 - User approved the architecture design and confirmed the failure-date and attachment decisions.
 - Drafted the first implementation plan for project skeleton and `/healthz/` liveness endpoint.
 - Selected Python 3.12, Django 5.2 LTS, PostgreSQL 16, and uv as the local project baseline; production compatibility remains for IT confirmation.
+- Added the runnable Django project skeleton with environment-based settings and PostgreSQL as its business database.
 
 ## Next task
 
-Create the Django project skeleton using the recorded runtime baseline, then implement and verify `/healthz/`.
+Implement and verify the database-independent `GET /healthz/` endpoint.
 
 ## Blockers
 
@@ -27,4 +28,6 @@ Create the Django project skeleton using the recorded runtime baseline, then imp
 ## Verification
 
 - Project structural check: PASS (`./scripts/codex-check`, 2026-11-30).
-- Application checks: unavailable until the stack and first application slice are established.
+- `uv sync --python 3.12`: PASS (Django 5.2.19 and psycopg 3.3.9 locked).
+- `DEBUG=true uv run --python <Python 3.12> python manage.py check`: PASS (`System check identified no issues (0 silenced).`).
+- `./scripts/codex-check`: PASS (`codex-check: PASS`).

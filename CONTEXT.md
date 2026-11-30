@@ -24,7 +24,9 @@ Provide a factory-maintained equipment system that connects the equipment regist
 - Main entry points: No application code exists yet.
 - Deployment: On-premises server and factory network; core workflows must not depend on external cloud services.
 - Dependency manager: `uv` with `pyproject.toml` and `uv.lock`; factory package sourcing/install policy remains subject to IT review.
-- Verification commands: `./scripts/codex-check` for project structure. Application commands will be recorded as the Django shell is implemented.
+- Local install: `uv sync --python 3.12`; dependencies and exact versions are recorded in `uv.lock`.
+- Local database: PostgreSQL 16 is configured through `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, and `DB_PORT`. In local `DEBUG=true` mode the defaults target a developer-created `tpm_dev` database on `127.0.0.1:5432`; production mode requires all five values explicitly.
+- Verification commands: `./scripts/codex-check` for project structure and `DEBUG=true uv run python manage.py check` for Django configuration.
 
 ## Domain vocabulary
 
