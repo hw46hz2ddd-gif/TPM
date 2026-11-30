@@ -1,6 +1,6 @@
 # Project Status
 
-Status: Django project shell established; liveness endpoint is next
+Status: initial Django shell and liveness endpoint implemented
 Last updated: 2026-11-30
 
 ## Current baseline
@@ -14,10 +14,11 @@ Last updated: 2026-11-30
 - Drafted the first implementation plan for project skeleton and `/healthz/` liveness endpoint.
 - Selected Python 3.12, Django 5.2 LTS, PostgreSQL 16, and uv as the local project baseline; production compatibility remains for IT confirmation.
 - Added the runnable Django project skeleton with environment-based settings and PostgreSQL as its business database.
+- Added `GET /healthz/`, returning only `{"status":"ok"}` without checking PostgreSQL or MES; non-GET requests receive HTTP 405.
 
 ## Next task
 
-Implement and verify the database-independent `GET /healthz/` endpoint.
+Plan the first equipment-register slice: asset model, Excel import anomaly report, search, and QR routing.
 
 ## Blockers
 
@@ -30,4 +31,6 @@ Implement and verify the database-independent `GET /healthz/` endpoint.
 - Project structural check: PASS (`./scripts/codex-check`, 2026-11-30).
 - `uv sync --python 3.12`: PASS (Django 5.2.19 and psycopg 3.3.9 locked).
 - `DEBUG=true uv run --python <Python 3.12> python manage.py check`: PASS (`System check identified no issues (0 silenced).`).
+- `DEBUG=true uv run --python <Python 3.12> python manage.py test apps.core.tests.test_health --verbosity 2`: PASS (3 tests).
+- `DEBUG=true uv run --python <Python 3.12> python manage.py test --verbosity 2`: PASS (3 tests).
 - `./scripts/codex-check`: PASS (`codex-check: PASS`).
