@@ -140,6 +140,7 @@ class WorkOrderTransitionTestBase(TestCase):
             work_order_id=work_order.pk,
             to_status=WorkOrder.Status.IN_PROGRESS,
             actor=self.maintainer,
+            expected_state_version=work_order.state_version,
         )
 
     def submit_order(self, work_order, *, completed_at):
@@ -147,6 +148,7 @@ class WorkOrderTransitionTestBase(TestCase):
             work_order_id=work_order.pk,
             to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
             actor=self.maintainer,
+            expected_state_version=work_order.state_version,
             execution_completed_at=completed_at,
         )
 
@@ -160,6 +162,7 @@ class WorkOrderTransitionBehaviorTests(WorkOrderTransitionTestBase):
             work_order_id=work_order.pk,
             to_status=WorkOrder.Status.IN_PROGRESS,
             actor=self.maintainer,
+            expected_state_version=work_order.state_version,
             occurred_at=occurred_at,
         )
 
@@ -187,6 +190,7 @@ class WorkOrderTransitionBehaviorTests(WorkOrderTransitionTestBase):
                     work_order_id=work_order.pk,
                     to_status=WorkOrder.Status.WITHDRAWN,
                     actor=self.maintainer,
+                    expected_state_version=work_order.state_version,
                     reason="  request cancelled  ",
                 )
 
@@ -228,6 +232,7 @@ class WorkOrderTransitionBehaviorTests(WorkOrderTransitionTestBase):
             work_order_id=work_order.pk,
             to_status=WorkOrder.Status.IN_PROGRESS,
             actor=self.foreman,
+            expected_state_version=work_order.state_version,
             reason="  incomplete record  ",
         )
 
@@ -255,6 +260,7 @@ class WorkOrderTransitionBehaviorTests(WorkOrderTransitionTestBase):
             work_order_id=work_order.pk,
             to_status=WorkOrder.Status.IN_PROGRESS,
             actor=self.foreman,
+            expected_state_version=work_order.state_version,
             reason="rework required",
         )
 
@@ -285,6 +291,7 @@ class WorkOrderTransitionBehaviorTests(WorkOrderTransitionTestBase):
             work_order_id=work_order.pk,
             to_status=WorkOrder.Status.CLOSED,
             actor=self.foreman,
+            expected_state_version=work_order.state_version,
             occurred_at=accepted_at,
         )
 
@@ -321,8 +328,12 @@ class WorkOrderTransitionBehaviorTests(WorkOrderTransitionTestBase):
 class WorkOrderTransitionRejectionTests(WorkOrderTransitionTestBase):
     def assert_rejected_without_writes(self, work_order, **transition_values):
         work_order.refresh_from_db()
+        transition_values.setdefault(
+            "expected_state_version", work_order.state_version
+        )
         original = (
             work_order.status,
+            work_order.state_version,
             work_order.execution_completed_at,
             work_order.accepted_by_id,
             work_order.accepted_at,
@@ -335,6 +346,7 @@ class WorkOrderTransitionRejectionTests(WorkOrderTransitionTestBase):
         work_order.refresh_from_db()
         current = (
             work_order.status,
+            work_order.state_version,
             work_order.execution_completed_at,
             work_order.accepted_by_id,
             work_order.accepted_at,
@@ -424,6 +436,46 @@ class WorkOrderTransitionRejectionTests(WorkOrderTransitionTestBase):
                     to_status=WorkOrder.Status.PENDING,
                     actor=self.maintainer,
                 )
+
+    def test_stale_revision_cannot_close_a_resubmitted_work_order(self):
+        first_completion = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+        second_completion = datetime(2026, 12, 1, 11, 0, tzinfo=UTC)
+        work_order = self.submit_order(
+            self.start_order(self.create_pending_order()),
+            completed_at=first_completion,
+        )
+        stale_state_version = work_order.state_version
+
+        work_order = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.IN_PROGRESS,
+            actor=self.foreman,
+            reason="rework required",
+            expected_state_version=work_order.state_version,
+        )
+        work_order = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+            actor=self.maintainer,
+            execution_completed_at=second_completion,
+            expected_state_version=work_order.state_version,
+        )
+        event_count = work_order.state_events.count()
+
+        with self.assertRaises(InvalidWorkOrderTransition):
+            transition_work_order(
+                work_order_id=work_order.pk,
+                to_status=WorkOrder.Status.CLOSED,
+                actor=self.foreman,
+                expected_state_version=stale_state_version,
+            )
+
+        work_order.refresh_from_db()
+        self.assertEqual(work_order.status, WorkOrder.Status.AWAITING_ACCEPTANCE)
+        self.assertEqual(work_order.execution_completed_at, second_completion)
+        self.assertIsNone(work_order.accepted_by)
+        self.assertIsNone(work_order.accepted_at)
+        self.assertEqual(work_order.state_events.count(), event_count)
 
     def test_accepted_user_is_protected_from_deletion(self):
         completed_at = timezone.now()

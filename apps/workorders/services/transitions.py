@@ -56,6 +56,7 @@ def transition_work_order(
     work_order_id: UUID,
     to_status: str,
     actor: AbstractBaseUser | None,
+    expected_state_version: int,
     reason: str = "",
     execution_completed_at: datetime | None = None,
     occurred_at: datetime | None = None,
@@ -67,6 +68,10 @@ def transition_work_order(
         work_order = WorkOrder.objects.select_for_update().get(pk=work_order_id)
         transition = (work_order.status, to_status)
 
+        if work_order.state_version != expected_state_version:
+            raise InvalidWorkOrderTransition(
+                "The work order changed after it was read; refresh and retry."
+            )
         if actor is None:
             raise InvalidWorkOrderTransition("A transition actor is required.")
         if to_status not in WorkOrder.Status.values:
@@ -94,7 +99,7 @@ def transition_work_order(
             )
 
         from_status = work_order.status
-        update_fields = {"status", "updated_at"}
+        update_fields = {"state_version", "status", "updated_at"}
         if to_status == WorkOrder.Status.AWAITING_ACCEPTANCE:
             work_order.execution_completed_at = execution_completed_at
             update_fields.add("execution_completed_at")
@@ -104,6 +109,7 @@ def transition_work_order(
             update_fields.update({"accepted_by", "accepted_at"})
 
         work_order.status = to_status
+        work_order.state_version += 1
         work_order.save(update_fields=update_fields)
         WorkOrderStateEvent.objects.create(
             work_order=work_order,

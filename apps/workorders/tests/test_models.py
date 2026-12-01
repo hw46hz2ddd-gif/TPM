@@ -42,6 +42,7 @@ class WorkOrderModelTests(TestCase):
 
         self.assertIsInstance(work_order.pk, uuid.UUID)
         self.assertEqual(work_order.status, "pending")
+        self.assertEqual(work_order.state_version, 0)
         self.assertIsNotNone(work_order.created_at)
         self.assertIsNotNone(work_order.updated_at)
 

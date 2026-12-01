@@ -29,7 +29,7 @@
 - Unknown order types or target states must raise the domain exception and leave the database unchanged — Tasks 2 and 3 test invalid enum values.
 - Empty and whitespace-only return/withdrawal reasons must be rejected, while stored reasons are trimmed — Task 3 tests all three cases.
 - Deleting a user referenced by an event or final acceptance must be blocked rather than erase audit identity — Tasks 1 and 3 test `PROTECT` behavior.
-- Duplicate, self, stale, and terminal transitions must not create extra events — Task 3 tests the complete illegal-edge matrix and repeated calls.
+- Duplicate, self, stale-revision, and terminal transitions must not create extra events — Task 3 tests the complete illegal-edge matrix, repeated calls, and return/resubmit version changes.
 - If event persistence fails after the work order is changed in memory, the complete database transaction must roll back — Task 3 injects an event-write failure before implementing transitions and asserts unchanged state, timestamps, and event count.
 
 ---
@@ -42,6 +42,7 @@
 - Create: `apps/workorders/models.py`
 - Create: `apps/workorders/migrations/__init__.py`
 - Create: `apps/workorders/migrations/0001_initial.py`
+- Create: `apps/workorders/migrations/0002_workorder_state_version.py`
 - Create: `apps/workorders/tests/__init__.py`
 - Create: `apps/workorders/tests/test_models.py`
 - Modify: `config/settings.py`
@@ -50,7 +51,7 @@
 - Consumes: `apps.assets.models.Asset`; `settings.AUTH_USER_MODEL`.
 - Produces: `WorkOrder.OrderType` with values `maintenance`, `repair`, `rectification`.
 - Produces: `WorkOrder.Status` with values `pending`, `in_progress`, `awaiting_acceptance`, `closed`, `withdrawn`.
-- Produces: `WorkOrder` with UUID `id`, protected `asset`, 20-character `order_type`, 24-character `status`, nullable `execution_completed_at`, nullable protected `accepted_by`, nullable `accepted_at`, `created_at`, and `updated_at`.
+- Produces: `WorkOrder` with UUID `id`, protected `asset`, 20-character `order_type`, 24-character `status`, non-negative `state_version`, nullable `execution_completed_at`, nullable protected `accepted_by`, nullable `accepted_at`, `created_at`, and `updated_at`.
 - Produces: `WorkOrderStateEvent` with UUID `id`, `work_order`, 24-character blank-allowed `from_status`, 24-character `to_status`, nullable protected `actor`, stripped-or-blank text `reason`, nullable `execution_completed_at`, and `occurred_at`. Its `save()` strips `reason` before persistence.
 - Produces named work-order constraints `workorders_order_type_valid`, `workorders_status_valid`, `workorders_execution_completion_required`, and `workorders_acceptance_matches_closed`.
 - Produces named event constraints `workorders_event_transition_valid`, `workorders_event_reason_required`, and `workorders_event_actor_required`.
@@ -161,8 +162,8 @@ git commit -m "feat: add transactional work order creation"
 
 **Interfaces:**
 - Consumes: Task 2's exception and creation service.
-- Produces: `transition_work_order(*, work_order_id: UUID, to_status: str, actor: AbstractBaseUser | None, reason: str = "", execution_completed_at: datetime | None = None, occurred_at: datetime | None = None) -> WorkOrder`.
-- Uses `transaction.atomic()` and `WorkOrder.objects.select_for_update().get(pk=work_order_id)` before validating against the persisted current state.
+- Produces: `transition_work_order(*, work_order_id: UUID, to_status: str, actor: AbstractBaseUser | None, expected_state_version: int, reason: str = "", execution_completed_at: datetime | None = None, occurred_at: datetime | None = None) -> WorkOrder`.
+- Uses `transaction.atomic()` and `WorkOrder.objects.select_for_update().get(pk=work_order_id)` before validating against the persisted current state and required caller-observed state version; increments that version with every successful transition.
 - Strips `reason`; rejects `actor=None` for every transition; rejects unknown/self/disallowed targets; requires reason for withdrawal/return; requires `execution_completed_at` for submission.
 - On return, preserves the current execution completion. On resubmission, replaces it with the newly supplied value and records that value on the event.
 - On close, preserves execution completion, writes `accepted_by=actor`, sets `accepted_at` to the single resolved event time, and records the same time in the close event.

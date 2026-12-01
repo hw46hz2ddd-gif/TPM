@@ -1,7 +1,7 @@
 # Project Status
 
 Status: equipment-register and core work-order state machine implemented locally; production readiness remains open
-Last updated: 2026-12-01
+Last updated: 2026-12-02
 
 ## Current baseline
 
@@ -19,7 +19,7 @@ Last updated: 2026-12-01
 - Added an optional-dependency XLSX template and import workflow with row/file issues, atomic all-or-nothing inserts, preserved import batches, and downloadable CSV reports.
 - Added profile-only SVG QR routes; the QR payload is the full profile URL and carries no equipment fields.
 - Production QR links now require a configured canonical `ASSET_PUBLIC_ORIGIN`; request Host/port headers cannot redirect generated QR labels.
-- Added the local `apps.workorders` core for maintenance, repair, and rectification orders: UUID models, database-enforced states and acceptance invariants, protected audit actors, transactional creation/transitions, required return/withdrawal reasons, separate execution/acceptance timestamps, terminal-state enforcement, and rollback-safe state events.
+- Added the local `apps.workorders` core for maintenance, repair, and rectification orders: UUID models, database-enforced states and acceptance invariants, protected audit actors, transactional creation/transitions, required optimistic state-version checks, required return/withdrawal reasons, separate execution/acceptance timestamps, terminal-state enforcement, and rollback-safe state events.
 
 ## Next task
 
@@ -61,10 +61,10 @@ In parallel, business and IT still need to provide the approved 70-candidate ass
 
 - `uv sync --python 3.12`: PASS (Django 5.2.19 and psycopg 3.3.9 locked).
 - `uv sync --extra equipment-register`: PASS (`openpyxl` 3.1.5, `segno` 1.6.6, and `defusedxml` 0.7.1 installed locally; production sourcing awaits IT).
-- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 2`: PASS (61 tests: 29 asset-register, 29 work-order core, and 3 health endpoint tests).
+- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 2`: PASS (62 tests: 29 asset-register, 30 work-order core, and 3 health endpoint tests).
 - `DEBUG=true uv run python manage.py check`: PASS (`System check identified no issues (0 silenced).`).
 - `DEBUG=true uv run python manage.py makemigrations --check --dry-run --settings=config.test_settings`: PASS (`No changes detected`).
-- Disposable local PostgreSQL 16.15 cluster on `127.0.0.1:55432`: all migrations applied; `env DEBUG=true ALLOWED_HOSTS=testserver,example.test,localhost DB_NAME=tpm_test DB_USER=tpm_test DB_PASSWORD= DB_HOST=127.0.0.1 DB_PORT=55432 uv run python manage.py test --settings=config.settings --verbosity 2`: PASS (32 tests). The temporary server was stopped after verification.
+- Disposable local PostgreSQL 16.15 cluster on `127.0.0.1:55433`: all migrations through `workorders.0002_workorder_state_version` applied; `env DEBUG=true ALLOWED_HOSTS=testserver,example.test,localhost DB_NAME=tpm_test DB_USER=tpm_test DB_PASSWORD= DB_HOST=127.0.0.1 DB_PORT=55433 uv run python manage.py test --settings=config.settings --verbosity 2`: PASS (62 tests). The temporary server was stopped after verification.
 - Read-only source review of `TE_TPM_Database.xlsx`: 100 non-placeholder equipment rows, 70 distinct IDs, 22 duplicate ID groups, criticality blank on every row, and no individual maintenance-owner mapping. A 70-ID candidate list is sorted by numeric Asset ID; duplicate source rows and conflicting fields are flagged rather than chosen. No workbook content was imported or modified.
 - Production settings check with all required database/host values and `ASSET_PUBLIC_ORIGIN=https://tpm.factory.example`: PASS; omitting `ASSET_PUBLIC_ORIGIN` is rejected at startup as intended.
 - `./scripts/codex-check`: PASS (`codex-check: PASS`).

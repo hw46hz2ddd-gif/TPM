@@ -31,6 +31,7 @@ class WorkOrder(models.Model):
         choices=Status.choices,
         default=Status.PENDING,
     )
+    state_version = models.PositiveBigIntegerField(default=0)
     execution_completed_at = models.DateTimeField(null=True, blank=True)
     accepted_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
