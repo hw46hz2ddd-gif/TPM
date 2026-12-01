@@ -1,4 +1,5 @@
 from datetime import datetime
+from uuid import UUID
 
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.db import transaction
@@ -10,6 +11,18 @@ from apps.workorders.models import WorkOrder, WorkOrderStateEvent
 
 class InvalidWorkOrderTransition(ValueError):
     """Raised when a requested work-order state change is not allowed."""
+
+
+ALLOWED_TRANSITIONS = frozenset(
+    {
+        (WorkOrder.Status.PENDING, WorkOrder.Status.IN_PROGRESS),
+        (WorkOrder.Status.PENDING, WorkOrder.Status.WITHDRAWN),
+        (WorkOrder.Status.IN_PROGRESS, WorkOrder.Status.AWAITING_ACCEPTANCE),
+        (WorkOrder.Status.IN_PROGRESS, WorkOrder.Status.WITHDRAWN),
+        (WorkOrder.Status.AWAITING_ACCEPTANCE, WorkOrder.Status.IN_PROGRESS),
+        (WorkOrder.Status.AWAITING_ACCEPTANCE, WorkOrder.Status.CLOSED),
+    }
+)
 
 
 def create_work_order(
@@ -35,4 +48,71 @@ def create_work_order(
             actor=actor,
             occurred_at=event_time,
         )
+    return work_order
+
+
+def transition_work_order(
+    *,
+    work_order_id: UUID,
+    to_status: str,
+    actor: AbstractBaseUser | None,
+    reason: str = "",
+    execution_completed_at: datetime | None = None,
+    occurred_at: datetime | None = None,
+) -> WorkOrder:
+    event_time = occurred_at or timezone.now()
+    normalized_reason = (reason or "").strip()
+
+    with transaction.atomic():
+        work_order = WorkOrder.objects.select_for_update().get(pk=work_order_id)
+        transition = (work_order.status, to_status)
+
+        if actor is None:
+            raise InvalidWorkOrderTransition("A transition actor is required.")
+        if to_status not in WorkOrder.Status.values:
+            raise InvalidWorkOrderTransition(f"Unknown work-order status: {to_status}")
+        if transition not in ALLOWED_TRANSITIONS:
+            raise InvalidWorkOrderTransition(
+                f"Cannot transition work order from {work_order.status} to {to_status}."
+            )
+
+        reason_required = (
+            to_status == WorkOrder.Status.WITHDRAWN
+            or transition
+            == (WorkOrder.Status.AWAITING_ACCEPTANCE, WorkOrder.Status.IN_PROGRESS)
+        )
+        if reason_required and not normalized_reason:
+            raise InvalidWorkOrderTransition(
+                "A reason is required to return or withdraw a work order."
+            )
+        if (
+            to_status == WorkOrder.Status.AWAITING_ACCEPTANCE
+            and execution_completed_at is None
+        ):
+            raise InvalidWorkOrderTransition(
+                "Execution completion time is required before acceptance."
+            )
+
+        from_status = work_order.status
+        update_fields = {"status", "updated_at"}
+        if to_status == WorkOrder.Status.AWAITING_ACCEPTANCE:
+            work_order.execution_completed_at = execution_completed_at
+            update_fields.add("execution_completed_at")
+        if to_status == WorkOrder.Status.CLOSED:
+            work_order.accepted_by = actor
+            work_order.accepted_at = event_time
+            update_fields.update({"accepted_by", "accepted_at"})
+
+        work_order.status = to_status
+        work_order.save(update_fields=update_fields)
+        WorkOrderStateEvent.objects.create(
+            work_order=work_order,
+            from_status=from_status,
+            to_status=to_status,
+            actor=actor,
+            reason=normalized_reason,
+            execution_completed_at=work_order.execution_completed_at,
+            occurred_at=event_time,
+        )
+
     return work_order
