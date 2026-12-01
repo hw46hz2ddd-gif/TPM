@@ -19,6 +19,10 @@ from apps.workorders.services.transitions import (
     InvalidWorkOrderTransition,
     create_work_order,
 )
+from apps.workorders.services.repairs import (
+    InvalidRepairDetails,
+    update_repair_details,
+)
 
 try:
     from apps.workorders.services.transitions import transition_work_order
@@ -549,3 +553,380 @@ class WorkOrderTransitionRejectionTests(WorkOrderTransitionTestBase):
 
         with self.assertRaises(ProtectedError):
             self.foreman.delete()
+
+
+_CURRENT_DETAILS_VERSION = object()
+
+
+class RepairWorkOrderTransitionTests(TestCase):
+    def setUp(self):
+        self.asset = Asset.objects.create(
+            **asset_values(asset_code="Repair-Transition-Pump")
+        )
+        self.maintainer = get_user_model().objects.create_user(
+            username="repair-transition-maintainer"
+        )
+        self.foreman = get_user_model().objects.create_user(
+            username="repair-transition-foreman"
+        )
+        self.completed_at = datetime(2026, 12, 2, 11, 0, tzinfo=UTC)
+
+    def complete_values(self, **overrides):
+        values = {
+            "discovered_at": datetime(2026, 12, 2, 9, 0, tzinfo=UTC),
+            "occurrence_status": RepairDetails.OccurrenceStatus.KNOWN,
+            "occurred_at": datetime(2026, 12, 2, 8, 0, tzinfo=UTC),
+            "production_impact": RepairDetails.ProductionImpact.STOPPED,
+            "stopped_at": datetime(2026, 12, 2, 8, 30, tzinfo=UTC),
+            "recovered_at": datetime(2026, 12, 2, 10, 0, tzinfo=UTC),
+            "repair_actions": "replaced bearing",
+            "treatment_result": "pump runs normally",
+            "cause_status": RepairDetails.CauseStatus.IDENTIFIED,
+            "failure_cause": "bearing wear",
+            "equipment_status": RepairDetails.EquipmentStatus.RESTORED,
+        }
+        values.update(overrides)
+        return values
+
+    def create_repair_in_progress(self):
+        work_order = create_work_order(
+            asset=self.asset,
+            order_type=WorkOrder.OrderType.REPAIR,
+            actor=self.maintainer,
+        )
+        return transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.IN_PROGRESS,
+            actor=self.maintainer,
+            expected_state_version=work_order.state_version,
+        )
+
+    def populate_details(self, work_order, **overrides):
+        details = RepairDetails.objects.get(work_order=work_order)
+        return update_repair_details(
+            work_order_id=work_order.pk,
+            expected_state_version=work_order.state_version,
+            expected_details_version=details.details_version,
+            **self.complete_values(**overrides),
+        )
+
+    def submit_repair(
+        self,
+        work_order,
+        details,
+        *,
+        expected_details_version=_CURRENT_DETAILS_VERSION,
+    ):
+        if expected_details_version is _CURRENT_DETAILS_VERSION:
+            expected_details_version = details.details_version
+        return transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+            actor=self.maintainer,
+            expected_state_version=work_order.state_version,
+            expected_repair_details_version=expected_details_version,
+            execution_completed_at=self.completed_at,
+        )
+
+    def close_repair(
+        self,
+        work_order,
+        details,
+        *,
+        expected_details_version=_CURRENT_DETAILS_VERSION,
+    ):
+        if expected_details_version is _CURRENT_DETAILS_VERSION:
+            expected_details_version = details.details_version
+        return transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.CLOSED,
+            actor=self.foreman,
+            expected_state_version=work_order.state_version,
+            expected_repair_details_version=expected_details_version,
+        )
+
+    def details_snapshot(self, details):
+        details.refresh_from_db()
+        return (
+            details.details_version,
+            details.discovered_at,
+            details.occurrence_status,
+            details.occurred_at,
+            details.production_impact,
+            details.stopped_at,
+            details.recovered_at,
+            details.repair_actions,
+            details.treatment_result,
+            details.cause_status,
+            details.failure_cause,
+            details.equipment_status,
+        )
+
+    def transition_snapshot(self, work_order, details):
+        work_order.refresh_from_db()
+        return (
+            work_order.status,
+            work_order.state_version,
+            work_order.execution_completed_at,
+            work_order.accepted_by_id,
+            work_order.accepted_at,
+            work_order.state_events.count(),
+            self.details_snapshot(details),
+        )
+
+    def assert_complete_submission(self, **detail_overrides):
+        work_order = self.create_repair_in_progress()
+        details = self.populate_details(work_order, **detail_overrides)
+        original_details = self.details_snapshot(details)
+        original_state_version = work_order.state_version
+        original_event_count = work_order.state_events.count()
+
+        result = self.submit_repair(work_order, details)
+
+        result.refresh_from_db()
+        self.assertEqual(result.status, WorkOrder.Status.AWAITING_ACCEPTANCE)
+        self.assertEqual(result.state_version, original_state_version + 1)
+        self.assertEqual(result.execution_completed_at, self.completed_at)
+        self.assertEqual(result.state_events.count(), original_event_count + 1)
+        self.assertEqual(self.details_snapshot(details), original_details)
+
+    def test_complete_identified_cause_repair_can_submit(self):
+        self.assert_complete_submission()
+
+    def test_complete_pending_cause_repair_can_submit(self):
+        self.assert_complete_submission(
+            cause_status=RepairDetails.CauseStatus.PENDING_ANALYSIS,
+            failure_cause="",
+        )
+
+    def test_not_restored_repair_can_submit_for_foreman_review(self):
+        self.assert_complete_submission(
+            equipment_status=RepairDetails.EquipmentStatus.NOT_RESTORED,
+        )
+
+    def test_repair_submission_rejects_each_missing_or_invalid_required_value(self):
+        cases = (
+            ("missing discovery", {"discovered_at": None}, None),
+            (
+                "unrecorded occurrence",
+                {
+                    "occurrence_status": RepairDetails.OccurrenceStatus.UNRECORDED,
+                    "occurred_at": None,
+                },
+                None,
+            ),
+            (
+                "unrecorded production impact",
+                {
+                    "production_impact": RepairDetails.ProductionImpact.UNRECORDED,
+                    "stopped_at": None,
+                    "recovered_at": None,
+                },
+                None,
+            ),
+            ("blank actions", {"repair_actions": ""}, None),
+            ("whitespace actions", {"repair_actions": "   "}, None),
+            ("blank result", {"treatment_result": ""}, None),
+            ("whitespace result", {"treatment_result": "   "}, None),
+            (
+                "unrecorded cause",
+                {
+                    "cause_status": RepairDetails.CauseStatus.UNRECORDED,
+                    "failure_cause": "",
+                },
+                None,
+            ),
+            (
+                "whitespace identified cause",
+                {},
+                {"failure_cause": "   "},
+            ),
+            (
+                "unrecorded equipment status",
+                {"equipment_status": RepairDetails.EquipmentStatus.UNRECORDED},
+                None,
+            ),
+        )
+
+        for label, overrides, direct_update in cases:
+            with self.subTest(label=label):
+                work_order = self.create_repair_in_progress()
+                details = self.populate_details(work_order, **overrides)
+                if direct_update:
+                    RepairDetails.objects.filter(pk=details.pk).update(
+                        **direct_update
+                    )
+                    details.refresh_from_db()
+                original = self.transition_snapshot(work_order, details)
+
+                with self.assertRaises(InvalidWorkOrderTransition):
+                    self.submit_repair(work_order, details)
+
+                self.assertEqual(
+                    self.transition_snapshot(work_order, details),
+                    original,
+                )
+
+        for label, expected_version in (
+            ("missing details version", None),
+            ("stale details version", 999),
+        ):
+            with self.subTest(label=label):
+                work_order = self.create_repair_in_progress()
+                details = self.populate_details(work_order)
+                original = self.transition_snapshot(work_order, details)
+
+                with self.assertRaises(InvalidWorkOrderTransition):
+                    self.submit_repair(
+                        work_order,
+                        details,
+                        expected_details_version=expected_version,
+                    )
+
+                self.assertEqual(
+                    self.transition_snapshot(work_order, details),
+                    original,
+                )
+
+    def test_restored_identified_cause_repair_can_close(self):
+        work_order = self.create_repair_in_progress()
+        details = self.populate_details(work_order)
+        work_order = self.submit_repair(work_order, details)
+
+        result = self.close_repair(work_order, details)
+
+        result.refresh_from_db()
+        self.assertEqual(result.status, WorkOrder.Status.CLOSED)
+        self.assertEqual(result.accepted_by, self.foreman)
+        self.assertIsNotNone(result.accepted_at)
+        self.assertFalse(RepairDetails.objects.get(pk=details.pk).needs_cause_follow_up)
+
+    def test_restored_pending_cause_repair_can_close_and_needs_follow_up(self):
+        work_order = self.create_repair_in_progress()
+        details = self.populate_details(
+            work_order,
+            cause_status=RepairDetails.CauseStatus.PENDING_ANALYSIS,
+            failure_cause="",
+        )
+        work_order = self.submit_repair(work_order, details)
+
+        self.close_repair(work_order, details)
+
+        self.assertTrue(RepairDetails.objects.get(pk=details.pk).needs_cause_follow_up)
+
+    def test_not_restored_repair_cannot_close_without_writes(self):
+        work_order = self.create_repair_in_progress()
+        details = self.populate_details(
+            work_order,
+            equipment_status=RepairDetails.EquipmentStatus.NOT_RESTORED,
+        )
+        work_order = self.submit_repair(work_order, details)
+        original = self.transition_snapshot(work_order, details)
+
+        with self.assertRaises(InvalidWorkOrderTransition):
+            self.close_repair(work_order, details)
+
+        self.assertEqual(self.transition_snapshot(work_order, details), original)
+
+    def test_close_rejects_missing_or_stale_details_version_without_writes(self):
+        work_order = self.create_repair_in_progress()
+        details = self.populate_details(work_order)
+        work_order = self.submit_repair(work_order, details)
+
+        for label, expected_version in (
+            ("missing", None),
+            ("stale", details.details_version + 1),
+        ):
+            with self.subTest(label=label):
+                original = self.transition_snapshot(work_order, details)
+                with self.assertRaises(InvalidWorkOrderTransition):
+                    self.close_repair(
+                        work_order,
+                        details,
+                        expected_details_version=expected_version,
+                    )
+                self.assertEqual(
+                    self.transition_snapshot(work_order, details),
+                    original,
+                )
+
+    def test_return_edit_resubmit_requires_the_new_details_version(self):
+        work_order = self.create_repair_in_progress()
+        details = self.populate_details(work_order)
+        original_details_version = details.details_version
+        work_order = self.submit_repair(work_order, details)
+        work_order = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.IN_PROGRESS,
+            actor=self.foreman,
+            expected_state_version=work_order.state_version,
+            reason="repair record needs revision",
+        )
+        details = update_repair_details(
+            work_order_id=work_order.pk,
+            expected_state_version=work_order.state_version,
+            expected_details_version=details.details_version,
+            **self.complete_values(repair_actions="replaced bearing and seal"),
+        )
+        original = self.transition_snapshot(work_order, details)
+
+        with self.assertRaises(InvalidWorkOrderTransition):
+            self.submit_repair(
+                work_order,
+                details,
+                expected_details_version=original_details_version,
+            )
+
+        self.assertEqual(self.transition_snapshot(work_order, details), original)
+        result = self.submit_repair(work_order, details)
+        self.assertEqual(result.status, WorkOrder.Status.AWAITING_ACCEPTANCE)
+
+    def test_repair_details_cannot_change_while_awaiting_acceptance(self):
+        work_order = self.create_repair_in_progress()
+        details = self.populate_details(work_order)
+        work_order = self.submit_repair(work_order, details)
+
+        with self.assertRaises(InvalidRepairDetails):
+            update_repair_details(
+                work_order_id=work_order.pk,
+                expected_state_version=work_order.state_version,
+                expected_details_version=details.details_version,
+                **self.complete_values(repair_actions="unexpected edit"),
+            )
+
+    def test_non_repair_transitions_do_not_require_repair_details_version(self):
+        work_order = create_work_order(
+            asset=self.asset,
+            order_type=WorkOrder.OrderType.MAINTENANCE,
+            actor=self.maintainer,
+        )
+        work_order = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.IN_PROGRESS,
+            actor=self.maintainer,
+            expected_state_version=work_order.state_version,
+        )
+
+        result = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+            actor=self.maintainer,
+            expected_state_version=work_order.state_version,
+            execution_completed_at=self.completed_at,
+        )
+
+        self.assertEqual(result.status, WorkOrder.Status.AWAITING_ACCEPTANCE)
+
+    def test_event_failure_rolls_back_repair_submission_state_and_event(self):
+        work_order = self.create_repair_in_progress()
+        details = self.populate_details(work_order)
+        original = self.transition_snapshot(work_order, details)
+
+        with patch(
+            "apps.workorders.services.transitions.WorkOrderStateEvent.objects.create",
+            side_effect=IntegrityError("forced event failure"),
+        ):
+            with self.assertRaises(IntegrityError):
+                self.submit_repair(work_order, details)
+
+        self.assertEqual(self.transition_snapshot(work_order, details), original)

@@ -10,6 +10,50 @@ class InvalidRepairDetails(ValueError):
     """Raised when repair details cannot be updated or are inconsistent."""
 
 
+def _validate_repair_details_for_submission(details: RepairDetails) -> None:
+    _normalize_and_validate_values(
+        discovered_at=details.discovered_at,
+        occurrence_status=details.occurrence_status,
+        occurred_at=details.occurred_at,
+        production_impact=details.production_impact,
+        stopped_at=details.stopped_at,
+        recovered_at=details.recovered_at,
+        repair_actions=details.repair_actions,
+        treatment_result=details.treatment_result,
+        cause_status=details.cause_status,
+        failure_cause=details.failure_cause,
+        equipment_status=details.equipment_status,
+    )
+    if details.discovered_at is None:
+        raise InvalidRepairDetails("Discovery time is required before submission.")
+    if details.occurrence_status == RepairDetails.OccurrenceStatus.UNRECORDED:
+        raise InvalidRepairDetails(
+            "Occurrence status is required before submission."
+        )
+    if details.production_impact == RepairDetails.ProductionImpact.UNRECORDED:
+        raise InvalidRepairDetails(
+            "Production impact is required before submission."
+        )
+    if not details.repair_actions.strip():
+        raise InvalidRepairDetails("Repair actions are required before submission.")
+    if not details.treatment_result.strip():
+        raise InvalidRepairDetails("Treatment result is required before submission.")
+    if details.cause_status == RepairDetails.CauseStatus.UNRECORDED:
+        raise InvalidRepairDetails("Cause status is required before submission.")
+    if details.equipment_status == RepairDetails.EquipmentStatus.UNRECORDED:
+        raise InvalidRepairDetails(
+            "Equipment status is required before submission."
+        )
+
+
+def _validate_repair_details_for_closure(details: RepairDetails) -> None:
+    _validate_repair_details_for_submission(details)
+    if details.equipment_status != RepairDetails.EquipmentStatus.RESTORED:
+        raise InvalidRepairDetails(
+            "Equipment must be restored before the repair work order can close."
+        )
+
+
 def _normalize_and_validate_values(
     *,
     discovered_at: datetime | None,

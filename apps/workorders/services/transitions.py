@@ -7,6 +7,11 @@ from django.utils import timezone
 
 from apps.assets.models import Asset
 from apps.workorders.models import RepairDetails, WorkOrder, WorkOrderStateEvent
+from apps.workorders.services.repairs import (
+    InvalidRepairDetails,
+    _validate_repair_details_for_closure,
+    _validate_repair_details_for_submission,
+)
 
 
 class InvalidWorkOrderTransition(ValueError):
@@ -59,6 +64,7 @@ def transition_work_order(
     to_status: str,
     actor: AbstractBaseUser | None,
     expected_state_version: int,
+    expected_repair_details_version: int | None = None,
     reason: str = "",
     execution_completed_at: datetime | None = None,
     occurred_at: datetime | None = None,
@@ -99,6 +105,34 @@ def transition_work_order(
             raise InvalidWorkOrderTransition(
                 "Execution completion time is required before acceptance."
             )
+
+        if (
+            work_order.order_type == WorkOrder.OrderType.REPAIR
+            and to_status
+            in (WorkOrder.Status.AWAITING_ACCEPTANCE, WorkOrder.Status.CLOSED)
+        ):
+            try:
+                details = RepairDetails.objects.select_for_update().get(
+                    work_order=work_order
+                )
+            except RepairDetails.DoesNotExist as error:
+                raise InvalidWorkOrderTransition(
+                    "Repair details are missing for this work order."
+                ) from error
+            if (
+                expected_repair_details_version is None
+                or details.details_version != expected_repair_details_version
+            ):
+                raise InvalidWorkOrderTransition(
+                    "The repair details changed after they were read; refresh and retry."
+                )
+            try:
+                if to_status == WorkOrder.Status.CLOSED:
+                    _validate_repair_details_for_closure(details)
+                else:
+                    _validate_repair_details_for_submission(details)
+            except InvalidRepairDetails as error:
+                raise InvalidWorkOrderTransition(str(error)) from error
 
         from_status = work_order.status
         update_fields = {"state_version", "status", "updated_at"}
