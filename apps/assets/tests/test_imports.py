@@ -6,6 +6,7 @@ from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError
+from django.db.models.query import QuerySet
 from django.test import TestCase
 from django.urls import reverse
 from openpyxl import Workbook, load_workbook
@@ -280,12 +281,24 @@ class AssetWorkbookImportTests(TestCase):
                 self.assertGreater(batch.issue_count, 0)
         self.assertEqual(Asset.objects.count(), 0)
 
-    def test_successful_batch_is_atomic_when_unique_conflict_occurs(self):
+    def test_import_rolls_back_rows_written_before_unique_conflict(self):
+        second_row = ("F-200", "Axial fan", "AF-20", "Room 2", 2021, "Zhang Min", None, None, None)
+        real_bulk_create = QuerySet.bulk_create
+
+        def insert_one_then_conflict(queryset, objects, **kwargs):
+            if queryset.model is not Asset:
+                return real_bulk_create(queryset, objects, **kwargs)
+            real_bulk_create(queryset, objects[:1], **kwargs)
+            raise IntegrityError("simulated concurrent duplicate")
+
         with mock.patch(
-            "apps.assets.services.imports.Asset.objects.bulk_create",
-            side_effect=IntegrityError("simulated concurrent duplicate"),
+            "django.db.models.query.QuerySet.bulk_create",
+            autospec=True,
+            side_effect=insert_one_then_conflict,
         ):
-            batch = import_asset_workbook(upload(xlsx_bytes()), filename="racing.xlsx")
+            batch = import_asset_workbook(
+                upload(xlsx_bytes(rows=(VALID_ROW, second_row))), filename="racing.xlsx"
+            )
 
         self.assertEqual(batch.status, AssetImportBatch.Status.FAILED)
         self.assertEqual(batch.imported_count, 0)
