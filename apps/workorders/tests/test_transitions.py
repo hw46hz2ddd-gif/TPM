@@ -10,6 +10,11 @@ from django.utils import timezone
 from apps.assets.models import Asset
 from apps.workorders.models import WorkOrder, WorkOrderStateEvent
 
+try:
+    from apps.workorders.models import RepairDetails
+except ImportError:
+    RepairDetails = None
+
 from apps.workorders.services.transitions import (
     InvalidWorkOrderTransition,
     create_work_order,
@@ -102,6 +107,60 @@ class WorkOrderCreationTests(TestCase):
             )
 
         self.assertEqual(WorkOrder.objects.count(), 0)
+        self.assertEqual(WorkOrderStateEvent.objects.count(), 0)
+
+    def test_create_repair_order_creates_blank_details_atomically(self):
+        self.assertIsNotNone(RepairDetails, "RepairDetails model is not implemented")
+
+        work_order = create_work_order(
+            asset=self.asset,
+            order_type=WorkOrder.OrderType.REPAIR,
+            actor=self.user,
+        )
+
+        details = RepairDetails.objects.get(work_order=work_order)
+        self.assertEqual(details.details_version, 0)
+        self.assertEqual(details.occurrence_status, "")
+        self.assertEqual(details.production_impact, "")
+        self.assertEqual(details.cause_status, "")
+        self.assertEqual(details.equipment_status, "")
+        self.assertEqual(work_order.state_events.count(), 1)
+
+    def test_create_non_repair_orders_do_not_create_details(self):
+        self.assertIsNotNone(RepairDetails, "RepairDetails model is not implemented")
+
+        for index, order_type in enumerate(
+            (WorkOrder.OrderType.MAINTENANCE, WorkOrder.OrderType.RECTIFICATION),
+            start=20,
+        ):
+            with self.subTest(order_type=order_type):
+                work_order = create_work_order(
+                    asset=Asset.objects.create(
+                        **asset_values(asset_code=f"Pump-{index}")
+                    ),
+                    order_type=order_type,
+                    actor=self.user,
+                )
+                self.assertFalse(
+                    RepairDetails.objects.filter(work_order=work_order).exists()
+                )
+
+    def test_repair_creation_rolls_back_details_when_event_write_fails(self):
+        self.assertIsNotNone(RepairDetails, "RepairDetails model is not implemented")
+
+        with patch(
+            "apps.workorders.services.transitions.WorkOrderStateEvent.objects.create",
+            side_effect=IntegrityError("forced event failure"),
+        ):
+            with self.assertRaises(IntegrityError):
+                create_work_order(
+                    asset=self.asset,
+                    order_type=WorkOrder.OrderType.REPAIR,
+                    actor=self.user,
+                )
+
+        self.assertEqual(WorkOrder.objects.count(), 0)
+        self.assertEqual(RepairDetails.objects.count(), 0)
         self.assertEqual(WorkOrderStateEvent.objects.count(), 0)
 
 

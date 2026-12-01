@@ -6,7 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.assets.models import Asset
-from apps.workorders.models import WorkOrder, WorkOrderStateEvent
+from apps.workorders.models import RepairDetails, WorkOrder, WorkOrderStateEvent
 
 
 class InvalidWorkOrderTransition(ValueError):
@@ -41,6 +41,8 @@ def create_work_order(
             asset=asset,
             order_type=order_type,
         )
+        if order_type == WorkOrder.OrderType.REPAIR:
+            RepairDetails.objects.create(work_order=work_order)
         WorkOrderStateEvent.objects.create(
             work_order=work_order,
             from_status="",

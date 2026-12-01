@@ -89,6 +89,167 @@ class WorkOrder(models.Model):
         ]
 
 
+class RepairDetails(models.Model):
+    class OccurrenceStatus(models.TextChoices):
+        UNRECORDED = "", "尚未记录"
+        KNOWN = "known", "已知"
+        UNKNOWN = "unknown", "未知"
+
+    class ProductionImpact(models.TextChoices):
+        UNRECORDED = "", "尚未记录"
+        NOT_STOPPED = "not_stopped", "未停产"
+        STOPPED = "stopped", "停产"
+
+    class CauseStatus(models.TextChoices):
+        UNRECORDED = "", "尚未记录"
+        IDENTIFIED = "identified", "已查明"
+        PENDING_ANALYSIS = "pending_analysis", "未查明/待分析"
+
+    class EquipmentStatus(models.TextChoices):
+        UNRECORDED = "", "尚未记录"
+        RESTORED = "restored", "已恢复"
+        NOT_RESTORED = "not_restored", "未恢复"
+
+    work_order = models.OneToOneField(
+        WorkOrder,
+        on_delete=models.CASCADE,
+        related_name="repair_details",
+        primary_key=True,
+    )
+    details_version = models.PositiveBigIntegerField(default=0)
+    discovered_at = models.DateTimeField(null=True, blank=True)
+    occurrence_status = models.CharField(
+        max_length=10,
+        choices=OccurrenceStatus.choices,
+        default=OccurrenceStatus.UNRECORDED,
+        blank=True,
+    )
+    occurred_at = models.DateTimeField(null=True, blank=True)
+    production_impact = models.CharField(
+        max_length=12,
+        choices=ProductionImpact.choices,
+        default=ProductionImpact.UNRECORDED,
+        blank=True,
+    )
+    stopped_at = models.DateTimeField(null=True, blank=True)
+    recovered_at = models.DateTimeField(null=True, blank=True)
+    repair_actions = models.TextField(blank=True, default="")
+    treatment_result = models.TextField(blank=True, default="")
+    cause_status = models.CharField(
+        max_length=16,
+        choices=CauseStatus.choices,
+        default=CauseStatus.UNRECORDED,
+        blank=True,
+    )
+    failure_cause = models.TextField(blank=True, default="")
+    equipment_status = models.CharField(
+        max_length=12,
+        choices=EquipmentStatus.choices,
+        default=EquipmentStatus.UNRECORDED,
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(occurrence_status__in=("", "known", "unknown")),
+                name="workorders_repair_occurrence_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        occurrence_status="known",
+                        occurred_at__isnull=False,
+                    )
+                    | models.Q(
+                        occurrence_status__in=("", "unknown"),
+                        occurred_at__isnull=True,
+                    )
+                ),
+                name="workorders_repair_occurrence_time_matches_status",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(occurred_at__isnull=True)
+                    | models.Q(discovered_at__isnull=True)
+                    | models.Q(occurred_at__lte=models.F("discovered_at"))
+                ),
+                name="workorders_repair_occurrence_not_after_discovery",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    production_impact__in=("", "not_stopped", "stopped")
+                ),
+                name="workorders_repair_production_impact_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        production_impact="stopped",
+                        stopped_at__isnull=False,
+                        recovered_at__isnull=False,
+                    )
+                    | models.Q(
+                        production_impact__in=("", "not_stopped"),
+                        stopped_at__isnull=True,
+                        recovered_at__isnull=True,
+                    )
+                ),
+                name="workorders_repair_downtime_matches_impact",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(stopped_at__isnull=True)
+                    | models.Q(recovered_at__isnull=True)
+                    | models.Q(recovered_at__gte=models.F("stopped_at"))
+                ),
+                name="workorders_repair_recovery_not_before_stop",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    cause_status__in=("", "identified", "pending_analysis")
+                ),
+                name="workorders_repair_cause_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(cause_status="identified")
+                    & ~models.Q(failure_cause="")
+                    | models.Q(
+                        cause_status__in=("", "pending_analysis"),
+                        failure_cause="",
+                    )
+                ),
+                name="workorders_repair_cause_matches_status",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    equipment_status__in=("", "restored", "not_restored")
+                ),
+                name="workorders_repair_equipment_status_valid",
+            ),
+        ]
+
+    @property
+    def downtime_duration(self):
+        if (
+            self.production_impact == self.ProductionImpact.STOPPED
+            and self.stopped_at is not None
+            and self.recovered_at is not None
+        ):
+            return self.recovered_at - self.stopped_at
+        return None
+
+    @property
+    def needs_cause_follow_up(self):
+        return (
+            self.work_order.status == WorkOrder.Status.CLOSED
+            and self.cause_status == self.CauseStatus.PENDING_ANALYSIS
+        )
+
+
 class WorkOrderStateEvent(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     work_order = models.ForeignKey(

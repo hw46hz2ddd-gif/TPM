@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
@@ -7,12 +8,12 @@ from django.test import TestCase
 from django.utils import timezone
 
 from apps.assets.models import Asset
+from apps.workorders.models import WorkOrder, WorkOrderStateEvent
 
 try:
-    from apps.workorders.models import WorkOrder, WorkOrderStateEvent
-except ModuleNotFoundError:
-    WorkOrder = None
-    WorkOrderStateEvent = None
+    from apps.workorders.models import RepairDetails
+except ImportError:
+    RepairDetails = None
 
 
 def asset_values(**overrides):
@@ -140,6 +141,201 @@ class WorkOrderModelTests(TestCase):
                             accepted_at=completed_at,
                         )
 
+
+class RepairDetailsModelTests(TestCase):
+    def setUp(self):
+        self.assertIsNotNone(
+            RepairDetails,
+            "RepairDetails model is not implemented",
+        )
+        self.asset = Asset.objects.create(**asset_values())
+        self.user = get_user_model().objects.create_user(username="repair-foreman")
+        self.work_order = WorkOrder.objects.create(
+            asset=self.asset,
+            order_type=WorkOrder.OrderType.REPAIR,
+        )
+
+    def test_repair_details_exposes_exact_choice_values_and_defaults(self):
+        details = RepairDetails.objects.create(work_order=self.work_order)
+
+        self.assertEqual(
+            list(RepairDetails.OccurrenceStatus.values),
+            ["", "known", "unknown"],
+        )
+        self.assertEqual(
+            list(RepairDetails.ProductionImpact.values),
+            ["", "not_stopped", "stopped"],
+        )
+        self.assertEqual(
+            list(RepairDetails.CauseStatus.values),
+            ["", "identified", "pending_analysis"],
+        )
+        self.assertEqual(
+            list(RepairDetails.EquipmentStatus.values),
+            ["", "restored", "not_restored"],
+        )
+        self.assertEqual(details.details_version, 0)
+        self.assertIsNone(details.discovered_at)
+        self.assertEqual(details.occurrence_status, "")
+        self.assertIsNone(details.occurred_at)
+        self.assertEqual(details.production_impact, "")
+        self.assertIsNone(details.stopped_at)
+        self.assertIsNone(details.recovered_at)
+        self.assertEqual(details.repair_actions, "")
+        self.assertEqual(details.treatment_result, "")
+        self.assertEqual(details.cause_status, "")
+        self.assertEqual(details.failure_cause, "")
+        self.assertEqual(details.equipment_status, "")
+        self.assertIsNotNone(details.created_at)
+        self.assertIsNotNone(details.updated_at)
+        self.assertIsNone(details.downtime_duration)
+        self.assertFalse(details.needs_cause_follow_up)
+        self.assertEqual(
+            {constraint.name for constraint in RepairDetails._meta.constraints},
+            {
+                "workorders_repair_occurrence_status_valid",
+                "workorders_repair_occurrence_time_matches_status",
+                "workorders_repair_occurrence_not_after_discovery",
+                "workorders_repair_production_impact_valid",
+                "workorders_repair_downtime_matches_impact",
+                "workorders_repair_recovery_not_before_stop",
+                "workorders_repair_cause_status_valid",
+                "workorders_repair_cause_matches_status",
+                "workorders_repair_equipment_status_valid",
+            },
+        )
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                RepairDetails.objects.create(
+                    work_order=WorkOrder.objects.create(
+                        asset=self.asset,
+                        order_type=WorkOrder.OrderType.REPAIR,
+                    ),
+                    equipment_status="unknown",
+                )
+
+    def test_occurrence_status_requires_matching_timestamp(self):
+        occurred_at = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+        invalid_values = (
+            (RepairDetails.OccurrenceStatus.KNOWN, None),
+            (RepairDetails.OccurrenceStatus.UNKNOWN, occurred_at),
+            (RepairDetails.OccurrenceStatus.UNRECORDED, occurred_at),
+            ("invalid", None),
+        )
+
+        for index, (status, timestamp) in enumerate(invalid_values, start=1):
+            with self.subTest(status=status, timestamp=timestamp):
+                with self.assertRaises(IntegrityError):
+                    with transaction.atomic():
+                        RepairDetails.objects.create(
+                            work_order=WorkOrder.objects.create(
+                                asset=self.asset,
+                                order_type=WorkOrder.OrderType.REPAIR,
+                                id=uuid.UUID(int=index),
+                            ),
+                            occurrence_status=status,
+                            occurred_at=timestamp,
+                        )
+
+    def test_occurrence_cannot_follow_discovery(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                RepairDetails.objects.create(
+                    work_order=self.work_order,
+                    occurrence_status=RepairDetails.OccurrenceStatus.KNOWN,
+                    occurred_at=datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
+                    discovered_at=datetime(2026, 12, 1, 8, 0, tzinfo=UTC),
+                )
+
+    def test_production_impact_requires_matching_downtime_fields(self):
+        stopped_at = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+        recovered_at = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+        invalid_values = (
+            (RepairDetails.ProductionImpact.STOPPED, None, None),
+            (RepairDetails.ProductionImpact.STOPPED, stopped_at, None),
+            (RepairDetails.ProductionImpact.STOPPED, None, recovered_at),
+            (RepairDetails.ProductionImpact.NOT_STOPPED, stopped_at, recovered_at),
+            (RepairDetails.ProductionImpact.UNRECORDED, stopped_at, recovered_at),
+            ("invalid", None, None),
+        )
+
+        for index, (impact, stopped, recovered) in enumerate(invalid_values, start=10):
+            with self.subTest(impact=impact, stopped=stopped, recovered=recovered):
+                with self.assertRaises(IntegrityError):
+                    with transaction.atomic():
+                        RepairDetails.objects.create(
+                            work_order=WorkOrder.objects.create(
+                                asset=self.asset,
+                                order_type=WorkOrder.OrderType.REPAIR,
+                                id=uuid.UUID(int=index),
+                            ),
+                            production_impact=impact,
+                            stopped_at=stopped,
+                            recovered_at=recovered,
+                        )
+
+    def test_recovery_cannot_precede_stop(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                RepairDetails.objects.create(
+                    work_order=self.work_order,
+                    production_impact=RepairDetails.ProductionImpact.STOPPED,
+                    stopped_at=datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
+                    recovered_at=datetime(2026, 12, 1, 8, 0, tzinfo=UTC),
+                )
+
+    def test_identified_cause_requires_text_and_other_statuses_reject_it(self):
+        invalid_values = (
+            (RepairDetails.CauseStatus.IDENTIFIED, ""),
+            (RepairDetails.CauseStatus.PENDING_ANALYSIS, "bearing wear"),
+            (RepairDetails.CauseStatus.UNRECORDED, "bearing wear"),
+            ("invalid", ""),
+        )
+
+        for index, (status, cause) in enumerate(invalid_values, start=20):
+            with self.subTest(status=status, cause=cause):
+                with self.assertRaises(IntegrityError):
+                    with transaction.atomic():
+                        RepairDetails.objects.create(
+                            work_order=WorkOrder.objects.create(
+                                asset=self.asset,
+                                order_type=WorkOrder.OrderType.REPAIR,
+                                id=uuid.UUID(int=index),
+                            ),
+                            cause_status=status,
+                            failure_cause=cause,
+                        )
+
+    def test_downtime_duration_and_follow_up_properties(self):
+        stopped_at = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+        details = RepairDetails.objects.create(
+            work_order=self.work_order,
+            production_impact=RepairDetails.ProductionImpact.STOPPED,
+            stopped_at=stopped_at,
+            recovered_at=stopped_at + timedelta(hours=2),
+            cause_status=RepairDetails.CauseStatus.PENDING_ANALYSIS,
+        )
+
+        self.assertEqual(details.downtime_duration, timedelta(hours=2))
+        self.assertFalse(details.needs_cause_follow_up)
+
+        closed_at = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+        self.work_order.status = WorkOrder.Status.CLOSED
+        self.work_order.execution_completed_at = closed_at
+        self.work_order.accepted_by = self.user
+        self.work_order.accepted_at = closed_at
+        self.work_order.save(
+            update_fields=(
+                "status",
+                "execution_completed_at",
+                "accepted_by",
+                "accepted_at",
+                "updated_at",
+            )
+        )
+
+        self.assertTrue(details.needs_cause_follow_up)
 
 class WorkOrderStateEventModelTests(TestCase):
     def setUp(self):
