@@ -21,7 +21,7 @@ Provide a factory-maintained equipment system that connects the equipment regist
 
 - Language/runtime: Python 3.12 + Django 5.2 LTS modular monolith, selected as the local project baseline; production support compatibility remains subject to IT review.
 - Database: PostgreSQL 16 baseline; production server version must be confirmed by IT.
-- Main entry points: `config/urls.py` routes `/healthz/` and `apps.assets.urls`; the initial equipment register lives in `apps.assets`.
+- Main entry points: `config/urls.py` routes `/healthz/` and `apps.assets.urls`; the initial equipment register lives in `apps.assets`, while the reusable core work-order state service lives in `apps.workorders` without a page/API entry point yet.
 - Deployment: On-premises server and factory network; core workflows must not depend on external cloud services.
 - Dependency manager: `uv` with `pyproject.toml` and `uv.lock`; factory package sourcing/install policy remains subject to IT review.
 - Local base install: `uv sync --python 3.12`; enable the local register/import/QR extras with `uv sync --python 3.12 --extra equipment-register`. Dependency versions are recorded in `uv.lock`; production sourcing remains subject to IT approval.
@@ -57,6 +57,7 @@ Provide a factory-maintained equipment system that connects the equipment regist
 - Generate a calendar-based preventive-maintenance work order on its due date, with no advance pre-generation. A runtime threshold trigger generates when its approved threshold is reached.
 - For the same equipment and maintenance task, allow at most one open work order. Suppress another while one remains open; after it closes, create one new work order if the next due date has already arrived.
 - The user approved the work-order state set and flow: system-created orders start as pending; maintenance staff move them from pending to in progress and then awaiting acceptance; the foreman closes an order or returns it to in progress, with a required return reason; maintenance staff may withdraw an order from pending or in progress with a reason. Closed and withdrawn are terminal states; later work requires a new order.
+- The local `apps.workorders` core implements maintenance, repair, and rectification order types; the approved state edges; required return/withdrawal reasons; separate execution-completion and acceptance fields; protected actor references; database constraints; locked transactional transitions; and append-only state events. Role authorization, notifications, repair-specific fields, activity-order uniqueness, pages/APIs, and real identity mapping remain separate tasks.
 - For failure work orders, discovery time is required; occurrence time may be marked unknown when it cannot be determined. If production stopped, both stop time and production-recovery time are required, and recovery cannot precede the stop. If production did not stop, both downtime fields remain blank.
 - Before submitting a failure-repair work order for acceptance, maintenance staff must record the repair actions and treatment result. The failure cause cannot be blank; when unresolved, explicitly select “未查明/待分析”. If the equipment has returned to normal and all required repair records are complete, the foreman may close the work order while cause analysis continues as a traceable follow-up. The closed work order remains a valid failure event when it otherwise meets the confirmed definition.
 - For an unresolved-cause follow-up, the original maintenance worker performs the cause analysis, the equipment engineer reviews the conclusion, and the foreman closes the follow-up. The target is completion within 10 working days after the original work order closes, calculated with the official factory calendar. This is a non-blocking target: passing it marks the follow-up past target and keeps it open, without reopening or invalidating the closed work order.
@@ -100,4 +101,6 @@ Provide a factory-maintained equipment system that connects the equipment regist
 - Product requirements: `docs/superpowers/specs/2026-11-30-equipment-maintenance-system-design.md`
 - Equipment-register slice design: `docs/superpowers/specs/2026-12-01-equipment-register-design.md`
 - Equipment-register implementation plan: `docs/superpowers/plans/2026-12-01-equipment-register.md`
+- Work-order core design: `docs/superpowers/specs/2026-12-01-work-order-core-design.md`
+- Work-order core implementation plan: `docs/superpowers/plans/2026-12-01-work-order-core.md`
 - Task backlog: `docs/superpowers/plans/2026-11-30-equipment-maintenance-backlog.md`

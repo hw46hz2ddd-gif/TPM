@@ -1,14 +1,14 @@
 # Project Status
 
-Status: equipment-register local slice implemented; production readiness remains open
+Status: equipment-register and core work-order state machine implemented locally; production readiness remains open
 Last updated: 2026-12-01
 
 ## Current baseline
 
 - Cloned the user-selected public repository `hw46hz2ddd-gif/TPM` on branch `main`.
-- The remote contains only `README.md` and `LICENSE`; no application stack, code, tests, or build commands are present.
+- At clone time the remote contained only `README.md` and `LICENSE`; the project baseline and equipment-register slice have since been added and synchronized to `origin/main`.
 - Added project context templates and copied the approved requirements and task backlog into this repository.
-- GitHub connector reports read-only repository access; work is local and will not be pushed.
+- Repository `main` and `origin/main` are synchronized at `08906f6d9208bf35f1a7a3a693a03f3837167e5c`; future remote write capability must be rechecked before any push.
 - Drafted a Django/PostgreSQL modular-monolith architecture proposal and completed an independent builder check.
 - User approved the architecture design and confirmed the failure-date and attachment decisions.
 - Drafted the first implementation plan for project skeleton and `/healthz/` liveness endpoint.
@@ -19,10 +19,13 @@ Last updated: 2026-12-01
 - Added an optional-dependency XLSX template and import workflow with row/file issues, atomic all-or-nothing inserts, preserved import batches, and downloadable CSV reports.
 - Added profile-only SVG QR routes; the QR payload is the full profile URL and carries no equipment fields.
 - Production QR links now require a configured canonical `ASSET_PUBLIC_ORIGIN`; request Host/port headers cannot redirect generated QR labels.
+- Added the local `apps.workorders` core for maintenance, repair, and rectification orders: UUID models, database-enforced states and acceptance invariants, protected audit actors, transactional creation/transitions, required return/withdrawal reasons, separate execution/acceptance timestamps, terminal-state enforcement, and rollback-safe state events.
 
 ## Next task
 
-Complete the pending business-data and IT decisions in backlog tasks 1–5 before expanding core models and audit/identity work in tasks 7–8. Device pilot data and actual factory Excel headers are still needed for pilot acceptance.
+Implement the next bounded Task 18 slice: add repair-specific occurrence/discovery/stop/recovery fields, repair actions, treatment result, failure cause including “未查明/待分析”, equipment-restored state, and the submission/closure validation that uses them. Continue to exclude MES, notification scheduling, pages/APIs, and the real user directory until their dedicated tasks.
+
+In parallel, business and IT still need to provide the approved 70-candidate asset fields, duplicate-row conflict resolutions, named owners, criticality, per-asset plans/checklist applicability, the official factory calendar, and production identity/deployment/security/backup parameters. MES interface and mapping details remain explicitly deferred.
 
 ## Blockers
 
@@ -33,7 +36,7 @@ Complete the pending business-data and IT decisions in backlog tasks 1–5 befor
 - Historical failures use the rolling 12-month window; for complete records, 0/1/2/3/4+ valid unplanned failures score 1/2/3/4/5. A valid failure is equipment function failure or performance degradation requiring maintenance intervention, whether or not production stops. Planned maintenance and inspection rectification are excluded; duplicate reports merge; false/withdrawn reports are excluded with a required reason. Confirmed reasons: duplicate (linked to primary), no fault reproduced/equipment normal, data entry error, reporter withdrew, request canceled, or other with a required note. Operators report facts, maintenance staff assign the final event type and reason, and foremen review it before closure. Core work-order state, submission, acceptance, closure, withdrawal, and notification rules are confirmed; actual per-equipment plans, checklist applicability, source data, and implementation remain open.
 - The user confirmed the work-order states and flow: new orders start pending; maintenance staff move pending → in progress → awaiting acceptance; the foreman closes or returns the order to in progress with a required reason; maintenance staff may withdraw from pending or in progress with a reason. Closed and withdrawn are terminal.
 - Failure time fields confirmed: discovery time is required; occurrence time may be marked unknown when undetermined; if production stopped, stop and recovery times are required and recovery must not precede the stop; with no production stop, both downtime fields stay blank.
-- Failure-repair submission and closure rules confirmed: repair actions and treatment result are required before awaiting acceptance; the cause must be recorded or explicitly marked “未查明/待分析”. If equipment operation is restored and required repair records are complete, the foreman may close the work order while cause analysis continues as a traceable follow-up. Implementation is still pending.
+- Failure-repair submission and closure rules confirmed: repair actions and treatment result are required before awaiting acceptance; the cause must be recorded or explicitly marked “未查明/待分析”. If equipment operation is restored and required repair records are complete, the foreman may close the work order while cause analysis continues as a traceable follow-up. The generic state machine is implemented; these repair-specific fields and guards remain pending.
 - Unresolved-cause follow-up ownership, target, and reminders confirmed: the original maintenance worker performs the analysis, the equipment engineer reviews the conclusion, and the foreman closes the follow-up. Target completion is within 10 working days after the original work order closes, using the official factory calendar; the target is not mandatory and does not affect the closed work order. After the target is exceeded, send weekly in-system reminders to the original maintenance worker and equipment engineer, visible to the foreman, until closure.
 - Work-order creation notification confirmed: immediately send one in-system notification to the equipment owner when a maintenance, repair, or rectification work order is created. If the owner is missing, keep the work order in the pending queue and immediately notify the foreman and equipment engineer.
 - When an owner is later assigned to a pending work order that lacked one, immediately send one in-system notification to the newly assigned owner.
@@ -58,7 +61,7 @@ Complete the pending business-data and IT decisions in backlog tasks 1–5 befor
 
 - `uv sync --python 3.12`: PASS (Django 5.2.19 and psycopg 3.3.9 locked).
 - `uv sync --extra equipment-register`: PASS (`openpyxl` 3.1.5, `segno` 1.6.6, and `defusedxml` 0.7.1 installed locally; production sourcing awaits IT).
-- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 2`: PASS (32 tests: 29 asset-register and 3 health endpoint tests).
+- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 2`: PASS (61 tests: 29 asset-register, 29 work-order core, and 3 health endpoint tests).
 - `DEBUG=true uv run python manage.py check`: PASS (`System check identified no issues (0 silenced).`).
 - `DEBUG=true uv run python manage.py makemigrations --check --dry-run --settings=config.test_settings`: PASS (`No changes detected`).
 - Disposable local PostgreSQL 16.15 cluster on `127.0.0.1:55432`: all migrations applied; `env DEBUG=true ALLOWED_HOSTS=testserver,example.test,localhost DB_NAME=tpm_test DB_USER=tpm_test DB_PASSWORD= DB_HOST=127.0.0.1 DB_PORT=55432 uv run python manage.py test --settings=config.settings --verbosity 2`: PASS (32 tests). The temporary server was stopped after verification.
