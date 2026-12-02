@@ -1,5 +1,6 @@
 from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -110,6 +111,43 @@ class FailureMetricsTests(TestCase):
                         period_start=period_start,
                         period_end=period_end,
                     )
+
+    def test_compares_repeated_hour_period_endpoints_by_instant(self):
+        eastern = ZoneInfo("America/New_York")
+        first_occurrence = datetime(
+            2026,
+            11,
+            1,
+            1,
+            30,
+            tzinfo=eastern,
+            fold=0,
+        )
+        second_occurrence = datetime(
+            2026,
+            11,
+            1,
+            1,
+            30,
+            tzinfo=eastern,
+            fold=1,
+        )
+
+        try:
+            report = query_failure_metrics(
+                period_start=first_occurrence,
+                period_end=second_occurrence,
+            )
+        except ValueError as exc:
+            self.fail(f"valid repeated-hour window was rejected: {exc}")
+
+        self.assertIs(report.period_start, first_occurrence)
+        self.assertIs(report.period_end, second_occurrence)
+        with self.assertRaises(ValueError):
+            query_failure_metrics(
+                period_start=second_occurrence,
+                period_end=first_occurrence,
+            )
 
     def test_known_occurrence_uses_occurred_at_and_half_open_boundary(self):
         included = self.create_failure(

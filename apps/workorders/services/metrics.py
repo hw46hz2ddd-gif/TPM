@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from uuid import UUID
 
@@ -39,11 +39,17 @@ class FailureMetricsReport:
     unattributed_events: tuple[FailureEventMetric, ...]
 
 
-def _validate_period(period_start: datetime, period_end: datetime) -> None:
+def _validate_period(
+    period_start: datetime,
+    period_end: datetime,
+) -> tuple[datetime, datetime]:
     if not timezone.is_aware(period_start) or not timezone.is_aware(period_end):
         raise ValueError("period_start and period_end must be timezone-aware")
-    if period_start >= period_end:
+    period_start_utc = period_start.astimezone(UTC)
+    period_end_utc = period_end.astimezone(UTC)
+    if period_start_utc >= period_end_utc:
         raise ValueError("period_start must be earlier than period_end")
+    return period_start_utc, period_end_utc
 
 
 def _repair_details(work_order: WorkOrder) -> RepairDetails | None:
@@ -104,7 +110,7 @@ def query_failure_metrics(
     asset_id: UUID | None = None,
     production_line: str | None = None,
 ) -> FailureMetricsReport:
-    _validate_period(period_start, period_end)
+    period_start_utc, period_end_utc = _validate_period(period_start, period_end)
 
     work_orders = (
         WorkOrder.objects.filter(
@@ -128,7 +134,9 @@ def query_failure_metrics(
                 event
                 for event in normalized
                 if event.event_at is not None
-                and period_start <= event.event_at < period_end
+                and period_start_utc
+                <= event.event_at.astimezone(UTC)
+                < period_end_utc
             ),
             key=lambda event: (event.event_at, event.work_order_id),
         )

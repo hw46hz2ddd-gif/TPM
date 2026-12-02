@@ -68,8 +68,8 @@ In parallel, business and IT still need to provide the approved 70-candidate ass
 
 - `uv sync --python 3.12`: PASS (Django 5.2.19 and psycopg 3.3.9 locked).
 - `uv sync --extra equipment-register`: PASS (`openpyxl` 3.1.5, `segno` 1.6.6, and `defusedxml` 0.7.1 installed locally; production sourcing awaits IT).
-- `DEBUG=true uv run python manage.py test apps.workorders.tests.test_metrics --settings=config.test_settings --verbosity 2`: PASS (10 Task 19A metrics tests).
-- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1`: PASS (170 tests: 29 asset-register, 138 work-order, and 3 health endpoint tests).
+- `DEBUG=true uv run python manage.py test apps.workorders.tests.test_metrics --settings=config.test_settings --verbosity 2`: PASS (11 Task 19A metrics tests).
+- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1`: PASS (171 tests: 29 asset-register, 139 work-order, and 3 health endpoint tests).
 - `DEBUG=true uv run python manage.py check`: PASS (`System check identified no issues (0 silenced).`).
 - `DEBUG=true uv run python manage.py makemigrations --check --dry-run --settings=config.test_settings`: PASS (`No changes detected`).
 - Disposable PostgreSQL 16.15 on `127.0.0.1:55437`: all migrations through `workorders.0004_workorderclassification` applied; the production-settings suite passed all 160 tests. The temporary server was stopped and `/private/tmp/tpm-classification-review-pg.GvMsYc` was removed after verification.
