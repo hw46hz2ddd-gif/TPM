@@ -1338,6 +1338,65 @@ class RepairWorkOrderTransitionTests(TestCase):
                 self.assertEqual(work_order.status, WorkOrder.Status.PENDING)
                 self.assertEqual(work_order.state_events.count(), event_count)
 
+    def test_withdrawal_rejects_excluded_classification_with_missing_report_fact(self):
+        work_order = self.create_repair_in_progress()
+        details = work_order.repair_details
+        classification = self.populate_classification(
+            work_order,
+            event_classification=WorkOrderClassification.EventClassification.EXCLUDED,
+            exclusion_reason=WorkOrderClassification.ExclusionReason.DATA_ENTRY_ERROR,
+        )
+        WorkOrderClassification.objects.filter(pk=classification.pk).update(
+            reported_at=None
+        )
+        classification.refresh_from_db()
+        original = self.transition_snapshot(work_order, details)
+
+        with self.assertRaises(InvalidWorkOrderTransition):
+            transition_work_order(
+                work_order_id=work_order.pk,
+                to_status=WorkOrder.Status.WITHDRAWN,
+                actor=self.maintainer,
+                expected_state_version=work_order.state_version,
+                expected_classification_version=(
+                    classification.classification_version
+                ),
+                reason="invalid report",
+            )
+
+        self.assertEqual(self.transition_snapshot(work_order, details), original)
+
+    def test_withdrawal_rejects_missing_or_stale_classification_version(self):
+        for expected_version in (None, 999):
+            with self.subTest(expected_version=expected_version):
+                work_order = self.create_repair_in_progress()
+                details = work_order.repair_details
+                self.populate_classification(
+                    work_order,
+                    event_classification=(
+                        WorkOrderClassification.EventClassification.EXCLUDED
+                    ),
+                    exclusion_reason=(
+                        WorkOrderClassification.ExclusionReason.DATA_ENTRY_ERROR
+                    ),
+                )
+                original = self.transition_snapshot(work_order, details)
+
+                with self.assertRaises(InvalidWorkOrderTransition):
+                    transition_work_order(
+                        work_order_id=work_order.pk,
+                        to_status=WorkOrder.Status.WITHDRAWN,
+                        actor=self.maintainer,
+                        expected_state_version=work_order.state_version,
+                        expected_classification_version=expected_version,
+                        reason="invalid version",
+                    )
+
+                self.assertEqual(
+                    self.transition_snapshot(work_order, details),
+                    original,
+                )
+
     def test_withdrawal_requires_both_structured_exclusion_and_state_event_reason(self):
         work_order = create_work_order(
             asset=self.asset,

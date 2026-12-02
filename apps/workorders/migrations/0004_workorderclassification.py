@@ -10,12 +10,17 @@ def backfill_work_order_classifications(apps, schema_editor):
     WorkOrderClassification = apps.get_model(
         "workorders", "WorkOrderClassification"
     )
-    WorkOrderClassification.objects.bulk_create(
-        WorkOrderClassification(work_order_id=work_order_id)
-        for work_order_id in WorkOrder.objects.filter(
+    database_alias = schema_editor.connection.alias
+    work_order_ids = (
+        WorkOrder.objects.using(database_alias)
+        .filter(
             order_type__in=("repair", "rectification")
         ).values_list("pk", flat=True)
     )
+    for work_order_id in work_order_ids.iterator():
+        WorkOrderClassification.objects.using(database_alias).get_or_create(
+            work_order_id=work_order_id
+        )
 
 
 class Migration(migrations.Migration):

@@ -522,6 +522,30 @@ class WorkOrderClassificationUpdateTests(TestCase):
                     duplicate_primary_id=primary_id,
                 )
 
+    def test_duplicate_rejects_each_independently_missing_primary_report_fact(self):
+        cases = (
+            {"report_source": ""},
+            {"reported_by": None},
+            {"reported_at": None},
+            {"observed_symptoms": ""},
+        )
+        for missing_fact in cases:
+            with self.subTest(missing_fact=missing_fact):
+                primary = self.create_order(in_progress=True)
+                primary_classification = self.classify_included(primary)
+                WorkOrderClassification.objects.filter(
+                    pk=primary_classification.pk
+                ).update(**missing_fact)
+                duplicate = self.create_order(in_progress=True)
+
+                self.assert_rejected_without_writes(
+                    work_order=duplicate,
+                    classification=duplicate.classification,
+                    event_classification="excluded",
+                    exclusion_reason="duplicate",
+                    duplicate_primary_id=primary.pk,
+                )
+
     def test_duplicate_rejects_another_duplicate_as_primary(self):
         primary = self.create_order(in_progress=True)
         self.classify_included(primary)
@@ -548,11 +572,18 @@ class WorkOrderClassificationUpdateTests(TestCase):
             duplicate_primary_id=primary.pk,
         )
 
-        self.assert_rejected_without_writes(
-            work_order=primary,
-            classification=primary_classification,
-            report_source="",
-        )
+        for missing_fact in (
+            {"report_source": ""},
+            {"reported_by": None},
+            {"reported_at": None},
+            {"observed_symptoms": ""},
+        ):
+            with self.subTest(missing_fact=missing_fact):
+                self.assert_rejected_without_writes(
+                    work_order=primary,
+                    classification=primary_classification,
+                    **missing_fact,
+                )
         self.assert_rejected_without_writes(
             work_order=primary,
             classification=primary_classification,

@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-02-work-order-classification-design.md`
 
-**Status:** Complete on 2026-12-02. SQLite and PostgreSQL 16.15 full suites each passed 156 tests; role authorization and the other explicit non-goals remain open.
+**Status:** Complete on 2026-12-02. SQLite and PostgreSQL 16.15 full suites each passed 160 tests; role authorization and the other explicit non-goals remain open.
 
 ## Global Constraints
 

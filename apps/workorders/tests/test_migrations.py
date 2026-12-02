@@ -1,3 +1,6 @@
+import importlib
+from types import SimpleNamespace
+
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
@@ -123,3 +126,34 @@ class WorkOrderClassificationMigrationTests(TransactionTestCase):
             self.assertIsNone(row.duplicate_primary_id)
             self.assertIsNone(row.classified_by_id)
             self.assertIsNone(row.classified_at)
+
+    def test_backfill_replay_preserves_existing_row_and_fills_missing_row(self):
+        WorkOrder = self.apps.get_model("workorders", "WorkOrder")
+        WorkOrderClassification = self.apps.get_model(
+            "workorders", "WorkOrderClassification"
+        )
+        existing = WorkOrderClassification.objects.get(
+            work_order_id=self.order_ids["repair"]
+        )
+        existing.classification_version = 7
+        existing.observed_symptoms = "preserve this report"
+        existing.save(update_fields=("classification_version", "observed_symptoms"))
+        missing_order = WorkOrder.objects.create(
+            asset_id=WorkOrder.objects.get(pk=self.order_ids["repair"]).asset_id,
+            order_type="rectification",
+        )
+
+        migration = importlib.import_module(
+            "apps.workorders.migrations.0004_workorderclassification"
+        )
+        migration.backfill_work_order_classifications(
+            self.apps,
+            SimpleNamespace(connection=connection),
+        )
+
+        existing.refresh_from_db()
+        self.assertEqual(existing.classification_version, 7)
+        self.assertEqual(existing.observed_symptoms, "preserve this report")
+        created = WorkOrderClassification.objects.get(work_order=missing_order)
+        self.assertEqual(created.classification_version, 0)
+        self.assertEqual(created.event_classification, "")

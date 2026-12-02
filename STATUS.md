@@ -21,7 +21,7 @@ Last updated: 2026-12-02
 - Production QR links now require a configured canonical `ASSET_PUBLIC_ORIGIN`; request Host/port headers cannot redirect generated QR labels.
 - Added the local `apps.workorders` core for maintenance, repair, and rectification orders: UUID models, database-enforced states and acceptance invariants, protected audit actors, transactional creation/transitions, required optimistic state-version checks, required return/withdrawal reasons, separate execution/acceptance timestamps, terminal-state enforcement, and rollback-safe state events.
 - Added one-to-one repair details with explicit known/unknown occurrence, production-stop, identified/pending cause, and restored/not-restored states; constrained time combinations; concurrency-safe detail editing; migration backfill; downtime duration; and repair-specific submission/closure guards. Not-restored repairs may be submitted for review but cannot close; restored repairs with a pending cause analysis may close and expose the follow-up requirement.
-- Added migration `workorders.0004_workorderclassification`, one-to-one report/classification metadata for repair and rectification orders, structured exclusions, protected duplicate-primary linkage, independent classification versions, fixed-order row locking, reciprocal repair-impact consistency, and submission/withdrawal/closure guards. Maintenance orders remain classification-free; permissions, notifications, pages/APIs, inspection-source foreign keys, and real identity mapping remain separate.
+- Added migration `workorders.0004_workorderclassification` with replay-safe backfill, one-to-one report/classification metadata for repair and rectification orders, structured exclusions, protected duplicate-primary linkage, independent classification versions, fixed-order row locking, reciprocal repair-impact consistency, and submission/withdrawal/closure guards. Maintenance orders remain classification-free; permissions, notifications, pages/APIs, inspection-source foreign keys, and real identity mapping remain separate.
 
 ## Next task
 
@@ -63,10 +63,10 @@ In parallel, business and IT still need to provide the approved 70-candidate ass
 
 - `uv sync --python 3.12`: PASS (Django 5.2.19 and psycopg 3.3.9 locked).
 - `uv sync --extra equipment-register`: PASS (`openpyxl` 3.1.5, `segno` 1.6.6, and `defusedxml` 0.7.1 installed locally; production sourcing awaits IT).
-- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1`: PASS (156 tests: 29 asset-register, 124 work-order, and 3 health endpoint tests).
+- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1`: PASS (160 tests: 29 asset-register, 128 work-order, and 3 health endpoint tests).
 - `DEBUG=true uv run python manage.py check`: PASS (`System check identified no issues (0 silenced).`).
 - `DEBUG=true uv run python manage.py makemigrations --check --dry-run --settings=config.test_settings`: PASS (`No changes detected`).
-- Disposable PostgreSQL 16.15 on `127.0.0.1:55436`: all migrations through `workorders.0004_workorderclassification` applied; the production-settings suite passed all 156 tests. The temporary server was stopped and `/private/tmp/tpm-classification-pg.hmoQlY` was removed after verification.
+- Disposable PostgreSQL 16.15 on `127.0.0.1:55437`: all migrations through `workorders.0004_workorderclassification` applied; the production-settings suite passed all 160 tests. The temporary server was stopped and `/private/tmp/tpm-classification-review-pg.GvMsYc` was removed after verification.
 - Read-only source review of `TE_TPM_Database.xlsx`: 100 non-placeholder equipment rows, 70 distinct IDs, 22 duplicate ID groups, criticality blank on every row, and no individual maintenance-owner mapping. A 70-ID candidate list is sorted by numeric Asset ID; duplicate source rows and conflicting fields are flagged rather than chosen. No workbook content was imported or modified.
 - Production settings check with all required database/host values and `ASSET_PUBLIC_ORIGIN=https://tpm.factory.example`: PASS; omitting `ASSET_PUBLIC_ORIGIN` is rejected at startup as intended.
 - `./scripts/codex-check`: PASS (`codex-check: PASS`).
