@@ -15,6 +15,11 @@ try:
 except ImportError:
     RepairDetails = None
 
+try:
+    from apps.workorders.models import WorkOrderClassification
+except ImportError:
+    WorkOrderClassification = None
+
 
 def asset_values(**overrides):
     values = {
@@ -336,6 +341,254 @@ class RepairDetailsModelTests(TestCase):
         )
 
         self.assertTrue(details.needs_cause_follow_up)
+
+
+class WorkOrderClassificationModelTests(TestCase):
+    def setUp(self):
+        self.assertIsNotNone(
+            WorkOrderClassification,
+            "WorkOrderClassification model is not implemented",
+        )
+        self.asset = Asset.objects.create(**asset_values())
+        self.reporter = get_user_model().objects.create_user(username="reporter")
+        self.classifier = get_user_model().objects.create_user(username="classifier")
+        self.reported_at = datetime(2026, 12, 2, 8, 0, tzinfo=UTC)
+        self.classified_at = datetime(2026, 12, 2, 9, 0, tzinfo=UTC)
+
+    def create_order(self, *, order_type=WorkOrder.OrderType.REPAIR):
+        return WorkOrder.objects.create(asset=self.asset, order_type=order_type)
+
+    def included_values(self, **overrides):
+        values = {
+            "report_source": "manual_report",
+            "reported_by": self.reporter,
+            "reported_at": self.reported_at,
+            "observed_symptoms": "abnormal vibration",
+            "event_classification": "valid_failure",
+            "classified_by": self.classifier,
+            "classified_at": self.classified_at,
+        }
+        values.update(overrides)
+        return values
+
+    def excluded_values(self, **overrides):
+        values = self.included_values(
+            event_classification="excluded",
+            exclusion_reason="no_fault_reproduced",
+        )
+        values.update(overrides)
+        return values
+
+    def test_classification_exposes_exact_choice_values_defaults_and_properties(self):
+        classification = WorkOrderClassification.objects.create(
+            work_order=self.create_order()
+        )
+
+        self.assertEqual(
+            list(WorkOrderClassification.ReportSource.values),
+            ["", "manual_report", "inspection_finding"],
+        )
+        self.assertEqual(
+            list(WorkOrderClassification.EventClassification.values),
+            ["", "valid_failure", "inspection_rectification", "excluded"],
+        )
+        self.assertEqual(
+            list(WorkOrderClassification.ExclusionReason.values),
+            [
+                "",
+                "duplicate",
+                "no_fault_reproduced",
+                "data_entry_error",
+                "reporter_withdrew",
+                "request_canceled",
+                "other",
+            ],
+        )
+        self.assertEqual(classification.classification_version, 0)
+        self.assertEqual(classification.report_source, "")
+        self.assertIsNone(classification.reported_by)
+        self.assertIsNone(classification.reported_at)
+        self.assertEqual(classification.observed_symptoms, "")
+        self.assertEqual(classification.event_classification, "")
+        self.assertEqual(classification.exclusion_reason, "")
+        self.assertEqual(classification.exclusion_note, "")
+        self.assertIsNone(classification.duplicate_primary)
+        self.assertIsNone(classification.classified_by)
+        self.assertIsNone(classification.classified_at)
+        self.assertFalse(classification.is_valid_failure)
+        self.assertFalse(classification.is_inspection_rectification)
+        self.assertFalse(classification.is_excluded)
+        self.assertEqual(
+            {constraint.name for constraint in WorkOrderClassification._meta.constraints},
+            {
+                "workorders_classification_report_source_valid",
+                "workorders_classification_event_type_valid",
+                "workorders_classification_exclusion_reason_valid",
+                "workorders_classification_fields_match_event_type",
+                "workorders_classification_duplicate_matches_reason",
+                "workorders_classification_note_matches_reason",
+                "workorders_classification_not_self_duplicate",
+            },
+        )
+
+        variants = (
+            ("valid_failure", (True, False, False)),
+            ("inspection_rectification", (False, True, False)),
+            ("excluded", (False, False, True)),
+        )
+        for index, (event_type, expected) in enumerate(variants, start=100):
+            with self.subTest(event_type=event_type):
+                values = self.included_values(event_classification=event_type)
+                if event_type == "excluded":
+                    values["exclusion_reason"] = "data_entry_error"
+                item = WorkOrderClassification.objects.create(
+                    work_order=WorkOrder.objects.create(
+                        id=uuid.UUID(int=index),
+                        asset=self.asset,
+                        order_type=WorkOrder.OrderType.REPAIR,
+                    ),
+                    **values,
+                )
+                self.assertEqual(
+                    (
+                        item.is_valid_failure,
+                        item.is_inspection_rectification,
+                        item.is_excluded,
+                    ),
+                    expected,
+                )
+
+    def test_unclassified_record_rejects_exclusion_or_classifier_fields(self):
+        invalid_values = (
+            {"exclusion_reason": "data_entry_error"},
+            {"classified_by": self.classifier, "classified_at": self.classified_at},
+        )
+
+        for values in invalid_values:
+            with self.subTest(values=values):
+                with self.assertRaises(IntegrityError):
+                    with transaction.atomic():
+                        WorkOrderClassification.objects.create(
+                            work_order=self.create_order(),
+                            **values,
+                        )
+
+    def test_included_classification_requires_classifier_and_rejects_exclusion_fields(self):
+        invalid_values = (
+            {
+                "event_classification": "valid_failure",
+            },
+            {
+                "event_classification": "valid_failure",
+                "classified_by": self.classifier,
+                "classified_at": self.classified_at,
+                "exclusion_reason": "data_entry_error",
+            },
+        )
+
+        for values in invalid_values:
+            with self.subTest(values=values):
+                with self.assertRaises(IntegrityError):
+                    with transaction.atomic():
+                        WorkOrderClassification.objects.create(
+                            work_order=self.create_order(),
+                            **values,
+                        )
+
+    def test_excluded_classification_requires_reason_and_classifier(self):
+        invalid_values = (
+            {"event_classification": "excluded"},
+            {
+                "event_classification": "excluded",
+                "exclusion_reason": "data_entry_error",
+            },
+        )
+
+        for values in invalid_values:
+            with self.subTest(values=values):
+                with self.assertRaises(IntegrityError):
+                    with transaction.atomic():
+                        WorkOrderClassification.objects.create(
+                            work_order=self.create_order(),
+                            **values,
+                        )
+
+    def test_duplicate_reason_requires_primary_and_other_reasons_reject_it(self):
+        primary = self.create_order()
+        WorkOrderClassification.objects.create(
+            work_order=primary,
+            **self.included_values(),
+        )
+        invalid_values = (
+            self.excluded_values(exclusion_reason="duplicate"),
+            self.excluded_values(
+                exclusion_reason="no_fault_reproduced",
+                duplicate_primary=primary,
+            ),
+        )
+
+        for values in invalid_values:
+            with self.subTest(values=values):
+                with self.assertRaises(IntegrityError):
+                    with transaction.atomic():
+                        WorkOrderClassification.objects.create(
+                            work_order=self.create_order(),
+                            **values,
+                        )
+
+    def test_other_reason_requires_note_and_other_reasons_reject_it(self):
+        invalid_values = (
+            self.excluded_values(exclusion_reason="other", exclusion_note=""),
+            self.excluded_values(
+                exclusion_reason="data_entry_error",
+                exclusion_note="operator note",
+            ),
+        )
+
+        for values in invalid_values:
+            with self.subTest(values=values):
+                with self.assertRaises(IntegrityError):
+                    with transaction.atomic():
+                        WorkOrderClassification.objects.create(
+                            work_order=self.create_order(),
+                            **values,
+                        )
+
+    def test_duplicate_primary_cannot_reference_self(self):
+        work_order = self.create_order()
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                WorkOrderClassification.objects.create(
+                    work_order=work_order,
+                    **self.excluded_values(
+                        exclusion_reason="duplicate",
+                        duplicate_primary=work_order,
+                    ),
+                )
+
+    def test_classification_protects_reporter_classifier_and_primary(self):
+        primary = self.create_order()
+        WorkOrderClassification.objects.create(
+            work_order=primary,
+            **self.included_values(),
+        )
+        duplicate = WorkOrderClassification.objects.create(
+            work_order=self.create_order(),
+            **self.excluded_values(
+                exclusion_reason="duplicate",
+                duplicate_primary=primary,
+            ),
+        )
+
+        with self.assertRaises(ProtectedError):
+            self.reporter.delete()
+        with self.assertRaises(ProtectedError):
+            self.classifier.delete()
+        with self.assertRaises(ProtectedError):
+            primary.delete()
+
+        self.assertEqual(duplicate.duplicate_primary, primary)
 
 class WorkOrderStateEventModelTests(TestCase):
     def setUp(self):

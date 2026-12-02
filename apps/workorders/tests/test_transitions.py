@@ -15,6 +15,11 @@ try:
 except ImportError:
     RepairDetails = None
 
+try:
+    from apps.workorders.models import WorkOrderClassification
+except ImportError:
+    WorkOrderClassification = None
+
 from apps.workorders.services.transitions import (
     InvalidWorkOrderTransition,
     create_work_order,
@@ -165,7 +170,78 @@ class WorkOrderCreationTests(TestCase):
 
         self.assertEqual(WorkOrder.objects.count(), 0)
         self.assertEqual(RepairDetails.objects.count(), 0)
+        if WorkOrderClassification is not None:
+            self.assertEqual(WorkOrderClassification.objects.count(), 0)
         self.assertEqual(WorkOrderStateEvent.objects.count(), 0)
+
+    def test_create_reactive_orders_creates_blank_classification(self):
+        self.assertIsNotNone(
+            WorkOrderClassification,
+            "WorkOrderClassification model is not implemented",
+        )
+
+        for index, order_type in enumerate(
+            (WorkOrder.OrderType.REPAIR, WorkOrder.OrderType.RECTIFICATION),
+            start=30,
+        ):
+            with self.subTest(order_type=order_type):
+                work_order = create_work_order(
+                    asset=Asset.objects.create(
+                        **asset_values(asset_code=f"Pump-{index}")
+                    ),
+                    order_type=order_type,
+                    actor=self.user,
+                )
+
+                classification = WorkOrderClassification.objects.get(
+                    work_order=work_order
+                )
+                self.assertEqual(classification.classification_version, 0)
+                self.assertEqual(classification.report_source, "")
+                self.assertEqual(classification.event_classification, "")
+
+    def test_create_maintenance_order_does_not_create_classification(self):
+        self.assertIsNotNone(
+            WorkOrderClassification,
+            "WorkOrderClassification model is not implemented",
+        )
+
+        work_order = create_work_order(
+            asset=self.asset,
+            order_type=WorkOrder.OrderType.MAINTENANCE,
+            actor=self.user,
+        )
+
+        self.assertFalse(
+            WorkOrderClassification.objects.filter(work_order=work_order).exists()
+        )
+
+    def test_reactive_creation_rolls_back_classification_when_event_write_fails(self):
+        self.assertIsNotNone(
+            WorkOrderClassification,
+            "WorkOrderClassification model is not implemented",
+        )
+
+        for order_type in (
+            WorkOrder.OrderType.REPAIR,
+            WorkOrder.OrderType.RECTIFICATION,
+        ):
+            with self.subTest(order_type=order_type):
+                with patch(
+                    "apps.workorders.services.transitions.WorkOrderStateEvent.objects.create",
+                    side_effect=IntegrityError("forced event failure"),
+                ):
+                    with self.assertRaises(IntegrityError):
+                        create_work_order(
+                            asset=self.asset,
+                            order_type=order_type,
+                            actor=self.user,
+                        )
+
+                self.assertEqual(WorkOrder.objects.count(), 0)
+                self.assertEqual(RepairDetails.objects.count(), 0)
+                self.assertEqual(WorkOrderClassification.objects.count(), 0)
+                self.assertEqual(WorkOrderStateEvent.objects.count(), 0)
 
 
 class WorkOrderTransitionTestBase(TestCase):

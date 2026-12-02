@@ -250,6 +250,196 @@ class RepairDetails(models.Model):
         )
 
 
+class WorkOrderClassification(models.Model):
+    class ReportSource(models.TextChoices):
+        UNRECORDED = "", "尚未记录"
+        MANUAL_REPORT = "manual_report", "设备报修"
+        INSPECTION_FINDING = "inspection_finding", "点检/检查发现"
+
+    class EventClassification(models.TextChoices):
+        UNCLASSIFIED = "", "尚未分类"
+        VALID_FAILURE = "valid_failure", "有效故障"
+        INSPECTION_RECTIFICATION = "inspection_rectification", "点检整改"
+        EXCLUDED = "excluded", "排除项"
+
+    class ExclusionReason(models.TextChoices):
+        NONE = "", "不适用"
+        DUPLICATE = "duplicate", "重复报修"
+        NO_FAULT_REPRODUCED = "no_fault_reproduced", "未复现故障/设备正常"
+        DATA_ENTRY_ERROR = "data_entry_error", "录入错误"
+        REPORTER_WITHDREW = "reporter_withdrew", "报修人撤回"
+        REQUEST_CANCELED = "request_canceled", "需求取消"
+        OTHER = "other", "其他"
+
+    work_order = models.OneToOneField(
+        WorkOrder,
+        on_delete=models.CASCADE,
+        related_name="classification",
+        primary_key=True,
+    )
+    classification_version = models.PositiveBigIntegerField(default=0)
+    report_source = models.CharField(
+        max_length=20,
+        choices=ReportSource.choices,
+        default=ReportSource.UNRECORDED,
+        blank=True,
+    )
+    reported_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="reported_work_order_classifications",
+        null=True,
+        blank=True,
+    )
+    reported_at = models.DateTimeField(null=True, blank=True)
+    observed_symptoms = models.TextField(blank=True, default="")
+    event_classification = models.CharField(
+        max_length=24,
+        choices=EventClassification.choices,
+        default=EventClassification.UNCLASSIFIED,
+        blank=True,
+    )
+    exclusion_reason = models.CharField(
+        max_length=24,
+        choices=ExclusionReason.choices,
+        default=ExclusionReason.NONE,
+        blank=True,
+    )
+    exclusion_note = models.TextField(blank=True, default="")
+    duplicate_primary = models.ForeignKey(
+        WorkOrder,
+        on_delete=models.PROTECT,
+        related_name="duplicate_reports",
+        null=True,
+        blank=True,
+    )
+    classified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="classified_work_order_classifications",
+        null=True,
+        blank=True,
+    )
+    classified_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    report_source__in=("", "manual_report", "inspection_finding")
+                ),
+                name="workorders_classification_report_source_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    event_classification__in=(
+                        "",
+                        "valid_failure",
+                        "inspection_rectification",
+                        "excluded",
+                    )
+                ),
+                name="workorders_classification_event_type_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    exclusion_reason__in=(
+                        "",
+                        "duplicate",
+                        "no_fault_reproduced",
+                        "data_entry_error",
+                        "reporter_withdrew",
+                        "request_canceled",
+                        "other",
+                    )
+                ),
+                name="workorders_classification_exclusion_reason_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        event_classification="",
+                        exclusion_reason="",
+                        exclusion_note="",
+                        duplicate_primary__isnull=True,
+                        classified_by__isnull=True,
+                        classified_at__isnull=True,
+                    )
+                    | models.Q(
+                        event_classification__in=(
+                            "valid_failure",
+                            "inspection_rectification",
+                        ),
+                        exclusion_reason="",
+                        exclusion_note="",
+                        duplicate_primary__isnull=True,
+                        classified_by__isnull=False,
+                        classified_at__isnull=False,
+                    )
+                    | (
+                        models.Q(
+                            event_classification="excluded",
+                            classified_by__isnull=False,
+                            classified_at__isnull=False,
+                        )
+                        & ~models.Q(exclusion_reason="")
+                    )
+                ),
+                name="workorders_classification_fields_match_event_type",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        exclusion_reason="duplicate",
+                        duplicate_primary__isnull=False,
+                    )
+                    | (
+                        ~models.Q(exclusion_reason="duplicate")
+                        & models.Q(duplicate_primary__isnull=True)
+                    )
+                ),
+                name="workorders_classification_duplicate_matches_reason",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    (models.Q(exclusion_reason="other") & ~models.Q(exclusion_note=""))
+                    | (
+                        ~models.Q(exclusion_reason="other")
+                        & models.Q(exclusion_note="")
+                    )
+                ),
+                name="workorders_classification_note_matches_reason",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(duplicate_primary__isnull=True)
+                    | ~models.Q(duplicate_primary=models.F("work_order"))
+                ),
+                name="workorders_classification_not_self_duplicate",
+            ),
+        ]
+
+    @property
+    def is_valid_failure(self):
+        return (
+            self.event_classification
+            == self.EventClassification.VALID_FAILURE
+        )
+
+    @property
+    def is_inspection_rectification(self):
+        return (
+            self.event_classification
+            == self.EventClassification.INSPECTION_RECTIFICATION
+        )
+
+    @property
+    def is_excluded(self):
+        return self.event_classification == self.EventClassification.EXCLUDED
+
+
 class WorkOrderStateEvent(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     work_order = models.ForeignKey(

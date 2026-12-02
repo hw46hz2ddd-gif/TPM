@@ -6,7 +6,12 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.assets.models import Asset
-from apps.workorders.models import RepairDetails, WorkOrder, WorkOrderStateEvent
+from apps.workorders.models import (
+    RepairDetails,
+    WorkOrder,
+    WorkOrderClassification,
+    WorkOrderStateEvent,
+)
 from apps.workorders.services.repairs import (
     InvalidRepairDetails,
     _validate_repair_details_for_closure,
@@ -48,6 +53,11 @@ def create_work_order(
         )
         if order_type == WorkOrder.OrderType.REPAIR:
             RepairDetails.objects.create(work_order=work_order)
+        if order_type in (
+            WorkOrder.OrderType.REPAIR,
+            WorkOrder.OrderType.RECTIFICATION,
+        ):
+            WorkOrderClassification.objects.create(work_order=work_order)
         WorkOrderStateEvent.objects.create(
             work_order=work_order,
             from_status="",
