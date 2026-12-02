@@ -185,6 +185,65 @@ def _normalize_and_validate_values(
     }
 
 
+def _validate_classification_for_included_transition(
+    *,
+    work_order: WorkOrder,
+    classification: WorkOrderClassification,
+    details: RepairDetails | None,
+) -> None:
+    _normalize_and_validate_values(
+        report_source=classification.report_source,
+        reported_by=classification.reported_by,
+        reported_at=classification.reported_at,
+        observed_symptoms=classification.observed_symptoms,
+        event_classification=classification.event_classification,
+        exclusion_reason=classification.exclusion_reason,
+        exclusion_note=classification.exclusion_note,
+        duplicate_primary_id=classification.duplicate_primary_id,
+        actor=classification.classified_by,
+        classified_at=classification.classified_at,
+    )
+    if not _is_complete_included_classification(classification):
+        raise InvalidWorkOrderClassification(
+            "Complete report facts and an included classification are required."
+        )
+    _validate_type_and_impact(
+        work_order=work_order,
+        details=details,
+        event_classification=classification.event_classification,
+    )
+
+
+def _validate_classification_for_withdrawal(
+    classification: WorkOrderClassification,
+) -> None:
+    _normalize_and_validate_values(
+        report_source=classification.report_source,
+        reported_by=classification.reported_by,
+        reported_at=classification.reported_at,
+        observed_symptoms=classification.observed_symptoms,
+        event_classification=classification.event_classification,
+        exclusion_reason=classification.exclusion_reason,
+        exclusion_note=classification.exclusion_note,
+        duplicate_primary_id=classification.duplicate_primary_id,
+        actor=classification.classified_by,
+        classified_at=classification.classified_at,
+    )
+    if not (
+        classification.report_source
+        and classification.reported_by_id is not None
+        and classification.reported_at is not None
+        and classification.observed_symptoms.strip()
+        and classification.event_classification
+        == WorkOrderClassification.EventClassification.EXCLUDED
+        and classification.classified_by_id is not None
+        and classification.classified_at is not None
+    ):
+        raise InvalidWorkOrderClassification(
+            "Complete report facts and an excluded classification are required."
+        )
+
+
 def update_work_order_classification(
     *,
     work_order_id: UUID,

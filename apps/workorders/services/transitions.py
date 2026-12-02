@@ -12,6 +12,11 @@ from apps.workorders.models import (
     WorkOrderClassification,
     WorkOrderStateEvent,
 )
+from apps.workorders.services.classifications import (
+    InvalidWorkOrderClassification,
+    _validate_classification_for_included_transition,
+    _validate_classification_for_withdrawal,
+)
 from apps.workorders.services.repairs import (
     InvalidRepairDetails,
     _validate_repair_details_for_closure,
@@ -75,6 +80,7 @@ def transition_work_order(
     actor: AbstractBaseUser | None,
     expected_state_version: int,
     expected_repair_details_version: int | None = None,
+    expected_classification_version: int | None = None,
     reason: str = "",
     execution_completed_at: datetime | None = None,
     occurred_at: datetime | None = None,
@@ -116,6 +122,7 @@ def transition_work_order(
                 "Execution completion time is required before acceptance."
             )
 
+        details = None
         if (
             work_order.order_type == WorkOrder.OrderType.REPAIR
             and to_status
@@ -142,6 +149,46 @@ def transition_work_order(
                 else:
                     _validate_repair_details_for_submission(details)
             except InvalidRepairDetails as error:
+                raise InvalidWorkOrderTransition(str(error)) from error
+
+        if (
+            work_order.order_type
+            in (WorkOrder.OrderType.REPAIR, WorkOrder.OrderType.RECTIFICATION)
+            and to_status
+            in (
+                WorkOrder.Status.AWAITING_ACCEPTANCE,
+                WorkOrder.Status.WITHDRAWN,
+                WorkOrder.Status.CLOSED,
+            )
+        ):
+            try:
+                classification = (
+                    WorkOrderClassification.objects.select_for_update().get(
+                        work_order=work_order
+                    )
+                )
+            except WorkOrderClassification.DoesNotExist as error:
+                raise InvalidWorkOrderTransition(
+                    "Classification is missing for this work order."
+                ) from error
+            if (
+                expected_classification_version is None
+                or classification.classification_version
+                != expected_classification_version
+            ):
+                raise InvalidWorkOrderTransition(
+                    "The classification changed after it was read; refresh and retry."
+                )
+            try:
+                if to_status == WorkOrder.Status.WITHDRAWN:
+                    _validate_classification_for_withdrawal(classification)
+                else:
+                    _validate_classification_for_included_transition(
+                        work_order=work_order,
+                        classification=classification,
+                        details=details,
+                    )
+            except InvalidWorkOrderClassification as error:
                 raise InvalidWorkOrderTransition(str(error)) from error
 
         from_status = work_order.status

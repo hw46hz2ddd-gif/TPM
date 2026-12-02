@@ -28,6 +28,10 @@ from apps.workorders.services.repairs import (
     InvalidRepairDetails,
     update_repair_details,
 )
+from apps.workorders.services.classifications import (
+    InvalidWorkOrderClassification,
+    update_work_order_classification,
+)
 
 try:
     from apps.workorders.services.transitions import transition_work_order
@@ -632,6 +636,7 @@ class WorkOrderTransitionRejectionTests(WorkOrderTransitionTestBase):
 
 
 _CURRENT_DETAILS_VERSION = object()
+_CURRENT_CLASSIFICATION_VERSION = object()
 
 
 class RepairWorkOrderTransitionTests(TestCase):
@@ -664,6 +669,24 @@ class RepairWorkOrderTransitionTests(TestCase):
         values.update(overrides)
         return values
 
+    def classification_values(self, **overrides):
+        values = {
+            "report_source": WorkOrderClassification.ReportSource.MANUAL_REPORT,
+            "reported_by": self.maintainer,
+            "reported_at": datetime(2026, 12, 2, 8, 0, tzinfo=UTC),
+            "observed_symptoms": "abnormal vibration",
+            "event_classification": (
+                WorkOrderClassification.EventClassification.VALID_FAILURE
+            ),
+            "exclusion_reason": "",
+            "exclusion_note": "",
+            "duplicate_primary_id": None,
+            "actor": self.maintainer,
+            "classified_at": datetime(2026, 12, 2, 10, 30, tzinfo=UTC),
+        }
+        values.update(overrides)
+        return values
+
     def create_repair_in_progress(self):
         work_order = create_work_order(
             asset=self.asset,
@@ -686,21 +709,39 @@ class RepairWorkOrderTransitionTests(TestCase):
             **self.complete_values(**overrides),
         )
 
+    def populate_classification(self, work_order, **overrides):
+        classification = work_order.classification
+        return update_work_order_classification(
+            work_order_id=work_order.pk,
+            expected_state_version=work_order.state_version,
+            expected_classification_version=(
+                classification.classification_version
+            ),
+            **self.classification_values(**overrides),
+        )
+
     def submit_repair(
         self,
         work_order,
         details,
         *,
         expected_details_version=_CURRENT_DETAILS_VERSION,
+        expected_classification_version=_CURRENT_CLASSIFICATION_VERSION,
     ):
         if expected_details_version is _CURRENT_DETAILS_VERSION:
             expected_details_version = details.details_version
+        classification = work_order.classification
+        if classification.event_classification == "":
+            classification = self.populate_classification(work_order)
+        if expected_classification_version is _CURRENT_CLASSIFICATION_VERSION:
+            expected_classification_version = classification.classification_version
         return transition_work_order(
             work_order_id=work_order.pk,
             to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
             actor=self.maintainer,
             expected_state_version=work_order.state_version,
             expected_repair_details_version=expected_details_version,
+            expected_classification_version=expected_classification_version,
             execution_completed_at=self.completed_at,
         )
 
@@ -710,15 +751,20 @@ class RepairWorkOrderTransitionTests(TestCase):
         details,
         *,
         expected_details_version=_CURRENT_DETAILS_VERSION,
+        expected_classification_version=_CURRENT_CLASSIFICATION_VERSION,
     ):
         if expected_details_version is _CURRENT_DETAILS_VERSION:
             expected_details_version = details.details_version
+        classification = work_order.classification
+        if expected_classification_version is _CURRENT_CLASSIFICATION_VERSION:
+            expected_classification_version = classification.classification_version
         return transition_work_order(
             work_order_id=work_order.pk,
             to_status=WorkOrder.Status.CLOSED,
             actor=self.foreman,
             expected_state_version=work_order.state_version,
             expected_repair_details_version=expected_details_version,
+            expected_classification_version=expected_classification_version,
         )
 
     def details_snapshot(self, details):
@@ -740,6 +786,7 @@ class RepairWorkOrderTransitionTests(TestCase):
 
     def transition_snapshot(self, work_order, details):
         work_order.refresh_from_db()
+        classification = WorkOrderClassification.objects.get(work_order=work_order)
         return (
             work_order.status,
             work_order.state_version,
@@ -748,6 +795,17 @@ class RepairWorkOrderTransitionTests(TestCase):
             work_order.accepted_at,
             work_order.state_events.count(),
             self.details_snapshot(details),
+            classification.classification_version,
+            classification.report_source,
+            classification.reported_by_id,
+            classification.reported_at,
+            classification.observed_symptoms,
+            classification.event_classification,
+            classification.exclusion_reason,
+            classification.exclusion_note,
+            classification.duplicate_primary_id,
+            classification.classified_by_id,
+            classification.classified_at,
         )
 
     def assert_complete_submission(self, **detail_overrides):
@@ -833,6 +891,7 @@ class RepairWorkOrderTransitionTests(TestCase):
                         **direct_update
                     )
                     details.refresh_from_db()
+                self.populate_classification(work_order)
                 original = self.transition_snapshot(work_order, details)
 
                 with self.assertRaises(InvalidWorkOrderTransition):
@@ -850,6 +909,7 @@ class RepairWorkOrderTransitionTests(TestCase):
             with self.subTest(label=label):
                 work_order = self.create_repair_in_progress()
                 details = self.populate_details(work_order)
+                self.populate_classification(work_order)
                 original = self.transition_snapshot(work_order, details)
 
                 with self.assertRaises(InvalidWorkOrderTransition):
@@ -996,6 +1056,7 @@ class RepairWorkOrderTransitionTests(TestCase):
     def test_event_failure_rolls_back_repair_submission_state_and_event(self):
         work_order = self.create_repair_in_progress()
         details = self.populate_details(work_order)
+        self.populate_classification(work_order)
         original = self.transition_snapshot(work_order, details)
 
         with patch(
@@ -1004,5 +1065,629 @@ class RepairWorkOrderTransitionTests(TestCase):
         ):
             with self.assertRaises(IntegrityError):
                 self.submit_repair(work_order, details)
+
+        self.assertEqual(self.transition_snapshot(work_order, details), original)
+
+    def test_complete_valid_failure_repair_can_submit_with_classification_version(self):
+        work_order = self.create_repair_in_progress()
+        details = self.populate_details(work_order)
+        classification = self.populate_classification(work_order)
+
+        result = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+            actor=self.maintainer,
+            expected_state_version=work_order.state_version,
+            expected_repair_details_version=details.details_version,
+            expected_classification_version=classification.classification_version,
+            execution_completed_at=self.completed_at,
+        )
+
+        self.assertEqual(result.status, WorkOrder.Status.AWAITING_ACCEPTANCE)
+
+    def test_complete_not_stopped_repair_can_submit_as_inspection_rectification(self):
+        work_order = self.create_repair_in_progress()
+        details = self.populate_details(
+            work_order,
+            production_impact=RepairDetails.ProductionImpact.NOT_STOPPED,
+            stopped_at=None,
+            recovered_at=None,
+        )
+        classification = self.populate_classification(
+            work_order,
+            report_source=WorkOrderClassification.ReportSource.INSPECTION_FINDING,
+            event_classification=(
+                WorkOrderClassification.EventClassification.INSPECTION_RECTIFICATION
+            ),
+        )
+
+        result = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+            actor=self.maintainer,
+            expected_state_version=work_order.state_version,
+            expected_repair_details_version=details.details_version,
+            expected_classification_version=classification.classification_version,
+            execution_completed_at=self.completed_at,
+        )
+
+        self.assertEqual(result.status, WorkOrder.Status.AWAITING_ACCEPTANCE)
+
+    def test_complete_rectification_can_submit_as_inspection_rectification(self):
+        work_order = create_work_order(
+            asset=self.asset,
+            order_type=WorkOrder.OrderType.RECTIFICATION,
+            actor=self.maintainer,
+        )
+        work_order = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.IN_PROGRESS,
+            actor=self.maintainer,
+            expected_state_version=work_order.state_version,
+        )
+        classification = self.populate_classification(
+            work_order,
+            report_source=WorkOrderClassification.ReportSource.INSPECTION_FINDING,
+            event_classification=(
+                WorkOrderClassification.EventClassification.INSPECTION_RECTIFICATION
+            ),
+        )
+
+        result = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+            actor=self.maintainer,
+            expected_state_version=work_order.state_version,
+            expected_classification_version=classification.classification_version,
+            execution_completed_at=self.completed_at,
+        )
+
+        self.assertEqual(result.status, WorkOrder.Status.AWAITING_ACCEPTANCE)
+
+    def test_not_stopped_repair_can_submit_as_valid_failure(self):
+        work_order = self.create_repair_in_progress()
+        details = self.populate_details(
+            work_order,
+            production_impact=RepairDetails.ProductionImpact.NOT_STOPPED,
+            stopped_at=None,
+            recovered_at=None,
+        )
+        classification = self.populate_classification(work_order)
+
+        result = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+            actor=self.maintainer,
+            expected_state_version=work_order.state_version,
+            expected_repair_details_version=details.details_version,
+            expected_classification_version=classification.classification_version,
+            execution_completed_at=self.completed_at,
+        )
+
+        self.assertEqual(result.status, WorkOrder.Status.AWAITING_ACCEPTANCE)
+
+    def test_submission_rejects_missing_report_fact_unclassified_or_excluded(self):
+        cases = (
+            "unclassified",
+            "missing_report_time",
+            "excluded",
+        )
+        for case in cases:
+            with self.subTest(case=case):
+                work_order = self.create_repair_in_progress()
+                details = self.populate_details(work_order)
+                classification = work_order.classification
+                if case == "missing_report_time":
+                    classification = self.populate_classification(
+                        work_order,
+                        reported_at=None,
+                    )
+                elif case == "excluded":
+                    classification = self.populate_classification(
+                        work_order,
+                        event_classification=(
+                            WorkOrderClassification.EventClassification.EXCLUDED
+                        ),
+                        exclusion_reason=(
+                            WorkOrderClassification.ExclusionReason.DATA_ENTRY_ERROR
+                        ),
+                    )
+                original = self.transition_snapshot(work_order, details)
+
+                with self.assertRaises(InvalidWorkOrderTransition):
+                    transition_work_order(
+                        work_order_id=work_order.pk,
+                        to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+                        actor=self.maintainer,
+                        expected_state_version=work_order.state_version,
+                        expected_repair_details_version=details.details_version,
+                        expected_classification_version=(
+                            classification.classification_version
+                        ),
+                        execution_completed_at=self.completed_at,
+                    )
+
+                self.assertEqual(
+                    self.transition_snapshot(work_order, details),
+                    original,
+                )
+
+    def test_submission_rejects_missing_or_stale_classification_version_without_writes(
+        self,
+    ):
+        work_order = self.create_repair_in_progress()
+        details = self.populate_details(work_order)
+        classification = self.populate_classification(work_order)
+
+        for expected_version in (None, classification.classification_version + 1):
+            with self.subTest(expected_version=expected_version):
+                original = self.transition_snapshot(work_order, details)
+                with self.assertRaises(InvalidWorkOrderTransition):
+                    transition_work_order(
+                        work_order_id=work_order.pk,
+                        to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+                        actor=self.maintainer,
+                        expected_state_version=work_order.state_version,
+                        expected_repair_details_version=details.details_version,
+                        expected_classification_version=expected_version,
+                        execution_completed_at=self.completed_at,
+                    )
+                self.assertEqual(
+                    self.transition_snapshot(work_order, details),
+                    original,
+                )
+
+    def test_stopped_repair_cannot_submit_as_inspection_rectification(self):
+        work_order = self.create_repair_in_progress()
+        details = self.populate_details(work_order)
+        classification = self.populate_classification(work_order)
+        WorkOrderClassification.objects.filter(pk=classification.pk).update(
+            event_classification=(
+                WorkOrderClassification.EventClassification.INSPECTION_RECTIFICATION
+            )
+        )
+        classification.refresh_from_db()
+        original = self.transition_snapshot(work_order, details)
+
+        with self.assertRaises(InvalidWorkOrderTransition):
+            transition_work_order(
+                work_order_id=work_order.pk,
+                to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+                actor=self.maintainer,
+                expected_state_version=work_order.state_version,
+                expected_repair_details_version=details.details_version,
+                expected_classification_version=classification.classification_version,
+                execution_completed_at=self.completed_at,
+            )
+
+        self.assertEqual(self.transition_snapshot(work_order, details), original)
+
+    def test_complete_exclusion_can_withdraw_from_pending_or_in_progress(self):
+        for start_first in (False, True):
+            with self.subTest(start_first=start_first):
+                work_order = create_work_order(
+                    asset=self.asset,
+                    order_type=WorkOrder.OrderType.RECTIFICATION,
+                    actor=self.maintainer,
+                )
+                if start_first:
+                    work_order = transition_work_order(
+                        work_order_id=work_order.pk,
+                        to_status=WorkOrder.Status.IN_PROGRESS,
+                        actor=self.maintainer,
+                        expected_state_version=work_order.state_version,
+                    )
+                classification = self.populate_classification(
+                    work_order,
+                    event_classification=(
+                        WorkOrderClassification.EventClassification.EXCLUDED
+                    ),
+                    exclusion_reason=(
+                        WorkOrderClassification.ExclusionReason.REQUEST_CANCELED
+                    ),
+                )
+
+                result = transition_work_order(
+                    work_order_id=work_order.pk,
+                    to_status=WorkOrder.Status.WITHDRAWN,
+                    actor=self.maintainer,
+                    expected_state_version=work_order.state_version,
+                    expected_classification_version=(
+                        classification.classification_version
+                    ),
+                    reason="  request canceled by production  ",
+                )
+
+                self.assertEqual(result.status, WorkOrder.Status.WITHDRAWN)
+                event = result.state_events.order_by("occurred_at", "id").last()
+                self.assertEqual(event.reason, "request canceled by production")
+                classification.refresh_from_db()
+                self.assertEqual(classification.exclusion_reason, "request_canceled")
+
+    def test_withdrawal_rejects_included_or_incomplete_classification(self):
+        for case in ("included", "incomplete"):
+            with self.subTest(case=case):
+                work_order = create_work_order(
+                    asset=self.asset,
+                    order_type=WorkOrder.OrderType.RECTIFICATION,
+                    actor=self.maintainer,
+                )
+                classification = work_order.classification
+                if case == "included":
+                    classification = self.populate_classification(
+                        work_order,
+                        event_classification=(
+                            WorkOrderClassification.EventClassification.INSPECTION_RECTIFICATION
+                        ),
+                    )
+                event_count = work_order.state_events.count()
+
+                with self.assertRaises(InvalidWorkOrderTransition):
+                    transition_work_order(
+                        work_order_id=work_order.pk,
+                        to_status=WorkOrder.Status.WITHDRAWN,
+                        actor=self.maintainer,
+                        expected_state_version=work_order.state_version,
+                        expected_classification_version=(
+                            classification.classification_version
+                        ),
+                        reason="withdraw request",
+                    )
+
+                work_order.refresh_from_db()
+                self.assertEqual(work_order.status, WorkOrder.Status.PENDING)
+                self.assertEqual(work_order.state_events.count(), event_count)
+
+    def test_withdrawal_requires_both_structured_exclusion_and_state_event_reason(self):
+        work_order = create_work_order(
+            asset=self.asset,
+            order_type=WorkOrder.OrderType.RECTIFICATION,
+            actor=self.maintainer,
+        )
+        classification = self.populate_classification(
+            work_order,
+            event_classification=WorkOrderClassification.EventClassification.EXCLUDED,
+            exclusion_reason=WorkOrderClassification.ExclusionReason.REPORTER_WITHDREW,
+        )
+
+        with self.assertRaises(InvalidWorkOrderTransition):
+            transition_work_order(
+                work_order_id=work_order.pk,
+                to_status=WorkOrder.Status.WITHDRAWN,
+                actor=self.maintainer,
+                expected_state_version=work_order.state_version,
+                expected_classification_version=classification.classification_version,
+                reason="   ",
+            )
+
+        included = create_work_order(
+            asset=self.asset,
+            order_type=WorkOrder.OrderType.RECTIFICATION,
+            actor=self.maintainer,
+        )
+        included_classification = self.populate_classification(
+            included,
+            event_classification=(
+                WorkOrderClassification.EventClassification.INSPECTION_RECTIFICATION
+            ),
+        )
+        with self.assertRaises(InvalidWorkOrderTransition):
+            transition_work_order(
+                work_order_id=included.pk,
+                to_status=WorkOrder.Status.WITHDRAWN,
+                actor=self.maintainer,
+                expected_state_version=included.state_version,
+                expected_classification_version=(
+                    included_classification.classification_version
+                ),
+                reason="withdraw request",
+            )
+
+    def test_duplicate_withdrawal_preserves_primary_link_and_excludes_duplicate_event(self):
+        primary = self.create_repair_in_progress()
+        primary_classification = self.populate_classification(primary)
+        duplicate = create_work_order(
+            asset=self.asset,
+            order_type=WorkOrder.OrderType.REPAIR,
+            actor=self.maintainer,
+        )
+        duplicate_classification = self.populate_classification(
+            duplicate,
+            event_classification=WorkOrderClassification.EventClassification.EXCLUDED,
+            exclusion_reason=WorkOrderClassification.ExclusionReason.DUPLICATE,
+            duplicate_primary_id=primary.pk,
+        )
+
+        result = transition_work_order(
+            work_order_id=duplicate.pk,
+            to_status=WorkOrder.Status.WITHDRAWN,
+            actor=self.maintainer,
+            expected_state_version=duplicate.state_version,
+            expected_classification_version=(
+                duplicate_classification.classification_version
+            ),
+            reason="duplicate report",
+        )
+
+        duplicate_classification.refresh_from_db()
+        primary_classification.refresh_from_db()
+        self.assertEqual(result.status, WorkOrder.Status.WITHDRAWN)
+        self.assertEqual(duplicate_classification.duplicate_primary_id, primary.pk)
+        self.assertTrue(primary_classification.is_valid_failure)
+
+    def test_maintenance_withdrawal_does_not_require_classification_version(self):
+        work_order = create_work_order(
+            asset=self.asset,
+            order_type=WorkOrder.OrderType.MAINTENANCE,
+            actor=self.maintainer,
+        )
+
+        result = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.WITHDRAWN,
+            actor=self.maintainer,
+            expected_state_version=work_order.state_version,
+            reason="maintenance request canceled",
+        )
+
+        self.assertEqual(result.status, WorkOrder.Status.WITHDRAWN)
+
+    def test_valid_failure_and_rectification_close_with_exact_classification_version(self):
+        repair = self.create_repair_in_progress()
+        repair_details = self.populate_details(repair)
+        repair_classification = self.populate_classification(repair)
+        repair = transition_work_order(
+            work_order_id=repair.pk,
+            to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+            actor=self.maintainer,
+            expected_state_version=repair.state_version,
+            expected_repair_details_version=repair_details.details_version,
+            expected_classification_version=(
+                repair_classification.classification_version
+            ),
+            execution_completed_at=self.completed_at,
+        )
+        repair = transition_work_order(
+            work_order_id=repair.pk,
+            to_status=WorkOrder.Status.CLOSED,
+            actor=self.foreman,
+            expected_state_version=repair.state_version,
+            expected_repair_details_version=repair_details.details_version,
+            expected_classification_version=(
+                repair_classification.classification_version
+            ),
+        )
+        self.assertEqual(repair.status, WorkOrder.Status.CLOSED)
+
+        rectification = create_work_order(
+            asset=self.asset,
+            order_type=WorkOrder.OrderType.RECTIFICATION,
+            actor=self.maintainer,
+        )
+        rectification = transition_work_order(
+            work_order_id=rectification.pk,
+            to_status=WorkOrder.Status.IN_PROGRESS,
+            actor=self.maintainer,
+            expected_state_version=rectification.state_version,
+        )
+        rectification_classification = self.populate_classification(
+            rectification,
+            event_classification=(
+                WorkOrderClassification.EventClassification.INSPECTION_RECTIFICATION
+            ),
+        )
+        rectification = transition_work_order(
+            work_order_id=rectification.pk,
+            to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+            actor=self.maintainer,
+            expected_state_version=rectification.state_version,
+            expected_classification_version=(
+                rectification_classification.classification_version
+            ),
+            execution_completed_at=self.completed_at,
+        )
+        rectification = transition_work_order(
+            work_order_id=rectification.pk,
+            to_status=WorkOrder.Status.CLOSED,
+            actor=self.foreman,
+            expected_state_version=rectification.state_version,
+            expected_classification_version=(
+                rectification_classification.classification_version
+            ),
+        )
+        self.assertEqual(rectification.status, WorkOrder.Status.CLOSED)
+
+    def test_close_rejects_missing_stale_incomplete_or_excluded_classification(self):
+        variants = ("missing", "stale", "incomplete", "excluded")
+        for variant in variants:
+            with self.subTest(variant=variant):
+                work_order = self.create_repair_in_progress()
+                details = self.populate_details(work_order)
+                classification = self.populate_classification(work_order)
+                work_order = transition_work_order(
+                    work_order_id=work_order.pk,
+                    to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+                    actor=self.maintainer,
+                    expected_state_version=work_order.state_version,
+                    expected_repair_details_version=details.details_version,
+                    expected_classification_version=(
+                        classification.classification_version
+                    ),
+                    execution_completed_at=self.completed_at,
+                )
+                expected_version = classification.classification_version
+                if variant == "missing":
+                    expected_version = None
+                elif variant == "stale":
+                    expected_version += 1
+                elif variant == "incomplete":
+                    WorkOrderClassification.objects.filter(pk=classification.pk).update(
+                        report_source="",
+                        reported_by=None,
+                        reported_at=None,
+                        observed_symptoms="",
+                        event_classification="",
+                        classified_by=None,
+                        classified_at=None,
+                    )
+                elif variant == "excluded":
+                    WorkOrderClassification.objects.filter(pk=classification.pk).update(
+                        event_classification="excluded",
+                        exclusion_reason="data_entry_error",
+                    )
+                original = self.transition_snapshot(work_order, details)
+
+                with self.assertRaises(InvalidWorkOrderTransition):
+                    transition_work_order(
+                        work_order_id=work_order.pk,
+                        to_status=WorkOrder.Status.CLOSED,
+                        actor=self.foreman,
+                        expected_state_version=work_order.state_version,
+                        expected_repair_details_version=details.details_version,
+                        expected_classification_version=expected_version,
+                    )
+
+                self.assertEqual(self.transition_snapshot(work_order, details), original)
+
+    def test_return_edit_resubmit_requires_new_classification_version(self):
+        work_order = self.create_repair_in_progress()
+        details = self.populate_details(
+            work_order,
+            production_impact=RepairDetails.ProductionImpact.NOT_STOPPED,
+            stopped_at=None,
+            recovered_at=None,
+        )
+        classification = self.populate_classification(work_order)
+        old_classification_version = classification.classification_version
+        work_order = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+            actor=self.maintainer,
+            expected_state_version=work_order.state_version,
+            expected_repair_details_version=details.details_version,
+            expected_classification_version=classification.classification_version,
+            execution_completed_at=self.completed_at,
+        )
+        work_order = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.IN_PROGRESS,
+            actor=self.foreman,
+            expected_state_version=work_order.state_version,
+            reason="classification needs revision",
+        )
+        classification = self.populate_classification(
+            work_order,
+            event_classification=(
+                WorkOrderClassification.EventClassification.INSPECTION_RECTIFICATION
+            ),
+        )
+
+        with self.assertRaises(InvalidWorkOrderTransition):
+            transition_work_order(
+                work_order_id=work_order.pk,
+                to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+                actor=self.maintainer,
+                expected_state_version=work_order.state_version,
+                expected_repair_details_version=details.details_version,
+                expected_classification_version=old_classification_version,
+                execution_completed_at=self.completed_at,
+            )
+
+        result = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+            actor=self.maintainer,
+            expected_state_version=work_order.state_version,
+            expected_repair_details_version=details.details_version,
+            expected_classification_version=classification.classification_version,
+            execution_completed_at=self.completed_at,
+        )
+        self.assertEqual(result.status, WorkOrder.Status.AWAITING_ACCEPTANCE)
+
+    def test_classification_cannot_change_while_awaiting_acceptance_or_terminal(self):
+        work_order = self.create_repair_in_progress()
+        details = self.populate_details(work_order)
+        classification = self.populate_classification(work_order)
+        work_order = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+            actor=self.maintainer,
+            expected_state_version=work_order.state_version,
+            expected_repair_details_version=details.details_version,
+            expected_classification_version=classification.classification_version,
+            execution_completed_at=self.completed_at,
+        )
+
+        for current_order in (work_order,):
+            with self.assertRaises(InvalidWorkOrderClassification):
+                self.populate_classification(current_order)
+
+        work_order = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.CLOSED,
+            actor=self.foreman,
+            expected_state_version=work_order.state_version,
+            expected_repair_details_version=details.details_version,
+            expected_classification_version=classification.classification_version,
+        )
+        with self.assertRaises(InvalidWorkOrderClassification):
+            self.populate_classification(work_order)
+
+    def test_start_and_return_do_not_require_classification_version(self):
+        work_order = create_work_order(
+            asset=self.asset,
+            order_type=WorkOrder.OrderType.REPAIR,
+            actor=self.maintainer,
+        )
+        work_order = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.IN_PROGRESS,
+            actor=self.maintainer,
+            expected_state_version=work_order.state_version,
+        )
+        details = self.populate_details(work_order)
+        classification = self.populate_classification(work_order)
+        work_order = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+            actor=self.maintainer,
+            expected_state_version=work_order.state_version,
+            expected_repair_details_version=details.details_version,
+            expected_classification_version=classification.classification_version,
+            execution_completed_at=self.completed_at,
+        )
+
+        result = transition_work_order(
+            work_order_id=work_order.pk,
+            to_status=WorkOrder.Status.IN_PROGRESS,
+            actor=self.foreman,
+            expected_state_version=work_order.state_version,
+            reason="return for revision",
+        )
+
+        self.assertEqual(result.status, WorkOrder.Status.IN_PROGRESS)
+
+    def test_event_failure_rolls_back_state_when_classification_guard_passed(self):
+        work_order = self.create_repair_in_progress()
+        details = self.populate_details(work_order)
+        classification = self.populate_classification(work_order)
+        original = self.transition_snapshot(work_order, details)
+
+        with patch(
+            "apps.workorders.services.transitions.WorkOrderStateEvent.objects.create",
+            side_effect=IntegrityError("forced event failure"),
+        ):
+            with self.assertRaises(IntegrityError):
+                transition_work_order(
+                    work_order_id=work_order.pk,
+                    to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+                    actor=self.maintainer,
+                    expected_state_version=work_order.state_version,
+                    expected_repair_details_version=details.details_version,
+                    expected_classification_version=(
+                        classification.classification_version
+                    ),
+                    execution_completed_at=self.completed_at,
+                )
 
         self.assertEqual(self.transition_snapshot(work_order, details), original)
