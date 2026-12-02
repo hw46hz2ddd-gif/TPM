@@ -213,6 +213,31 @@ class RepairDetailsUpdateTests(TestCase):
         self.assertEqual(result.details_version, 1)
         self.assertEqual(self.work_order.state_version, state_version)
 
+    def test_update_rejects_whitespace_only_actions_and_results_without_erasing_content(
+        self,
+    ):
+        self.details = self.update()
+
+        for field_name in ("repair_actions", "treatment_result"):
+            with self.subTest(field_name=field_name):
+                self.assert_rejected_without_writes(
+                    **{field_name: " \t "},
+                )
+
+    def test_update_rejects_naive_timestamps_with_domain_error_without_writes(
+        self,
+    ):
+        naive_values = (
+            {"discovered_at": datetime(2026, 12, 2, 9, 0)},
+            {"occurred_at": datetime(2026, 12, 2, 8, 0)},
+            {"stopped_at": datetime(2026, 12, 2, 8, 30)},
+            {"recovered_at": datetime(2026, 12, 2, 10, 0)},
+        )
+
+        for overrides in naive_values:
+            with self.subTest(field_name=next(iter(overrides))):
+                self.assert_rejected_without_writes(**overrides)
+
     def test_update_returns_downtime_duration_for_stopped_production(self):
         result = self.update()
 
@@ -353,6 +378,54 @@ class RepairDetailsUpdateTests(TestCase):
                 expected_details_version=0,
                 **self.valid_values(),
             )
+
+    def test_lookup_errors_precede_payload_validation(self):
+        invalid_values = self.valid_values(failure_cause="   ")
+
+        with self.assertRaises(WorkOrder.DoesNotExist):
+            update_repair_details(
+                work_order_id=uuid4(),
+                expected_state_version=0,
+                expected_details_version=0,
+                **invalid_values,
+            )
+
+        order_without_details = WorkOrder.objects.create(
+            asset=Asset.objects.create(
+                **asset_values(asset_code="Invalid-Missing-Details-Pump")
+            ),
+            order_type=WorkOrder.OrderType.REPAIR,
+            status=WorkOrder.Status.IN_PROGRESS,
+        )
+        with self.assertRaises(RepairDetails.DoesNotExist):
+            update_repair_details(
+                work_order_id=order_without_details.pk,
+                expected_state_version=order_without_details.state_version,
+                expected_details_version=0,
+                **invalid_values,
+            )
+
+    def test_version_conflicts_precede_payload_validation_without_writes(self):
+        original = self.snapshot()
+        invalid_values = self.valid_values(failure_cause="   ")
+
+        with self.assertRaisesRegex(InvalidRepairDetails, "work order changed"):
+            update_repair_details(
+                work_order_id=self.work_order.pk,
+                expected_state_version=self.work_order.state_version - 1,
+                expected_details_version=self.details.details_version,
+                **invalid_values,
+            )
+        self.assertEqual(self.snapshot(), original)
+
+        with self.assertRaisesRegex(InvalidRepairDetails, "repair details changed"):
+            update_repair_details(
+                work_order_id=self.work_order.pk,
+                expected_state_version=self.work_order.state_version,
+                expected_details_version=self.details.details_version + 1,
+                **invalid_values,
+            )
+        self.assertEqual(self.snapshot(), original)
 
     def test_save_failure_rolls_back_every_detail_field_and_version(self):
         original = self.snapshot()

@@ -2,6 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 from django.db import transaction
+from django.utils import timezone
 
 from apps.workorders.models import RepairDetails, WorkOrder
 
@@ -68,9 +69,28 @@ def _normalize_and_validate_values(
     failure_cause: str,
     equipment_status: str,
 ) -> dict[str, object]:
-    normalized_actions = (repair_actions or "").strip()
-    normalized_result = (treatment_result or "").strip()
+    raw_actions = repair_actions or ""
+    raw_result = treatment_result or ""
+    normalized_actions = raw_actions.strip()
+    normalized_result = raw_result.strip()
     normalized_cause = (failure_cause or "").strip()
+
+    if raw_actions and not normalized_actions:
+        raise InvalidRepairDetails("Repair actions cannot contain only whitespace.")
+    if raw_result and not normalized_result:
+        raise InvalidRepairDetails("Treatment result cannot contain only whitespace.")
+
+    timestamps = {
+        "discovered_at": discovered_at,
+        "occurred_at": occurred_at,
+        "stopped_at": stopped_at,
+        "recovered_at": recovered_at,
+    }
+    for field_name, value in timestamps.items():
+        if value is not None and timezone.is_naive(value):
+            raise InvalidRepairDetails(
+                f"{field_name} must include timezone information."
+            )
 
     if occurrence_status not in RepairDetails.OccurrenceStatus.values:
         raise InvalidRepairDetails("Unknown occurrence status.")
@@ -175,20 +195,6 @@ def update_repair_details(
     failure_cause: str,
     equipment_status: str,
 ) -> RepairDetails:
-    values = _normalize_and_validate_values(
-        discovered_at=discovered_at,
-        occurrence_status=occurrence_status,
-        occurred_at=occurred_at,
-        production_impact=production_impact,
-        stopped_at=stopped_at,
-        recovered_at=recovered_at,
-        repair_actions=repair_actions,
-        treatment_result=treatment_result,
-        cause_status=cause_status,
-        failure_cause=failure_cause,
-        equipment_status=equipment_status,
-    )
-
     with transaction.atomic():
         work_order = WorkOrder.objects.select_for_update().get(pk=work_order_id)
         if work_order.order_type != WorkOrder.OrderType.REPAIR:
@@ -209,6 +215,20 @@ def update_repair_details(
             raise InvalidRepairDetails(
                 "The repair details changed after they were read; refresh and retry."
             )
+
+        values = _normalize_and_validate_values(
+            discovered_at=discovered_at,
+            occurrence_status=occurrence_status,
+            occurred_at=occurred_at,
+            production_impact=production_impact,
+            stopped_at=stopped_at,
+            recovered_at=recovered_at,
+            repair_actions=repair_actions,
+            treatment_result=treatment_result,
+            cause_status=cause_status,
+            failure_cause=failure_cause,
+            equipment_status=equipment_status,
+        )
 
         for field_name, value in values.items():
             setattr(details, field_name, value)

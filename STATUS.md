@@ -62,10 +62,10 @@ In parallel, business and IT still need to provide the approved 70-candidate ass
 
 - `uv sync --python 3.12`: PASS (Django 5.2.19 and psycopg 3.3.9 locked).
 - `uv sync --extra equipment-register`: PASS (`openpyxl` 3.1.5, `segno` 1.6.6, and `defusedxml` 0.7.1 installed locally; production sourcing awaits IT).
-- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 2`: PASS (97 tests: 29 asset-register, 65 work-order, and 3 health endpoint tests).
+- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 2`: PASS (101 tests: 29 asset-register, 69 work-order, and 3 health endpoint tests).
 - `DEBUG=true uv run python manage.py check`: PASS (`System check identified no issues (0 silenced).`).
 - `DEBUG=true uv run python manage.py makemigrations --check --dry-run --settings=config.test_settings`: PASS (`No changes detected`).
-- Disposable PostgreSQL 16.15 on `127.0.0.1:55434`: all migrations through `workorders.0003_repairdetails` applied; the production-settings suite passed all 97 tests. The temporary server was stopped and `/private/tmp/tpm-repair-pg.qOuvRB` was removed after verification.
+- Disposable PostgreSQL 16.15 on `127.0.0.1:55435`: all migrations through `workorders.0003_repairdetails` applied; the production-settings suite passed all 101 tests. The temporary server was stopped and `/private/tmp/tpm-repair-review-pg.gQc9Jc` was removed after verification.
 - Read-only source review of `TE_TPM_Database.xlsx`: 100 non-placeholder equipment rows, 70 distinct IDs, 22 duplicate ID groups, criticality blank on every row, and no individual maintenance-owner mapping. A 70-ID candidate list is sorted by numeric Asset ID; duplicate source rows and conflicting fields are flagged rather than chosen. No workbook content was imported or modified.
 - Production settings check with all required database/host values and `ASSET_PUBLIC_ORIGIN=https://tpm.factory.example`: PASS; omitting `ASSET_PUBLIC_ORIGIN` is rejected at startup as intended.
 - `./scripts/codex-check`: PASS (`codex-check: PASS`).

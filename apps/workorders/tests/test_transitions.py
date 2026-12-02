@@ -725,9 +725,9 @@ class RepairWorkOrderTransitionTests(TestCase):
                 None,
             ),
             ("blank actions", {"repair_actions": ""}, None),
-            ("whitespace actions", {"repair_actions": "   "}, None),
+            ("whitespace actions", {}, {"repair_actions": "   "}),
             ("blank result", {"treatment_result": ""}, None),
-            ("whitespace result", {"treatment_result": "   "}, None),
+            ("whitespace result", {}, {"treatment_result": "   "}),
             (
                 "unrecorded cause",
                 {
