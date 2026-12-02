@@ -24,6 +24,7 @@ Last updated: 2026-12-03
 - Added migration `workorders.0004_workorderclassification` with replay-safe backfill, one-to-one report/classification metadata for repair and rectification orders, structured exclusions, protected duplicate-primary linkage, independent classification versions, fixed-order row locking, reciprocal repair-impact consistency, and submission/withdrawal/closure guards. Maintenance orders remain classification-free; permissions, notifications, pages/APIs, inspection-source foreign keys, and real identity mapping remain separate.
 - Added Task 19A internal failure metrics in `apps.workorders.services.metrics`: timezone-aware half-open windows, optional exact asset/production-line filters, open valid-failure inclusion, withdrawn/non-failure exclusion, explicit unknown/unrecorded occurrence handling, three-state downtime data, immutable detail rows, and summary values derived from those rows. This is a service-only partial delivery; Task 19 pages, APIs, exports, maintenance/inspection metrics, production data, and overall acceptance remain open.
 - [Task 5 身份输入确认表](docs/handoffs/2026-12-02-task-5-identity-input-request.md)已准备。It collects identity-provider, stable-directory-identifier, role/scope, action-matrix, lifecycle, separation-of-duties, and audit inputs without selecting any production values; 当前等待 IT 与业务确认并批准。
+- [当前续接交接](docs/handoffs/2026-12-03-work-order-core-continuation-handoff.md)汇总已发布分支、PR、验证、阻塞和下一步决策；新会话从该文档开始。
 
 ## Next task
 
