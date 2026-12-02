@@ -1,6 +1,6 @@
 # Project Status
 
-Status: equipment register and Task 18A/18B/18C work-order guards implemented; Task 5 factory identity input package prepared and awaiting IT/business approval; PR #1 is open and production readiness remains open
+Status: equipment register, Task 18A/18B/18C work-order guards, and Task 19A internal failure metrics implemented; Task 5 factory identity input package prepared and awaiting IT/business approval; Task 19 overall and production readiness remain open
 Last updated: 2026-12-02
 
 ## Current baseline
@@ -8,7 +8,7 @@ Last updated: 2026-12-02
 - Cloned the user-selected public repository `hw46hz2ddd-gif/TPM` on branch `main`.
 - At clone time the remote contained only `README.md` and `LICENSE`; the project baseline and equipment-register slice have since been added and synchronized to `origin/main`.
 - Added project context templates and copied the approved requirements and task backlog into this repository.
-- Repository `main` and `origin/main` remain synchronized at `08906f6d9208bf35f1a7a3a693a03f3837167e5c`. Remote branch `origin/codex/work-order-core` is at `4d579749955f0dad7cb0acc6c18a072b0a989594`; the local worktree contains the Task 5 identity-input documentation slice that has not been pushed. GitHub PR #1 targets `main`: `https://github.com/hw46hz2ddd-gif/TPM/pull/1`.
+- Repository `main` and `origin/main` remain synchronized at `08906f6d9208bf35f1a7a3a693a03f3837167e5c`. Remote branch `origin/codex/work-order-core` is at `b8d4fdbff6f16eaf983a9c1a3b7e069be9abdffb`; the local branch contains the Task 19A commits and has not been pushed. GitHub PR #1 targets `main`: `https://github.com/hw46hz2ddd-gif/TPM/pull/1`.
 - Drafted a Django/PostgreSQL modular-monolith architecture proposal and completed an independent builder check.
 - User approved the architecture design and confirmed the failure-date and attachment decisions.
 - Drafted the first implementation plan for project skeleton and `/healthz/` liveness endpoint.
@@ -22,11 +22,14 @@ Last updated: 2026-12-02
 - Added the local `apps.workorders` core for maintenance, repair, and rectification orders: UUID models, database-enforced states and acceptance invariants, protected audit actors, transactional creation/transitions, required optimistic state-version checks, required return/withdrawal reasons, separate execution/acceptance timestamps, terminal-state enforcement, and rollback-safe state events.
 - Added one-to-one repair details with explicit known/unknown occurrence, production-stop, identified/pending cause, and restored/not-restored states; constrained time combinations; concurrency-safe detail editing; migration backfill; downtime duration; and repair-specific submission/closure guards. Not-restored repairs may be submitted for review but cannot close; restored repairs with a pending cause analysis may close and expose the follow-up requirement.
 - Added migration `workorders.0004_workorderclassification` with replay-safe backfill, one-to-one report/classification metadata for repair and rectification orders, structured exclusions, protected duplicate-primary linkage, independent classification versions, fixed-order row locking, reciprocal repair-impact consistency, and submission/withdrawal/closure guards. Maintenance orders remain classification-free; permissions, notifications, pages/APIs, inspection-source foreign keys, and real identity mapping remain separate.
+- Added Task 19A internal failure metrics in `apps.workorders.services.metrics`: timezone-aware half-open windows, optional exact asset/production-line filters, open valid-failure inclusion, withdrawn/non-failure exclusion, explicit unknown/unrecorded occurrence handling, three-state downtime data, immutable detail rows, and summary values derived from those rows. This is a service-only partial delivery; Task 19 pages, APIs, exports, maintenance/inspection metrics, production data, and overall acceptance remain open.
 - [Task 5 身份输入确认表](docs/handoffs/2026-12-02-task-5-identity-input-request.md)已准备。It collects identity-provider, stable-directory-identifier, role/scope, action-matrix, lifecycle, separation-of-duties, and audit inputs without selecting any production values; 当前等待 IT 与业务确认并批准。
 
 ## Next task
 
 Obtain completed and approved Task 5 identity inputs using `docs/handoffs/2026-12-02-task-5-identity-input-request.md`. The package is prepared and is waiting for IT and business confirmation and approval. Only after approval, define the next bounded Task 18 role-authorization slice that maps authenticated users to operator, maintenance worker, equipment engineer, and foreman responsibilities and enforces who may report, classify, withdraw, submit, return, and close. Do not infer production roles or identity-provider behavior before approval. Notifications, pages/APIs, inspection-source foreign keys, MES, and the cause-analysis follow-up remain separate; cause-analysis timing also depends on the official factory calendar.
+
+Task 19A is complete as an internal service, but Task 19 remains open. Do not start its dashboard/export surface until the dependent maintenance, inspection, authorization, and production-data slices are ready. If Task 5 input is still unavailable, the next bounded unblocked maintenance outcome should be selected explicitly from the backlog; the Task 7 existing-field/status/migration compatibility data dictionary is the current smallest candidate.
 
 In parallel, business and IT still need to provide the approved 70-candidate asset fields, duplicate-row conflict resolutions, named owners, criticality, per-asset plans/checklist applicability, the official factory calendar, and production identity/deployment/security/backup parameters. MES interface and mapping details remain explicitly deferred.
 
@@ -65,7 +68,8 @@ In parallel, business and IT still need to provide the approved 70-candidate ass
 
 - `uv sync --python 3.12`: PASS (Django 5.2.19 and psycopg 3.3.9 locked).
 - `uv sync --extra equipment-register`: PASS (`openpyxl` 3.1.5, `segno` 1.6.6, and `defusedxml` 0.7.1 installed locally; production sourcing awaits IT).
-- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1`: PASS (160 tests: 29 asset-register, 128 work-order, and 3 health endpoint tests).
+- `DEBUG=true uv run python manage.py test apps.workorders.tests.test_metrics --settings=config.test_settings --verbosity 2`: PASS (10 Task 19A metrics tests).
+- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1`: PASS (170 tests: 29 asset-register, 138 work-order, and 3 health endpoint tests).
 - `DEBUG=true uv run python manage.py check`: PASS (`System check identified no issues (0 silenced).`).
 - `DEBUG=true uv run python manage.py makemigrations --check --dry-run --settings=config.test_settings`: PASS (`No changes detected`).
 - Disposable PostgreSQL 16.15 on `127.0.0.1:55437`: all migrations through `workorders.0004_workorderclassification` applied; the production-settings suite passed all 160 tests. The temporary server was stopped and `/private/tmp/tpm-classification-review-pg.GvMsYc` was removed after verification.
