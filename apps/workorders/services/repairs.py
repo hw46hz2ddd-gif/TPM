@@ -4,7 +4,7 @@ from uuid import UUID
 from django.db import transaction
 from django.utils import timezone
 
-from apps.workorders.models import RepairDetails, WorkOrder
+from apps.workorders.models import RepairDetails, WorkOrder, WorkOrderClassification
 
 
 class InvalidRepairDetails(ValueError):
@@ -216,6 +216,10 @@ def update_repair_details(
                 "The repair details changed after they were read; refresh and retry."
             )
 
+        classification = WorkOrderClassification.objects.select_for_update().get(
+            work_order=work_order
+        )
+
         values = _normalize_and_validate_values(
             discovered_at=discovered_at,
             occurrence_status=occurrence_status,
@@ -229,6 +233,14 @@ def update_repair_details(
             failure_cause=failure_cause,
             equipment_status=equipment_status,
         )
+        if (
+            values["production_impact"] == RepairDetails.ProductionImpact.STOPPED
+            and classification.event_classification
+            == WorkOrderClassification.EventClassification.INSPECTION_RECTIFICATION
+        ):
+            raise InvalidRepairDetails(
+                "Inspection rectification cannot record stopped production."
+            )
 
         for field_name, value in values.items():
             setattr(details, field_name, value)

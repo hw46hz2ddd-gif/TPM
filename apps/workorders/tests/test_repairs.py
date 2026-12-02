@@ -7,7 +7,7 @@ from django.db import IntegrityError
 from django.test import TestCase
 
 from apps.assets.models import Asset
-from apps.workorders.models import RepairDetails, WorkOrder
+from apps.workorders.models import RepairDetails, WorkOrder, WorkOrderClassification
 from apps.workorders.services.transitions import (
     create_work_order,
     transition_work_order,
@@ -21,6 +21,13 @@ try:
 except ImportError:
     InvalidRepairDetails = None
     update_repair_details = None
+
+try:
+    from apps.workorders.services.classifications import (
+        update_work_order_classification,
+    )
+except ImportError:
+    update_work_order_classification = None
 
 
 def asset_values(**overrides):
@@ -62,6 +69,30 @@ class RepairDetailsUpdateTests(TestCase):
             expected_state_version=self.work_order.state_version,
         )
         self.details = self.work_order.repair_details
+
+    def classify(self, event_classification):
+        self.assertIsNotNone(
+            update_work_order_classification,
+            "update_work_order_classification service is not implemented",
+        )
+        classification = self.work_order.classification
+        return update_work_order_classification(
+            work_order_id=self.work_order.pk,
+            expected_state_version=self.work_order.state_version,
+            expected_classification_version=(
+                classification.classification_version
+            ),
+            report_source=WorkOrderClassification.ReportSource.MANUAL_REPORT,
+            reported_by=self.maintainer,
+            reported_at=datetime(2026, 12, 2, 8, 0, tzinfo=UTC),
+            observed_symptoms="abnormal vibration",
+            event_classification=event_classification,
+            exclusion_reason="",
+            exclusion_note="",
+            duplicate_primary_id=None,
+            actor=self.maintainer,
+            classified_at=datetime(2026, 12, 2, 9, 0, tzinfo=UTC),
+        )
 
     def valid_values(self, **overrides):
         values = {
@@ -436,5 +467,69 @@ class RepairDetailsUpdateTests(TestCase):
         ):
             with self.assertRaises(IntegrityError):
                 self.update()
+
+        self.assertEqual(self.snapshot(), original)
+
+    def test_stopped_details_rejected_when_repair_is_classified_rectification(self):
+        self.classify(
+            WorkOrderClassification.EventClassification.INSPECTION_RECTIFICATION
+        )
+
+        self.assert_rejected_without_writes()
+
+    def test_not_stopped_details_remain_allowed_for_rectification(self):
+        self.classify(
+            WorkOrderClassification.EventClassification.INSPECTION_RECTIFICATION
+        )
+
+        result = self.update(
+            production_impact=RepairDetails.ProductionImpact.NOT_STOPPED,
+            stopped_at=None,
+            recovered_at=None,
+        )
+
+        self.assertEqual(
+            result.production_impact,
+            RepairDetails.ProductionImpact.NOT_STOPPED,
+        )
+
+    def test_stopped_details_remain_allowed_for_valid_failure_or_unclassified(self):
+        unclassified = self.update()
+        self.assertEqual(
+            unclassified.production_impact,
+            RepairDetails.ProductionImpact.STOPPED,
+        )
+
+        second_order = create_work_order(
+            asset=Asset.objects.create(
+                **asset_values(asset_code="Valid-Failure-Pump")
+            ),
+            order_type=WorkOrder.OrderType.REPAIR,
+            actor=self.maintainer,
+        )
+        second_order = transition_work_order(
+            work_order_id=second_order.pk,
+            to_status=WorkOrder.Status.IN_PROGRESS,
+            actor=self.maintainer,
+            expected_state_version=second_order.state_version,
+        )
+        self.work_order = second_order
+        self.details = second_order.repair_details
+        self.classify(WorkOrderClassification.EventClassification.VALID_FAILURE)
+
+        valid_failure = self.update()
+        self.assertEqual(
+            valid_failure.production_impact,
+            RepairDetails.ProductionImpact.STOPPED,
+        )
+
+    def test_consistency_failure_rolls_back_details_and_version(self):
+        self.classify(
+            WorkOrderClassification.EventClassification.INSPECTION_RECTIFICATION
+        )
+        original = self.snapshot()
+
+        with self.assertRaises(InvalidRepairDetails):
+            self.update()
 
         self.assertEqual(self.snapshot(), original)
