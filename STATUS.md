@@ -1,14 +1,14 @@
 # Project Status
 
 Status: equipment register, Task 18A/18B/18C work-order guards, and Task 19A internal failure metrics implemented; Task 5 factory identity input package prepared and awaiting IT/business approval; Task 19 overall and production readiness remain open
-Last updated: 2026-12-02
+Last updated: 2026-12-03
 
 ## Current baseline
 
 - Cloned the user-selected public repository `hw46hz2ddd-gif/TPM` on branch `main`.
 - At clone time the remote contained only `README.md` and `LICENSE`; the project baseline and equipment-register slice have since been added and synchronized to `origin/main`.
 - Added project context templates and copied the approved requirements and task backlog into this repository.
-- Repository `main` and `origin/main` remain synchronized at `08906f6d9208bf35f1a7a3a693a03f3837167e5c`. Remote branch `origin/codex/work-order-core` is at `b8d4fdbff6f16eaf983a9c1a3b7e069be9abdffb`; the local branch contains the Task 19A commits and has not been pushed. GitHub PR #1 targets `main`: `https://github.com/hw46hz2ddd-gif/TPM/pull/1`.
+- Repository `main` and `origin/main` remain synchronized at `08906f6d9208bf35f1a7a3a693a03f3837167e5c`. Remote branch `origin/codex/work-order-core` includes the Task 19A delivery and tracks this local branch. GitHub PR #1 targets `main`: `https://github.com/hw46hz2ddd-gif/TPM/pull/1`.
 - Drafted a Django/PostgreSQL modular-monolith architecture proposal and completed an independent builder check.
 - User approved the architecture design and confirmed the failure-date and attachment decisions.
 - Drafted the first implementation plan for project skeleton and `/healthz/` liveness endpoint.
