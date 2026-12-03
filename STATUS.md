@@ -8,7 +8,7 @@ Last updated: 2026-12-03
 - Cloned the user-selected public repository `hw46hz2ddd-gif/TPM` on branch `main`.
 - At clone time the remote contained only `README.md` and `LICENSE`; the project baseline and equipment-register slice have since been added and synchronized to `origin/main`.
 - Added project context templates and copied the approved requirements and task backlog into this repository.
-- Repository `main` and `origin/main` remain synchronized at `08906f6d9208bf35f1a7a3a693a03f3837167e5c`. Remote branch `origin/codex/work-order-core` includes the Task 19A delivery and tracks this local branch. GitHub PR #1 targets `main`: `https://github.com/hw46hz2ddd-gif/TPM/pull/1`.
+- Repository `main` and `origin/main` remain synchronized at `08906f6d9208bf35f1a7a3a693a03f3837167e5c`. The published delivery baseline on `origin/codex/work-order-core` is `4be7732e44f961d2aafc2b8e8b3f1448ccf33f79`, including the Task 19A delivery and Task 7A current-model data dictionary; the current local change only refreshes status documentation. GitHub PR #1 targets `main`: `https://github.com/hw46hz2ddd-gif/TPM/pull/1`; its title and body remain stale because the GitHub integration returned HTTP 403 when updating PR metadata.
 - Drafted a Django/PostgreSQL modular-monolith architecture proposal and completed an independent builder check.
 - User approved the architecture design and confirmed the failure-date and attachment decisions.
 - Drafted the first implementation plan for project skeleton and `/healthz/` liveness endpoint.
