@@ -350,6 +350,42 @@ class FailureMetricsTests(TestCase):
             len(report.unattributed_events),
         )
 
+    def test_mismatched_asset_and_production_line_filters_return_empty_report(self):
+        other_asset = self.create_asset(
+            asset_code="Metrics-Pump-E",
+            production_line="Line-B",
+        )
+        self.create_failure(
+            occurred_at=self.period_start.replace(hour=8),
+            discovered_at=self.period_start.replace(hour=8),
+        )
+        self.create_failure(
+            occurrence_status=RepairDetails.OccurrenceStatus.UNRECORDED,
+            discovered_at=self.period_start.replace(hour=9),
+        )
+        self.create_failure(
+            asset=other_asset,
+            occurred_at=self.period_start.replace(hour=10),
+            discovered_at=self.period_start.replace(hour=10),
+        )
+        self.create_failure(
+            asset=other_asset,
+            occurrence_status=RepairDetails.OccurrenceStatus.UNRECORDED,
+            discovered_at=self.period_start.replace(hour=11),
+        )
+
+        report = self.query(
+            asset_id=self.asset.pk,
+            production_line="Line-B",
+        )
+
+        self.assertEqual(report.events, ())
+        self.assertEqual(report.unattributed_events, ())
+        self.assertEqual(report.valid_failure_count, 0)
+        self.assertEqual(report.unattributed_failure_count, 0)
+        self.assertEqual(report.total_unplanned_downtime, timedelta(0))
+        self.assertEqual(report.missing_downtime_count, 0)
+
     def test_sums_complete_stopped_durations_from_window_events(self):
         later = self.create_failure(
             occurred_at=self.period_start.replace(hour=10),

@@ -48,8 +48,8 @@ query_failure_metrics(
 
 ## 验证结果
 
-- `env DEBUG=true uv run python manage.py test apps.workorders.tests.test_metrics --settings=config.test_settings --verbosity 2`: PASS（11 项）。
-- `env DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1`: PASS（171 项）。
+- `env DEBUG=true uv run python manage.py test apps.workorders.tests.test_metrics --settings=config.test_settings --verbosity 1`: PASS（12 项）。
+- `env DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1`: PASS（172 项）。
 - `env DEBUG=true uv run python manage.py check`: PASS（0 issues）。
 - `env DEBUG=true uv run python manage.py makemigrations --check --dry-run --settings=config.test_settings`: PASS（No changes detected）。
 - `./scripts/codex-check`: PASS。
@@ -60,7 +60,7 @@ query_failure_metrics(
 - Task 5 仍是首要外部输入阻塞项：身份提供方、稳定目录标识、人员/角色/范围映射、职责分离、生命周期和授权审计仍待 IT/业务批准。
 - Task 19A 只提供内部统计口径；没有用户可见入口、权限边界或生产数据接入。
 - 计划维护、逾期、点检整改、导出和正式验收仍依赖 Task 19 的其余前置任务。
-- 本切片的 171 项全量验证使用内存 SQLite；此前 PostgreSQL 16 验证覆盖 160 项旧基线，但尚未针对新增 metrics 查询执行一次新的 PostgreSQL 回归。
+- 当前 172 项全量套件已分别在内存 SQLite 和一次性 PostgreSQL 16.15 生产设置环境通过；PostgreSQL 验证包含全部 12 项 metrics 测试，验证后临时服务器、端口和目录均已清理。工厂正式 PostgreSQL 版本与环境仍需 IT 验收。
 - 工厂正式 PostgreSQL、身份、网络、TLS、备份和运维参数仍未完成生产验证。
 
 ## 建议下一步
