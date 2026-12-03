@@ -8,7 +8,7 @@ Last updated: 2026-12-03
 - Cloned the user-selected public repository `hw46hz2ddd-gif/TPM` on branch `main`.
 - At clone time the remote contained only `README.md` and `LICENSE`; the project baseline and equipment-register slice have since been added and synchronized to `origin/main`.
 - Added project context templates and copied the approved requirements and task backlog into this repository.
-- Repository `main` and `origin/main` remain synchronized at `08906f6d9208bf35f1a7a3a693a03f3837167e5c`. The published delivery baseline on `origin/codex/work-order-core` is `4be7732e44f961d2aafc2b8e8b3f1448ccf33f79`, including the Task 19A delivery and Task 7A current-model data dictionary; the current local change only refreshes status documentation. GitHub PR #1 targets `main`: `https://github.com/hw46hz2ddd-gif/TPM/pull/1`; its title and body remain stale because the GitHub integration returned HTTP 403 when updating PR metadata.
+- Repository `main` and `origin/main` remain synchronized at `08906f6d9208bf35f1a7a3a693a03f3837167e5c`. Published branch history includes the Task 19A delivery, Task 7A current-model data dictionary at `4be7732`, and the status refresh at `d411a2e`. GitHub PR #1 targets `main`: `https://github.com/hw46hz2ddd-gif/TPM/pull/1`; its title and body remain stale because the GitHub integration returned HTTP 403 when updating PR metadata.
 - Drafted a Django/PostgreSQL modular-monolith architecture proposal and completed an independent builder check.
 - User approved the architecture design and confirmed the failure-date and attachment decisions.
 - Drafted the first implementation plan for project skeleton and `/healthz/` liveness endpoint.
@@ -74,7 +74,7 @@ In parallel, business and IT still need to provide the approved 70-candidate ass
 - `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1`: PASS (171 tests: 29 asset-register, 139 work-order, and 3 health endpoint tests).
 - `DEBUG=true uv run python manage.py check`: PASS (`System check identified no issues (0 silenced).`).
 - `DEBUG=true uv run python manage.py makemigrations --check --dry-run --settings=config.test_settings`: PASS (`No changes detected`).
-- Disposable PostgreSQL 16.15 on `127.0.0.1:55437`: all migrations through `workorders.0004_workorderclassification` applied; the production-settings suite passed all 160 tests. The temporary server was stopped and `/private/tmp/tpm-classification-review-pg.GvMsYc` was removed after verification.
+- Disposable PostgreSQL 16.15 on `127.0.0.1:55438`: all migrations through `workorders.0004_workorderclassification` applied; the production-settings suite passed all 171 tests, including the 11 failure-metrics tests. Django system check reported 0 issues. The temporary server was stopped, port `55438` was released, and `/private/tmp/tpm-metrics-pg.KnYoie` was removed after verification.
 - Read-only source review of `TE_TPM_Database.xlsx`: 100 non-placeholder equipment rows, 70 distinct IDs, 22 duplicate ID groups, criticality blank on every row, and no individual maintenance-owner mapping. A 70-ID candidate list is sorted by numeric Asset ID; duplicate source rows and conflicting fields are flagged rather than chosen. No workbook content was imported or modified.
 - Production settings check with all required database/host values and `ASSET_PUBLIC_ORIGIN=https://tpm.factory.example`: PASS; omitting `ASSET_PUBLIC_ORIGIN` is rejected at startup as intended.
 - `./scripts/codex-check`: PASS (`codex-check: PASS`).
