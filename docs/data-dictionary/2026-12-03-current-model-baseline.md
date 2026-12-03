@@ -17,6 +17,8 @@
 - `NULL` 表示数据库列是否允许空值；未注明时为否。
 - `blank` 是 Django 表单/模型校验层是否允许空输入，不等同于数据库 `NULL`。
 - “无显式默认”表示模型没有声明 `default`；它不代表业务上可省略。
+- 表中的“默认 `None`”表示可空字段在新实例上的有效初始值，相关模型字段没有声明 `default=None`；迁移兼容判断仍以“无显式 `default`”为准。
+- Django 会把主键以及 `auto_now` / `auto_now_add` 管理的时间字段视为系统管理字段，其中自动时间字段隐含 `blank=True`、`editable=False`；字段表不把这种隐含行为误写为用户可输入空值。
 - `auto_now_add` 在创建时写入时间，`auto_now` 在通过模型保存时更新时间。
 - `PROTECT` 阻止删除仍被引用的对象；`CASCADE` 随父对象删除关联记录。
 - `state_version`、`details_version` 和 `classification_version` 是三个相互独立的乐观并发令牌，不能互换。
@@ -230,6 +232,8 @@
 
 ## 5. 工单状态与事件定义
 
+每个非创建流转都要求非空操作者和匹配的 `state_version`。维修或整改工单在提交、撤销或关闭时还要求匹配的 `classification_version`；维修工单在提交或关闭时另外要求匹配的 `details_version`。这些版本令牌分别保护工单状态、分类和维修详情，完整字段本身不能替代版本校验。
+
 | 业务动作 | `from_status` | `to_status` | 事件原因 | 其他当前守卫 |
 |---|---|---|---|---|
 | 创建 | `""` | `pending` | 可空 | 操作者可空；维修工单同时建详情和分类，整改工单同时建分类 |
@@ -306,7 +310,7 @@
 | `workorders.0003_repairdetails` | 建立 `RepairDetails` 及9项约束 | `RunPython(backfill_repair_details, noop)` 使用 `bulk_create` 为当时所有 `order_type=repair` 工单建立默认详情；反向函数为 `noop`，不单独恢复回填前语义 |
 | `workorders.0004_workorderclassification` | 建立 `WorkOrderClassification` 及7项约束 | `RunPython(backfill_work_order_classifications, noop)` 使用当前数据库别名，逐项 `get_or_create` 维修/整改分类行；反向函数为 `noop`，不单独恢复回填前语义 |
 
-未来增加枚举值可以保持旧值原义；重新解释已有存储值、拆分字段或重命名状态时，必须提供显式数据迁移，并说明回滚或不可回滚边界。两次 `RunPython` 的反向函数均为 `noop`，不能把迁移框架的结构反向操作误写为业务数据回填可逆。
+未来可以增加枚举值，但已有存储值的业务含义不得改变，不得通过新解释改变历史记录语义。未来拆分字段或重命名状态时必须提供显式数据迁移，并说明回滚或不可回滚边界。两次 `RunPython` 的反向函数均为 `noop`，不能把迁移框架的结构反向操作误写为业务数据回填可逆。
 
 ## 8. 当前未实现边界
 
@@ -320,6 +324,6 @@
 - 通知、提醒、接收人和送达记录。
 - 设备、评分、计划、责任人和其他关键字段的通用变更审计。
 - 未查明原因的原因分析后续事项及其10工作日目标。
-- 页面、API、导出和生产权限边界。
+- 工单/统计页面、API、导出以及生产权限边界；设备列表/编辑、导入结果和异常 CSV 等既有资产功能不属于此未实现项。
 
 这份基线不表示 Task 5、Task 7 整体、Task 8、Task 18 整体或 Task 19 整体已经完成。后续任何模型设计都必须作为新的、明确批准的独立切片处理。
