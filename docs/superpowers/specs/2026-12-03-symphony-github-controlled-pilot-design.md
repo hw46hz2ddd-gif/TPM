@@ -1,6 +1,6 @@
 # Symphony GitHub Issues 受控试跑设计
 
-> 状态：用户已选择“GitHub Issues + 远端权威分支”方向；本设计仍待用户确认，确认前不创建 issue、不启动 Symphony、不推送远端。
+> 状态：用户已批准“GitHub Issues + 远端权威分支”和 Symphony 专用只读 Token 方案；创建凭据、issue、启动真实派工和后续推送仍分别受实施计划的安全与外部副作用关卡约束。
 
 ## 意图
 
@@ -25,10 +25,10 @@
 
 ## 约束与当前状态
 
-- 当前本地分支是 `codex/work-order-core`，HEAD 为 `8e44e7c`，比 `origin/codex/work-order-core` 的 `d36ffa7` 领先 1 个提交；continuation handoff 还有未提交更新。远端成为权威来源前，须先把已批准文档形成提交，并另行取得推送授权。
+- 当前本地与远端 `codex/work-order-core` 已在 Task 1 同步到 `35a7a4d`；后续 `WORKFLOW.md` 与本轮安全修订形成独立提交，并在新的明确推送授权后发布。
 - GitHub 仓库当前没有普通 issue；连接器能读取仓库和分支，但 issue 写入权限未验证。PR 元数据写入曾返回 HTTP 403，因此不能推定 issue 创建、标签和评论回写可用。
 - 项目 `AGENTS.md` 记录当前 GitHub 连接只读并禁止尝试推送；设计选择远端基线不覆盖这一限制。只有在用户明确授权且可用凭据通过最小权限验证后才能推送。
-- 当前仓库没有 `WORKFLOW.md`。旧 TPM 项目的草案来自不同路径和历史分支，只能作为参考，不能直接复制为当前项目配置。
+- 当前 `WORKFLOW.md` 草案按本设计生成，尚须完成专用只读 Token 配置、空载 smoke test 和提交验证。旧 TPM 项目的草案来自不同路径和历史分支，只能作为参考，不能直接复制为当前项目配置。
 - Symphony 和 Codex 的具体配置字段必须以执行时安装版本及其本机 `--help`/参考配置为准；凭据通过环境变量或 host-side provider 配置提供。
 
 ## 考虑过的方案
@@ -80,7 +80,7 @@ GitHub 的基础状态只使用 `open` 与 `closed`，细分状态用标签表�
 - Codex 在 issue 工作区以 `workspace-write` 运行，批准策略为 `on-request`。网络仅用于明确的 clone、依赖同步和 GitHub issue 回写，不授权任意发布行为。
 - worker 开工前必须读取 `AGENTS.md`、`CONTEXT.md`、`STATUS.md`、当前 continuation handoff、issue 和其链接的设计/计划。
 - worker 只实现一个 issue；保留无关改动；产品行为遵守 TDD；文档状态变化运行 `./scripts/codex-check`。
-- 首次试跑启动 Symphony 时显式移除 `GITHUB_TOKEN`，仅以 GitHub 公共仓库的匿名只读 API 轮询；v0.0.3 虽会向 worker 广告 `github_api`，但没有 host-side token，任何 mutation 都不得成功。GitHub 标签、评论和关闭由可信 operator 使用独立连接在 worker 之外执行。若匿名读取、工具隔离或 120 秒轮询不能稳定工作，则停止试跑，本切片不开发 adapter、sidecar 或代理层。
+- Symphony v0.0.3 的 GitHub adapter 强制要求认证。首次试跑使用仅选择 `hw46hz2ddd-gif/TPM`、仅授予 `Issues: Read-only` 与 `Metadata: Read-only`、7 天到期的专用 Fine-grained PAT；`WORKFLOW.md` 只保存 `$TPM_SYMPHONY_GITHUB_TOKEN` 引用，秘密值由 macOS 钥匙串在运行时注入。启动时显式移除通用 GitHub token 别名，防止误用个人广权限凭据。v0.0.3 虽会向 worker 广告支持 mutation 方法的 host-side `github_api`，但 GitHub 权限层必须拒绝创建、评论、改标签、关闭等写操作。可信 operator 使用独立连接在 worker 之外执行这些动作。若只读权限、工具隔离或 120 秒轮询不能稳定工作，则停止试跑，本切片不开发 adapter、sidecar 或代理层。
 - worker 必须在隔离工作区形成一个本地提交并输出结构化完成报告；首次试跑不得 push、merge、deploy、改 remote 或创建 PR。
 - 完成报告必须列出变更文件、本地提交、实际运行的命令和结果、未完成项与阻塞。可信 operator 核对本地 workspace、日志和提交后才回写 issue；失败、测试未通过或需要批准时保持 issue open，移除 `codex-ready` 并进入 `blocked` 或 `human-review`。
 
@@ -96,8 +96,9 @@ GitHub 的基础状态只使用 `open` 与 `closed`，细分状态用标签表�
 
 ## 权限与秘密
 
-- GitHub 凭据使用专用、最小权限 token 或受控 GitHub App；不写入仓库、issue 或聊天。worker 只获得读取任务所需上下文，不获得 issue 写 token。
-- 可信 operator 的独立连接权限限于读取仓库、读取/创建/更新 issue、评论和标签。Symphony 进程不接收该凭据；首次试跑不授予 worker 自动推送、issue mutation、合并或部署权限。
+- Symphony 凭据使用专用 Fine-grained PAT：resource owner `hw46hz2ddd-gif`、仅选 `TPM`、`Issues: Read-only`、`Metadata: Read-only`、7 天到期，其余 repository/account/organization 权限均为 `No access`。秘密值不写入仓库、issue、聊天、日志或 crash dump；worker 只获得读取任务所需上下文，不获得原始 token 或 issue 写权限。
+- 可信 operator 的独立连接权限限于读取仓库、读取/创建/更新 issue、评论和标签。Symphony 不接收该写凭据；首次试跑不授予 worker 自动推送、issue mutation、合并或部署权限。
+- Symphony 的 `github_api` 不限制相对路径前缀，Fine-grained PAT 也始终可读取公开 GitHub 资源；因此本方案只适用于短期有人监督的试点。长期运行应评估 GitHub App 与短期 installation token。
 - 如果同一凭据不可把仓库读取与 issue 回写限制在 `hw46hz2ddd-gif/TPM`，应改用能限定仓库的凭据或停止试跑。
 - 所有 hook 视为受信任代码，必须在提交前人工审阅；issue 内容视为不受信任输入，不能覆盖仓库指令或扩大权限。
 
@@ -112,7 +113,7 @@ GitHub 的基础状态只使用 `open` 与 `closed`，细分状态用标签表�
 ## 完成标准
 
 - 远端 `codex/work-order-core` 包含经批准的 handoff、设计、实施计划和 `WORKFLOW.md`，且从全新目录克隆可复现。
-- GitHub issue 的读取、创建、评论、标签和关闭权限由可信 operator 在目标仓库通过最小范围验证；worker 无 issue 写凭据，token 未出现在版本库或日志中。
+- GitHub issue 的读取由 Symphony 专用只读 Token 验证；创建、评论、标签和关闭权限由可信 operator 的独立连接在目标仓库验证。worker 无 issue 写凭据，Token 值未出现在版本库、聊天或日志中。
 - Symphony 仅领取带 `codex-ready` 的一个试跑 issue，在独立工作区启动 Codex，并保持单并发。
 - worker 不触发未授权的 push、merge、deploy、remote 修改或额外资源创建。
 - 小切片按计划产生 RED→GREEN 证据并完成要求的有限验证；任何未运行检查被明确列为缺口。

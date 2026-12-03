@@ -4,7 +4,7 @@
 
 **Goal:** Establish a reproducible GitHub Issues–backed Symphony v0.0.3 pilot that dispatches exactly one approved metrics-validation issue into an isolated workspace, preserves a reviewable local commit, and integrates it only after human review.
 
-**Architecture:** GitHub Issues is the durable task control plane and remote `codex/work-order-core` is the authoritative code baseline. Symphony polls the public repository without a GitHub token, dispatches only open issues carrying `codex-ready`, runs one Codex turn in an isolated clone, and never receives issue-write or repository-push credentials; a trusted operator performs labels, comments, integration, pushes, and closure.
+**Architecture:** GitHub Issues is the durable task control plane and remote `codex/work-order-core` is the authoritative code baseline. Symphony polls with a dedicated seven-day Fine-grained PAT restricted to `hw46hz2ddd-gif/TPM` and `Issues: Read-only`/`Metadata: Read-only`, dispatches only open issues carrying `codex-ready`, runs one Codex turn in an isolated clone, and never receives issue-write or repository-push credentials; a trusted operator performs labels, comments, integration, pushes, and closure through a separate connection.
 
 **Tech Stack:** OpenAI Symphony v0.0.3 macOS ARM64 release, Codex app-server, GitHub Issues, Git, Python 3.12, Django 5.2 LTS, PostgreSQL 16 baseline, uv.
 
@@ -14,7 +14,7 @@
 
 - Work only on `codex/work-order-core`; never push to `main`.
 - Current project guidance treats the configured GitHub connection as read-only. Any push requires a new explicit user authorization and a permitted write path; otherwise stop and let an authorized human push.
-- Symphony must start with `GITHUB_TOKEN` removed and no literal token in `WORKFLOW.md`, issue content, comments, logs, or commits.
+- Symphony must resolve `tracker.provider.token` only through `$TPM_SYMPHONY_GITHUB_TOKEN`, loaded from macOS Keychain for the process. Remove generic GitHub token aliases at startup; no literal token may appear in `WORKFLOW.md`, issue content, comments, logs, crash dumps, shell history, or commits.
 - The pilot uses `tracker.required_labels: [codex-ready]`, `active_states: [open]`, `terminal_states: [closed]`, a 120000 ms poll interval, `max_concurrent_agents: 1`, and `max_turns: 1`.
 - The worker may modify only its issue workspace and must not push, merge, deploy, modify the source worktree, create PRs/issues, or mutate GitHub issue state.
 - The trusted operator alone creates labels/issues, applies or removes `codex-ready`, writes issue comments, integrates the worker commit, pushes with approval, and closes the issue.
@@ -26,7 +26,7 @@
 ## Review Focus
 
 - An open issue without `codex-ready` must never dispatch; Task 2 boots Symphony with no eligible issues and Task 4 keeps the pilot issue unlabeled until approval.
-- The worker must not obtain GitHub mutation capability; Task 2 starts with `env -u GITHUB_TOKEN`, reviews the workflow for no token field, and Task 5 inspects logs for denied/absent mutation use.
+- The worker must not obtain GitHub mutation capability; Task 2 verifies the dedicated token has only Issue/Metadata read access and removes generic token aliases. Because an empty smoke test starts no Codex child, Task 5's dispatched worker confirms the custom secret variable is absent and reports only `absent`/`present`; logs are also inspected for denied/absent mutation use.
 - A crash or writeback failure must not silently redispatch; Task 5 uses no auto-start, a 120-second poll window, an explicit stop-before-relabel sequence, and forbids restart until a human removes `codex-ready`.
 - A fresh issue workspace must clone `codex/work-order-core`, never `main`; Task 2 verifies the cloned branch and commit against `origin/codex/work-order-core`.
 - `None`, strings, and `date` objects in either period endpoint must raise `ValueError`, while timezone-aware repeated-hour endpoints remain valid; Task 5 adds the invalid-type test and reruns the existing DST test.
@@ -36,6 +36,7 @@
 ## File Structure
 
 - Create: `WORKFLOW.md` — versioned Symphony tracker, workspace, sandbox, hook, and worker-prompt contract.
+- Create: `docs/research/2026-12-03-symphony-dedicated-readonly-token.md` — primary-source security boundary and operating note.
 - Modify: `docs/superpowers/specs/2026-12-03-symphony-github-controlled-pilot-design.md` — record the v0.0.3 label/turn/token correction discovered during planning.
 - Create: `docs/superpowers/plans/2026-12-03-symphony-github-controlled-pilot.md` — this execution plan.
 - Modify in the issue workspace, then cherry-pick: `apps/workorders/tests/test_metrics.py` — runtime type regression test.
@@ -108,6 +109,7 @@ tracker:
   kind: github
   provider:
     repo: hw46hz2ddd-gif/TPM
+    token: $TPM_SYMPHONY_GITHUB_TOKEN
   required_labels:
     - codex-ready
   active_states:
@@ -140,7 +142,7 @@ codex:
 ---
 ```
 
-Do not add `tracker.provider.token` or any secret reference.
+Use exactly the custom environment reference above. Do not add a literal token, `GITHUB_TOKEN`, `GH_TOKEN`, a classic PAT, or another credential source.
 
 - [ ] **Step 2: Write the Markdown worker prompt**
 
@@ -148,6 +150,7 @@ Require the worker to:
 
 - read `AGENTS.md`, `CONTEXT.md`, `STATUS.md`, `issues/README.md`, the current continuation handoff, the linked design/plan, and the issue body;
 - verify it is on `codex/work-order-core` and work only in the supplied workspace;
+- before any other command, test whether `TPM_SYMPHONY_GITHUB_TOKEN` is absent and report only `absent`/`present`, never the value; stop if it is present;
 - implement only the issue's goal with TDD and preserve unrelated work;
 - never call `github_api` for mutations, never push/merge/deploy/change remotes/create external resources, and never access paths outside the issue workspace;
 - run exactly the issue's validation commands;
@@ -167,20 +170,22 @@ Expected: branch is `codex/work-order-core`; HEAD equals `origin/codex/work-orde
 
 - [ ] **Step 4: Start Symphony for a no-dispatch smoke test**
 
-Start in a PTY and keep the process visible:
+After the user creates the approved Fine-grained PAT and saves it in macOS Keychain, load it into `TPM_SYMPHONY_GITHUB_TOKEN` without printing it. Confirm the variable is non-empty, then start in a PTY and keep the process visible:
 
 ```bash
-env -u GITHUB_TOKEN \
+test -n "${TPM_SYMPHONY_GITHUB_TOKEN:-}"
+env -u GITHUB_TOKEN -u GH_TOKEN -u GITHUB_ENTERPRISE_TOKEN -u GH_ENTERPRISE_TOKEN \
   TPM_REPO_URL=https://github.com/hw46hz2ddd-gif/TPM.git \
   TPM_BASE_BRANCH=codex/work-order-core \
   TPM_SYMPHONY_WORKSPACE_ROOT=/Users/louiswang/.local/share/symphony/workspaces/tpm \
   /Users/louiswang/.local/bin/symphony \
+  --i-understand-that-this-will-be-running-without-the-usual-guardrails \
   --logs-root /Users/louiswang/.local/share/symphony/logs/tpm \
   --port 4403 \
   ./WORKFLOW.md
 ```
 
-Expected: Symphony boots without YAML/config/auth errors and no issue is dispatched.
+Expected: after the user's explicit security acknowledgment, Symphony boots without YAML/config/auth errors, uses the custom read-only credential, and dispatches no issue.
 
 - [ ] **Step 5: Smoke-test observability, then stop the service**
 
@@ -198,10 +203,10 @@ Run:
 
 ```bash
 git diff --check
-rg -n "token:|GITHUB_TOKEN|git push|push-not-authorized|max_concurrent_agents|max_turns|interval_ms" WORKFLOW.md
+rg -n "token:|TPM_SYMPHONY_GITHUB_TOKEN|GITHUB_TOKEN|GH_TOKEN|git push|push-not-authorized|max_concurrent_agents|max_turns|interval_ms" WORKFLOW.md
 ```
 
-Expected: no token field or literal secret; the only `GITHUB_TOKEN` mention is an instruction forbidding its use if the prompt contains it; push is disabled; concurrency is 1, turns are 1, interval is 120000.
+Expected: exactly one token field references `$TPM_SYMPHONY_GITHUB_TOKEN`; no literal secret or generic GitHub token alias appears; push is disabled; concurrency is 1, turns are 1, interval is 120000.
 
 - [ ] **Step 7: Commit the workflow**
 
@@ -303,7 +308,7 @@ Show the final issue body and permission evidence to the user. Do not add `codex
 
 - [ ] **Step 1: Add the dispatch label and start the supervised service**
 
-Trusted operator adds `codex-ready`. Start Symphony with the exact Task 2 command, `env -u GITHUB_TOKEN`, port 4403, and no auto-start mechanism.
+Trusted operator adds `codex-ready`. Load the approved dedicated read-only Token from Keychain and start Symphony with the exact Task 2 command, port 4403, and no auto-start mechanism.
 
 - [ ] **Step 2: Observe the claim without removing eligibility**
 
