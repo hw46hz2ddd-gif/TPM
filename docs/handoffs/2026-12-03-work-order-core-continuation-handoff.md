@@ -81,7 +81,7 @@ Task 19A 的设计、接口和非目标见：
 
 ## 待完成任务清单
 
-当前共 19 项：已完成 9 项，待完成 10 项。以下复选框同时保留已完成轨迹和当前未完成事项；未完成项不代表已批准开始实现。每次只选择一个边界明确的小切片；进入代码工作前仍须确认该切片的目标、范围、非目标和完成标准。
+当前共 20 项：已完成 9 项，待完成 11 项。以下复选框同时保留已完成轨迹和当前未完成事项；未完成项不代表已批准开始实现。每次只选择一个边界明确的小切片；进入代码工作前仍须确认该切片的目标、范围、非目标和完成标准。
 
 ### P0：解除首要外部阻塞
 
@@ -108,7 +108,8 @@ Task 19A 的设计、接口和非目标见：
 - [x] 确认并发布 Symphony 可复现的权威代码来源：远端 `codex/work-order-core` 已包含 `85cf755` 工作流基线，并由全新 clone 核对；不得退回 `main`。
 - [x] 为当前仓库设计、审阅并提交 `WORKFLOW.md`，完成无可执行 issue 的启动/状态/停止 smoke test；配置保持单并发、独立工作区、`workspace-write`、按需批准、有限轮次、只读 tracker Token 和禁用 push remote。
 - [x] 复盘首次 Issue #2 试跑的重复 continuation dispatch，确认 `max_turns: 1` 是每次 run 的限制，并采用 claim 后移除并确认 `codex-ready`、再添加 `codex-running` 的防护；常规轮询间隔改为一小时。本项只完成配置与文档防护，不代表产品修复或端到端试跑完成。
-- [ ] 在新的明确授权下恢复 Issue #2：先保持 `blocked` 且不具备派发资格；授权后才移除 `blocked`、添加 `codex-ready` 并启动 Symphony，首次 claim 后立即按已批准顺序撤销派发资格。不得自动复用之前的授权。
+- [ ] 先经单独授权把 claim-then-disarm 提交发布到远端 `codex/work-order-core`，从全新 clone 确认 `WORKFLOW.md` 的常规轮询为 `3600000`，并记录 Symphony 实际使用的绝对 workflow 路径和提交；不得使用保留的 `GH-2` workspace 中的旧副本。
+- [ ] 在新的明确授权下恢复 Issue #2：先保持 `blocked` 且不具备派发资格；授权后才移除并确认 `blocked` 缺失、添加 `codex-ready` 并启动 Symphony，首次 claim 后立即按已批准顺序撤销派发资格。运行前建立日志边界，停止后须证明目标 issue 恰好只有一次 dispatch；出现第二次或无法确定计数时保持 `blocked`。不得自动复用之前的授权。
 - [ ] 完成非 `datetime` 端点切片的单次端到端试跑；验证独立 clone、唯一一次任务准入、RED→GREEN、专项/全量/Django check/迁移漂移/`codex-check`/`git diff --check`、本地提交与结果回写。通过人工复核后再决定是否集成以及是否扩大可调度任务范围。
 
 ### P4：明确延后且仍未交付

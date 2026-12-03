@@ -1,7 +1,7 @@
 # Symphony Claim-Then-Disarm Design
 
-**Date:** 2026-12-03  
-**Status:** Approved by user  
+**Date:** 2026-12-03
+**Status:** Approved by user
 **Scope:** Correct the one-issue pilot dispatch guard; do not resume Issue #2 in this design step.
 
 ## Intent

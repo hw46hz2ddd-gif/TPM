@@ -81,11 +81,17 @@ test "$(sed -n '/^  required_labels:/,/^  active_states:/p' WORKFLOW.md | rg -c 
 test "$(rg -c '^  max_concurrent_agents: 1$' WORKFLOW.md)" = "1"
 test "$(rg -c '^  max_turns: 1$' WORKFLOW.md)" = "1"
 test "$(rg -c 'token: \$TPM_SYMPHONY_GITHUB_TOKEN$' WORKFLOW.md)" = "1"
-! rg -n '\bGITHUB_TOKEN\b|\bGH_TOKEN\b' WORKFLOW.md
-! rg -n '在本轮结束前保留 `codex-ready`|120 秒|120-second' docs/superpowers/specs/2026-12-03-symphony-github-controlled-pilot-design.md
+if rg -n '\bGITHUB_TOKEN\b|\bGH_TOKEN\b' WORKFLOW.md; then
+  echo "Generic GitHub token alias found" >&2
+  exit 1
+fi
+if rg -n '在本轮结束前保留 `codex-ready`|120 秒|120-second' docs/superpowers/specs/2026-12-03-symphony-github-controlled-pilot-design.md; then
+  echo "Stale dispatch instruction found" >&2
+  exit 1
+fi
 ```
 
-Expected: every `test` returns zero; both negated searches return zero because they find no forbidden text.
+Expected: every `test` returns zero; both conditional scans find no forbidden text and do not enter their failure branches.
 
 - [ ] **Step 6: Review and commit the contract**
 
@@ -156,14 +162,24 @@ Append entries that cite the observed repeated-dispatch evidence and the source-
 Run:
 
 ```bash
-! rg -n '120000|120-second|retaining `codex-ready`|保留 `codex-ready`|下一次轮询前|before the next scheduler poll' WORKFLOW.md docs/superpowers/specs/2026-12-03-symphony-github-controlled-pilot-design.md docs/superpowers/plans/2026-12-03-symphony-github-controlled-pilot.md docs/handoffs/2026-12-03-work-order-core-continuation-handoff.md
+for file in \
+  WORKFLOW.md \
+  docs/superpowers/specs/2026-12-03-symphony-github-controlled-pilot-design.md \
+  docs/superpowers/plans/2026-12-03-symphony-github-controlled-pilot.md \
+  docs/handoffs/2026-12-03-work-order-core-continuation-handoff.md
+do
+  if rg -n '120000|120-second|retaining `codex-ready`|在本轮结束前保留 `codex-ready`|下一次轮询前|before the next scheduler poll' "$file"; then
+    echo "Stale dispatch instruction found in $file" >&2
+    exit 1
+  fi
+done
 rg -n '3600000|one hour|one-hour|一小时|1 小时' WORKFLOW.md docs/superpowers/specs/2026-12-03-symphony-github-controlled-pilot-design.md docs/superpowers/plans/2026-12-03-symphony-github-controlled-pilot.md docs/handoffs/2026-12-03-work-order-core-continuation-handoff.md
 rg -n 'remove.*`codex-ready`|移除.*`codex-ready`' docs/superpowers/specs/2026-12-03-symphony-github-controlled-pilot-design.md docs/superpowers/plans/2026-12-03-symphony-github-controlled-pilot.md docs/handoffs/2026-12-03-work-order-core-continuation-handoff.md
 ./scripts/codex-check
 git diff --check
 ```
 
-Expected: the negated stale scan finds nothing; each positive scan shows the corrected contract in all relevant documents; `codex-check: PASS`; no diff-check output.
+Expected: every per-file stale scan finds nothing; each positive scan shows the corrected contract in all relevant documents; `codex-check: PASS`; no diff-check output.
 
 - [ ] **Step 6: Verify the no-live-action boundary**
 

@@ -174,6 +174,8 @@ After the user creates the approved Fine-grained PAT and saves it in macOS Keych
 
 ```bash
 test -n "${TPM_SYMPHONY_GITHUB_TOKEN:-}"
+TPM_WORKFLOW_PATH="$(pwd -P)/WORKFLOW.md"
+test "$(rg -c '^  interval_ms: 3600000$' "$TPM_WORKFLOW_PATH")" = "1"
 env -u GITHUB_TOKEN -u GH_TOKEN -u GITHUB_ENTERPRISE_TOKEN -u GH_ENTERPRISE_TOKEN \
   TPM_REPO_URL=https://github.com/hw46hz2ddd-gif/TPM.git \
   TPM_BASE_BRANCH=codex/work-order-core \
@@ -182,10 +184,10 @@ env -u GITHUB_TOKEN -u GH_TOKEN -u GITHUB_ENTERPRISE_TOKEN -u GH_ENTERPRISE_TOKE
   --i-understand-that-this-will-be-running-without-the-usual-guardrails \
   --logs-root /Users/louiswang/.local/share/symphony/logs/tpm \
   --port 4403 \
-  ./WORKFLOW.md
+  "$TPM_WORKFLOW_PATH"
 ```
 
-Expected: after the user's explicit security acknowledgment, Symphony boots without YAML/config/auth errors, uses the custom read-only credential, and dispatches no issue.
+Expected: after the user's explicit security acknowledgment, Symphony boots without YAML/config/auth errors, uses the verified absolute workflow path and custom read-only credential, and dispatches no issue.
 
 - [ ] **Step 5: Smoke-test observability, then stop the service**
 
@@ -308,7 +310,9 @@ Show the final issue body and permission evidence to the user. Do not add `codex
 
 - [ ] **Step 1: Add the dispatch label and start the supervised service**
 
-Only after fresh explicit authorization for this exact issue, the trusted operator adds `codex-ready`. Load the approved dedicated read-only Token from Keychain and start Symphony with the exact Task 2 command, port 4403, and no auto-start mechanism.
+Before changing Issue #2, fetch `origin/codex/work-order-core` and verify its tracked `WORKFLOW.md` contains exactly one `interval_ms: 3600000`; a fresh clone must show the same value. In the operator worktree, resolve the absolute `TPM_WORKFLOW_PATH`, confirm it is the tracked file at the reviewed HEAD, confirm its interval is also 3600000, and record that path and commit. Never start with a `WORKFLOW.md` from the preserved `GH-2` issue workspace or an unverified checkout.
+
+Establish a run-scoped log boundary before service start so every `Starting agent run` record for the target issue can be counted through shutdown. Only after fresh explicit authorization for this exact issue, the trusted operator removes `blocked` and confirms it is absent, then adds `codex-ready`. Load the approved dedicated read-only Token from Keychain and start Symphony with the exact Task 2 command, the recorded absolute workflow path, port 4403, and no auto-start mechanism.
 
 - [ ] **Step 2: Observe the claim and immediately disarm eligibility**
 
@@ -390,9 +394,9 @@ Report the commit SHA, changed files, RED traceback, each GREEN command/result, 
 
 - [ ] **Step 9: Stop after the current worker exits and hand off**
 
-As soon as the current worker exits, stop the Symphony PTY and verify the process exited. Because `codex-ready` was removed after claim, any continuation retry is ineligible. Trusted operator replaces `codex-running` with `human-review`, inspects the stable workspace and commit, and writes the structured evidence to the issue.
+As soon as the current worker exits, stop the Symphony PTY and verify the process exited. Because `codex-ready` was removed after claim, any later continuation retry is ineligible. Inspect the run-scoped records from the boundary captured in Step 1 through shutdown and require exactly one dispatch for the target issue, evidenced by exactly one `Starting agent run` record. Only after that count is proven may the trusted operator replace `codex-running` with `human-review`, inspect the stable workspace and commit, and write the structured evidence to the issue.
 
-Failure branch: stop the process, confirm `codex-ready` is absent, replace `codex-running` with `blocked`, preserve workspace/logs, and require a new user authorization before any restart. If `codex-ready` cannot be removed and confirmed promptly after claim, stop immediately rather than waiting for the worker turn to finish.
+Failure branch: stop the process, confirm `codex-ready` is absent, replace `codex-running` with `blocked`, preserve workspace/logs, and require a new user authorization before any restart. If `codex-ready` cannot be removed and confirmed promptly after claim, if a second dispatch is recorded, or if the dispatch count is indeterminate, take this blocked path rather than accepting the result.
 
 ### Task 6: Integrate the Reviewed Commit and Update Project State
 
