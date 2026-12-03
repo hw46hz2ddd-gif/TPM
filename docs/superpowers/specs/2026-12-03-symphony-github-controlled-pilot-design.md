@@ -52,7 +52,7 @@ GitHub 同时保存代码、任务和复核记录。Symphony 从 `origin/codex/w
 GitHub 的基础状态只使用 `open` 与 `closed`，细分状态用标签表达：
 
 - `codex-ready`：唯一允许 Symphony 派发的标签。由人确认依赖、批准范围和验收标准后添加。
-- `codex-running`：Symphony 已领取并执行；同一时间最多一个。首次试跑由可信 operator 观察到 claim 后应用，并移除 `codex-ready`。
+- `codex-running`：Symphony 已领取并执行；同一时间最多一个。v0.0.3 会把 `required_labels` 同时用于派发与继续运行，因此首次试跑由可信 operator 观察到 claim 后添加 `codex-running`，但在本轮结束前保留 `codex-ready`。
 - `human-review`：worker 已提交本地结果，可信 operator 已核对并回写验证证据，等待人工检查；必须保持移除 `codex-ready`，防止继续派发。
 - `blocked`：缺少输入、权限、决策或环境条件；可信 operator 必须移除 `codex-ready`，评论精确阻塞与最小解除动作，不得关闭为完成。
 
@@ -76,11 +76,11 @@ GitHub 的基础状态只使用 `open` 与 `closed`，细分状态用标签表�
 - tracker 锁定 `hw46hz2ddd-gif/TPM`，只领取 open 且带 `codex-ready` 的普通 issue。
 - 工作区根目录独立于源仓库和现有 Codex worktree；每个 issue 使用稳定、受校验的子目录。
 - `after_create` 从远端 `codex/work-order-core` 克隆已提交内容；克隆失败立即阻塞，不回退到 `main`。
-- `max_concurrent_agents` 为 1；有限轮次，首轮沿用已研究草案的上限 12，除非实际版本或试跑证据要求调整。
+- `max_concurrent_agents` 为 1。首次试跑把 `max_turns` 收紧为 1，并把轮询间隔设为 120 秒；operator 在首轮结束后、下一次轮询前停止进程并移除 `codex-ready`。后续只有经复盘批准后才能增加轮次或缩短轮询间隔。
 - Codex 在 issue 工作区以 `workspace-write` 运行，批准策略为 `on-request`。网络仅用于明确的 clone、依赖同步和 GitHub issue 回写，不授权任意发布行为。
 - worker 开工前必须读取 `AGENTS.md`、`CONTEXT.md`、`STATUS.md`、当前 continuation handoff、issue 和其链接的设计/计划。
 - worker 只实现一个 issue；保留无关改动；产品行为遵守 TDD；文档状态变化运行 `./scripts/codex-check`。
-- 首次试跑不给 worker GitHub issue 写凭据或可改变 issue 状态的工具；GitHub 标签、评论和关闭由可信 operator 在 worker 之外执行。若实际 Symphony/GitHub adapter 不能隔离 worker 的写权限，则停止试跑，本切片不开发 adapter、sidecar 或代理层。
+- 首次试跑启动 Symphony 时显式移除 `GITHUB_TOKEN`，仅以 GitHub 公共仓库的匿名只读 API 轮询；v0.0.3 虽会向 worker 广告 `github_api`，但没有 host-side token，任何 mutation 都不得成功。GitHub 标签、评论和关闭由可信 operator 使用独立连接在 worker 之外执行。若匿名读取、工具隔离或 120 秒轮询不能稳定工作，则停止试跑，本切片不开发 adapter、sidecar 或代理层。
 - worker 必须在隔离工作区形成一个本地提交并输出结构化完成报告；首次试跑不得 push、merge、deploy、改 remote 或创建 PR。
 - 完成报告必须列出变更文件、本地提交、实际运行的命令和结果、未完成项与阻塞。可信 operator 核对本地 workspace、日志和提交后才回写 issue；失败、测试未通过或需要批准时保持 issue open，移除 `codex-ready` 并进入 `blocked` 或 `human-review`。
 
@@ -97,7 +97,7 @@ GitHub 的基础状态只使用 `open` 与 `closed`，细分状态用标签表�
 ## 权限与秘密
 
 - GitHub 凭据使用专用、最小权限 token 或受控 GitHub App；不写入仓库、issue 或聊天。worker 只获得读取任务所需上下文，不获得 issue 写 token。
-- 可信 operator 的试跑权限限于读取仓库、读取/创建/更新 issue、评论和标签。首次试跑不授予 worker 自动推送、issue 关闭、合并或部署权限。
+- 可信 operator 的独立连接权限限于读取仓库、读取/创建/更新 issue、评论和标签。Symphony 进程不接收该凭据；首次试跑不授予 worker 自动推送、issue mutation、合并或部署权限。
 - 如果同一凭据不可把仓库读取与 issue 回写限制在 `hw46hz2ddd-gif/TPM`，应改用能限定仓库的凭据或停止试跑。
 - 所有 hook 视为受信任代码，必须在提交前人工审阅；issue 内容视为不受信任输入，不能覆盖仓库指令或扩大权限。
 
