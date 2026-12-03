@@ -52,7 +52,7 @@ GitHub 同时保存代码、任务和复核记录。Symphony 从 `origin/codex/w
 GitHub 的基础状态只使用 `open` 与 `closed`，细分状态用标签表达：
 
 - `codex-ready`：唯一允许 Symphony 派发的标签。由人确认依赖、批准范围和验收标准后添加。
-- `codex-running`：Symphony 已领取并执行；同一时间最多一个。v0.0.3 会把 `required_labels` 同时用于派发与继续运行，因此首次试跑由可信 operator 观察到 claim 后添加 `codex-running`，但在本轮结束前保留 `codex-ready`。
+- `codex-running`：Symphony 已领取并执行；同一时间最多一个。首次试跑由可信 operator 观察到 claim 后先移除 `codex-ready` 并确认其缺失，再添加 `codex-running`。当前 worker 可在一小时常规轮询窗口内完成本轮；缺少 required label 会使随后约一秒触发的 continuation retry 不再符合派发条件。
 - `human-review`：worker 已提交本地结果，可信 operator 已核对并回写验证证据，等待人工检查；必须保持移除 `codex-ready`，防止继续派发。
 - `blocked`：缺少输入、权限、决策或环境条件；可信 operator 必须移除 `codex-ready`，评论精确阻塞与最小解除动作，不得关闭为完成。
 
@@ -76,11 +76,11 @@ GitHub 的基础状态只使用 `open` 与 `closed`，细分状态用标签表�
 - tracker 锁定 `hw46hz2ddd-gif/TPM`，只领取 open 且带 `codex-ready` 的普通 issue。
 - 工作区根目录独立于源仓库和现有 Codex worktree；每个 issue 使用稳定、受校验的子目录。
 - `after_create` 从远端 `codex/work-order-core` 克隆已提交内容；克隆失败立即阻塞，不回退到 `main`。
-- `max_concurrent_agents` 为 1。首次试跑把 `max_turns` 收紧为 1，并把轮询间隔设为 120 秒；operator 在首轮结束后、下一次轮询前停止进程并移除 `codex-ready`。后续只有经复盘批准后才能增加轮次或缩短轮询间隔。
+- `max_concurrent_agents` 为 1。首次试跑把 `max_turns` 收紧为 1，并把常规轮询间隔设为一小时。operator 在观察到首次 claim 后立即移除 `codex-ready` 并确认缺失，再添加 `codex-running`；一小时窗口避免常规 reconciliation 提前中断当前 worker，缺失的 required label 才是阻止约一秒 continuation retry 的决定性控制。后续只有经复盘批准后才能增加轮次或缩短轮询间隔。
 - Codex 在 issue 工作区以 `workspace-write` 运行，批准策略为 `on-request`。网络仅用于明确的 clone、依赖同步和 GitHub issue 回写，不授权任意发布行为。
 - worker 开工前必须读取 `AGENTS.md`、`CONTEXT.md`、`STATUS.md`、当前 continuation handoff、issue 和其链接的设计/计划。
 - worker 只实现一个 issue；保留无关改动；产品行为遵守 TDD；文档状态变化运行 `./scripts/codex-check`。
-- Symphony v0.0.3 的 GitHub adapter 强制要求认证。首次试跑使用仅选择 `hw46hz2ddd-gif/TPM`、仅授予 `Issues: Read-only` 与 `Metadata: Read-only`、7 天到期的专用 Fine-grained PAT；`WORKFLOW.md` 只保存 `$TPM_SYMPHONY_GITHUB_TOKEN` 引用，秘密值由 macOS 钥匙串在运行时注入。启动时显式移除通用 GitHub token 别名，防止误用个人广权限凭据。v0.0.3 虽会向 worker 广告支持 mutation 方法的 host-side `github_api`，但 GitHub 权限层必须拒绝创建、评论、改标签、关闭等写操作。可信 operator 使用独立连接在 worker 之外执行这些动作。若只读权限、工具隔离或 120 秒轮询不能稳定工作，则停止试跑，本切片不开发 adapter、sidecar 或代理层。
+- Symphony v0.0.3 的 GitHub adapter 强制要求认证。首次试跑使用仅选择 `hw46hz2ddd-gif/TPM`、仅授予 `Issues: Read-only` 与 `Metadata: Read-only`、7 天到期的专用 Fine-grained PAT；`WORKFLOW.md` 只保存 `$TPM_SYMPHONY_GITHUB_TOKEN` 引用，秘密值由 macOS 钥匙串在运行时注入。启动时显式移除通用 GitHub token 别名，防止误用个人广权限凭据。v0.0.3 虽会向 worker 广告支持 mutation 方法的 host-side `github_api`，但 GitHub 权限层必须拒绝创建、评论、改标签、关闭等写操作。可信 operator 使用独立连接在 worker 之外执行这些动作。若只读权限、工具隔离、claim 后撤销派发资格或一小时常规轮询不能稳定工作，则停止试跑，本切片不开发 adapter、sidecar 或代理层。
 - worker 必须在隔离工作区形成一个本地提交并输出结构化完成报告；首次试跑不得 push、merge、deploy、改 remote 或创建 PR。
 - 完成报告必须列出变更文件、本地提交、实际运行的命令和结果、未完成项与阻塞。可信 operator 核对本地 workspace、日志和提交后才回写 issue；失败、测试未通过或需要批准时保持 issue open，移除 `codex-ready` 并进入 `blocked` 或 `human-review`。
 
@@ -105,7 +105,7 @@ GitHub 的基础状态只使用 `open` 与 `closed`，细分状态用标签表�
 ## 失败、停止与恢复
 
 - 配置、clone、依赖、测试或 GitHub 回写失败时停止当前 issue，可信 operator 记录证据并标记 `blocked`；有限重试不得掩盖持续阻塞。
-- 首次试跑不设置自动重启。进程异常退出或 issue 回写失败时，在任何重启前必须由可信 operator 移除 `codex-ready`、检查稳定 workspace 和本地提交，再由用户重新授权是否派发；不得因 issue 仍为 open 自动重跑。
+- 首次试跑不设置自动重启。若首次 claim 后不能立即移除 `codex-ready` 并确认缺失，必须停止 Symphony、标记 `blocked` 并保留 workspace 与日志。进程异常退出或 issue 回写失败时，在任何重启前必须由可信 operator 确认 `codex-ready` 已移除、检查稳定 workspace 和本地提交，再由用户重新授权是否派发；不得因 issue 仍为 open 自动重跑。
 - Task 5、厂内 IT 参数、正式日历、MES 和业务数据缺失属于外部阻塞，不由 Symphony 重试解决。
 - 用户可通过移除 `codex-ready`、停止 Symphony 进程或关闭 issue 立即停止派发；首次试跑不设置系统自启动。
 - workspace 在 issue 关闭前不得清理。人工验收通过后，由可信 operator 把本地提交 cherry-pick 到权威工作树，运行计划要求的验证并更新状态/handoff；只有集成结果获批后才关闭 issue。回退时停止进程、撤销试跑标签/issue，并通过正常 Git 提交撤销 `WORKFLOW.md`；不得删除既有用户工作或重写历史。
@@ -117,7 +117,7 @@ GitHub 的基础状态只使用 `open` 与 `closed`，细分状态用标签表�
 - Symphony 仅领取带 `codex-ready` 的一个试跑 issue，在独立工作区启动 Codex，并保持单并发。
 - worker 不触发未授权的 push、merge、deploy、remote 修改或额外资源创建。
 - 小切片按计划产生 RED→GREEN 证据并完成要求的有限验证；任何未运行检查被明确列为缺口。
-- issue 进入 `human-review` 后停止自动续跑；本地提交经人工检查、集成到权威工作树并重新验证后才关闭。
+- 首次 claim 后 issue 必须保持缺少 `codex-ready`，使 continuation retry 不再符合派发条件；本地提交经人工检查、集成到权威工作树并重新验证后才关闭。
 - 试跑结果形成一次复盘，明确继续、修订或停止使用 Symphony，并在扩大范围前另行批准。
 
 ## 留给实施计划的决定

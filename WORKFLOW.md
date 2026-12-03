@@ -11,7 +11,7 @@ tracker:
   terminal_states:
     - closed
 polling:
-  interval_ms: 120000
+  interval_ms: 3600000
 workspace:
   root: $TPM_SYMPHONY_WORKSPACE_ROOT
 hooks:
