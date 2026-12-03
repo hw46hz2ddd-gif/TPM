@@ -4,7 +4,7 @@
 
 **Goal:** Establish a reproducible GitHub Issues–backed Symphony v0.0.3 pilot that dispatches exactly one approved metrics-validation issue into an isolated workspace, preserves a reviewable local commit, and integrates it only after human review.
 
-**Architecture:** GitHub Issues is the durable task control plane and remote `codex/work-order-core` is the authoritative code baseline. Symphony polls with a dedicated seven-day Fine-grained PAT restricted to `hw46hz2ddd-gif/TPM` and `Issues: Read-only`/`Metadata: Read-only`, dispatches only open issues carrying `codex-ready`, runs one Codex turn in an isolated clone, and never receives issue-write or repository-push credentials; a trusted operator performs labels, comments, integration, pushes, and closure through a separate connection.
+**Architecture:** GitHub Issues is the durable task control plane and remote `codex/work-order-core` is the authoritative code baseline. Symphony polls with a dedicated seven-day Fine-grained PAT restricted to `hw46hz2ddd-gif/TPM` and `Issues: Read-only`/`Metadata: Read-only`, dispatches only open issues carrying `codex-ready`, runs one Codex turn in an isolated clone, and never receives issue-write or repository-push credentials. After the first claim becomes visible, a trusted operator removes and confirms absence of `codex-ready` before adding `codex-running`; the same operator performs comments, integration, pushes, and closure through a separate connection.
 
 **Tech Stack:** OpenAI Symphony v0.0.3 macOS ARM64 release, Codex app-server, GitHub Issues, Git, Python 3.12, Django 5.2 LTS, PostgreSQL 16 baseline, uv.
 
@@ -15,7 +15,7 @@
 - Work only on `codex/work-order-core`; never push to `main`.
 - Current project guidance treats the configured GitHub connection as read-only. Any push requires a new explicit user authorization and a permitted write path; otherwise stop and let an authorized human push.
 - Symphony must resolve `tracker.provider.token` only through `$TPM_SYMPHONY_GITHUB_TOKEN`, loaded from macOS Keychain for the process. Remove generic GitHub token aliases at startup; no literal token may appear in `WORKFLOW.md`, issue content, comments, logs, crash dumps, shell history, or commits.
-- The pilot uses `tracker.required_labels: [codex-ready]`, `active_states: [open]`, `terminal_states: [closed]`, a 120000 ms poll interval, `max_concurrent_agents: 1`, and `max_turns: 1`.
+- The pilot uses `tracker.required_labels: [codex-ready]`, `active_states: [open]`, `terminal_states: [closed]`, a 3600000 ms regular poll interval, `max_concurrent_agents: 1`, and `max_turns: 1`.
 - The worker may modify only its issue workspace and must not push, merge, deploy, modify the source worktree, create PRs/issues, or mutate GitHub issue state.
 - The trusted operator alone creates labels/issues, applies or removes `codex-ready`, writes issue comments, integrates the worker commit, pushes with approval, and closes the issue.
 - Keep Task 5 identity data and all names, stable identifiers, role mappings, secrets, and factory-controlled material out of GitHub Issues and Symphony logs.
@@ -27,7 +27,7 @@
 
 - An open issue without `codex-ready` must never dispatch; Task 2 boots Symphony with no eligible issues and Task 4 keeps the pilot issue unlabeled until approval.
 - The worker must not obtain GitHub mutation capability; Task 2 verifies the dedicated token has only Issue/Metadata read access and removes generic token aliases. Because an empty smoke test starts no Codex child, Task 5's dispatched worker confirms the custom secret variable is absent and reports only `absent`/`present`; logs are also inspected for denied/absent mutation use.
-- A crash or writeback failure must not silently redispatch; Task 5 uses no auto-start, a 120-second poll window, an explicit stop-before-relabel sequence, and forbids restart until a human removes `codex-ready`.
+- A crash or writeback failure must not silently redispatch; Task 5 uses no auto-start and removes `codex-ready` immediately after the first claim. The one-hour regular poll window protects the active run from reconciliation, while the missing required label rejects the roughly one-second continuation retry. Restart remains forbidden until a human confirms the issue is ineligible and grants fresh authorization.
 - A fresh issue workspace must clone `codex/work-order-core`, never `main`; Task 2 verifies the cloned branch and commit against `origin/codex/work-order-core`.
 - `None`, strings, and `date` objects in either period endpoint must raise `ValueError`, while timezone-aware repeated-hour endpoints remain valid; Task 5 adds the invalid-type test and reruns the existing DST test.
 
@@ -117,7 +117,7 @@ tracker:
   terminal_states:
     - closed
 polling:
-  interval_ms: 120000
+  interval_ms: 3600000
 workspace:
   root: $TPM_SYMPHONY_WORKSPACE_ROOT
 hooks:
@@ -206,7 +206,7 @@ git diff --check
 rg -n "token:|TPM_SYMPHONY_GITHUB_TOKEN|GITHUB_TOKEN|GH_TOKEN|git push|push-not-authorized|max_concurrent_agents|max_turns|interval_ms" WORKFLOW.md
 ```
 
-Expected: exactly one token field references `$TPM_SYMPHONY_GITHUB_TOKEN`; no literal secret or generic GitHub token alias appears; push is disabled; concurrency is 1, turns are 1, interval is 120000.
+Expected: exactly one token field references `$TPM_SYMPHONY_GITHUB_TOKEN`; no literal secret or generic GitHub token alias appears; push is disabled; concurrency is 1, turns are 1, interval is 3600000.
 
 - [ ] **Step 7: Commit the workflow**
 
@@ -308,11 +308,11 @@ Show the final issue body and permission evidence to the user. Do not add `codex
 
 - [ ] **Step 1: Add the dispatch label and start the supervised service**
 
-Trusted operator adds `codex-ready`. Load the approved dedicated read-only Token from Keychain and start Symphony with the exact Task 2 command, port 4403, and no auto-start mechanism.
+Only after fresh explicit authorization for this exact issue, the trusted operator adds `codex-ready`. Load the approved dedicated read-only Token from Keychain and start Symphony with the exact Task 2 command, port 4403, and no auto-start mechanism.
 
-- [ ] **Step 2: Observe the claim without removing eligibility**
+- [ ] **Step 2: Observe the claim and immediately disarm eligibility**
 
-Poll `http://127.0.0.1:4403/api/v1/state` until the pilot issue is running. Add `codex-running` while retaining `codex-ready`; v0.0.3 requires configured labels to remain present during the active run.
+Poll `http://127.0.0.1:4403/api/v1/state` until the pilot issue is running. As the first safety action, remove `codex-ready` and confirm it is absent; only then add `codex-running`. Confirm the issue is open with `codex-running` and without `codex-ready` before leaving the run unattended. The current worker may finish within the one-hour regular poll window, while the missing required label makes the roughly one-second continuation retry ineligible.
 
 - [ ] **Step 3: Write the failing runtime-type test**
 
@@ -388,11 +388,11 @@ git commit -m "fix: validate metrics period input types"
 
 Report the commit SHA, changed files, RED traceback, each GREEN command/result, and the explicit statement that PostgreSQL 173/173 was not rerun.
 
-- [ ] **Step 9: Stop before the next scheduler poll and hand off**
+- [ ] **Step 9: Stop after the current worker exits and hand off**
 
-As soon as the single turn ends, stop the Symphony PTY before the next 120-second poll. Verify the process exited. Trusted operator replaces all dispatch/run labels with `human-review`, inspects the stable workspace and commit, and writes the structured evidence to the issue.
+As soon as the current worker exits, stop the Symphony PTY and verify the process exited. Because `codex-ready` was removed after claim, any continuation retry is ineligible. Trusted operator replaces `codex-running` with `human-review`, inspects the stable workspace and commit, and writes the structured evidence to the issue.
 
-Failure branch: stop the process, remove `codex-ready`, apply `blocked`, preserve workspace/logs, and require a new user authorization before any restart.
+Failure branch: stop the process, confirm `codex-ready` is absent, replace `codex-running` with `blocked`, preserve workspace/logs, and require a new user authorization before any restart. If `codex-ready` cannot be removed and confirmed promptly after claim, stop immediately rather than waiting for the worker turn to finish.
 
 ### Task 6: Integrate the Reviewed Commit and Update Project State
 

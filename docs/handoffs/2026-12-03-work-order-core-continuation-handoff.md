@@ -75,13 +75,13 @@ Task 19A 的设计、接口和非目标见：
 - **项目开发调度：** 之前研究的 OpenAI Symphony 以 issue tracker 作为持久任务队列，轮询可执行 issue，为每项任务创建独立 Git 工作区，并在其中启动 Codex；它适合把已批准、边界明确、可独立验证的切片逐项派发。
 - **产品运行调度：** 本项目已批准的应用架构是在同一 Django 代码库中提供独立周期任务进程，由厂内 IT 的既有任务调度机制定期调用；首期不增加 Redis/Celery。它服务于后续 MES 读取、维护计划触发、通知和到期提醒，不应由 Symphony 代替。
 
-结论：**本项目适合在完成准备后对 Symphony 做单并发、人工准入和人工验收的受控试跑，但当前不适合让它无人值守地连续执行整个 backlog。**有利条件是仓库已有 Git remote、清晰的 `AGENTS.md`/`CONTEXT.md`/`STATUS.md`、有边界的 issue 模板、显式依赖和有限验证命令。当前缺口是本仓库尚无适配后的 `WORKFLOW.md`，tracker 及其读写权限未选定，本地权威分支领先远端 1 个提交，而且 Task 5、生产参数、正式日历和业务数据均依赖人工或外部责任方交付。调度器的重试不能解除这些阻塞，也不得把敏感身份资料写入 tracker。
+结论：**本项目适合对 Symphony 做单并发、人工准入和人工验收的受控试跑，但当前不适合让它无人值守地连续执行整个 backlog。**GitHub Issues、远端 `codex/work-order-core`、适配后的 `WORKFLOW.md`、专用只读 Token 和可信 operator 写入路径均已建立。首次 Issue #2 试跑暴露出 v0.0.3 的 `max_turns: 1` 只限制单次 agent run；正常结束会在约一秒后安排 continuation retry，与常规轮询间隔无关。Symphony 已停止，Issue #2 保持 `blocked`，部分 RED 测试 workspace 与日志均已保留，产品修复和试跑仍未完成。
 
-若进入试跑，应继续保持单并发、每个 issue 独立克隆、`workspace-write` 和按需批准；推送、合并、部署、修改 remote 或创建外部资源仍须取得当前用户明确授权。首个候选可使用下面已列出的非 `datetime` 端点小切片，但只有在该切片本身和 Symphony 试跑均获得明确批准后才能执行。
+已批准的防护是把常规轮询间隔改为一小时，并在观察到首次 claim 后先移除 `codex-ready`、确认缺失，再添加 `codex-running`。缺失的 required label 阻止 continuation retry；一小时窗口只用于避免常规 reconciliation 提前中断当前 worker。若恢复 Issue #2，仍须另行取得明确授权，并继续保持单并发、独立克隆、`workspace-write` 和按需批准；推送、合并、部署、修改 remote 或创建外部资源也仍须分别授权。
 
 ## 待完成任务清单
 
-当前共 17 项：已完成 5 项，待完成 12 项。以下复选框同时保留已完成轨迹和当前未完成事项；未完成项不代表已批准开始实现。每次只选择一个边界明确的小切片；进入代码工作前仍须确认该切片的目标、范围、非目标和完成标准。
+当前共 19 项：已完成 9 项，待完成 10 项。以下复选框同时保留已完成轨迹和当前未完成事项；未完成项不代表已批准开始实现。每次只选择一个边界明确的小切片；进入代码工作前仍须确认该切片的目标、范围、非目标和完成标准。
 
 ### P0：解除首要外部阻塞
 
@@ -104,10 +104,12 @@ Task 19A 的设计、接口和非目标见：
 
 ### P3：Symphony 项目执行调度准备
 
-- [ ] 选择并批准 tracker、项目范围、可执行/人工复核/终态、依赖表达和最小权限凭据；当前仓库与 PR 位于 GitHub，GitHub Issues 是低摩擦候选，但现有 PR 元数据写入 HTTP 403 不能证明 issue 回写权限可用，须单独验证。Task 5 的姓名、账号标识、角色映射和秘密材料不得进入 tracker。
-- [ ] 确认 Symphony 可复现的权威代码来源和基础分支。当前应以 `codex/work-order-core` 的已批准进度为候选，不得退回 `main`；本地领先的 `8e44e7c` 及本次文档更新须先成为所选来源可取得的已提交内容。同步远端、修改 remote 或创建外部资源仍须另行授权。
-- [ ] 在上述两项明确后，为当前仓库单独设计、审阅并提交 `WORKFLOW.md`；不得直接复用旧 TPM 草案。配置保持单并发、独立工作区、`workspace-write`、按需批准和有限轮次，并要求每个 worker 先读本仓库指导/状态/交接、只处理一个有验收标准的 issue、保留 TDD 与验证证据、阻塞时停止且不得自行推送/合并/部署。
-- [ ] 在用户分别批准 Symphony 试跑和非 `datetime` 端点切片后，以该切片做一次无外部副作用的端到端试跑；验证独立 clone、任务准入、RED→GREEN、专项/全量/Django check/迁移漂移/`codex-check`/`git diff --check`、结果回写，以及失败或外部阻塞不会被错误标记为完成。通过人工复核后再决定是否扩大可调度任务范围。
+- [x] 选择并批准 GitHub Issues tracker、项目范围、可执行/人工复核/终态、人工依赖准入和最小权限凭据；专用 Fine-grained PAT 仅限 `TPM` 的 Issues/Metadata 只读，可信 operator 使用独立连接回写，Task 5 身份材料不得进入 tracker。
+- [x] 确认并发布 Symphony 可复现的权威代码来源：远端 `codex/work-order-core` 已包含 `85cf755` 工作流基线，并由全新 clone 核对；不得退回 `main`。
+- [x] 为当前仓库设计、审阅并提交 `WORKFLOW.md`，完成无可执行 issue 的启动/状态/停止 smoke test；配置保持单并发、独立工作区、`workspace-write`、按需批准、有限轮次、只读 tracker Token 和禁用 push remote。
+- [x] 复盘首次 Issue #2 试跑的重复 continuation dispatch，确认 `max_turns: 1` 是每次 run 的限制，并采用 claim 后移除并确认 `codex-ready`、再添加 `codex-running` 的防护；常规轮询间隔改为一小时。本项只完成配置与文档防护，不代表产品修复或端到端试跑完成。
+- [ ] 在新的明确授权下恢复 Issue #2：先保持 `blocked` 且不具备派发资格；授权后才移除 `blocked`、添加 `codex-ready` 并启动 Symphony，首次 claim 后立即按已批准顺序撤销派发资格。不得自动复用之前的授权。
+- [ ] 完成非 `datetime` 端点切片的单次端到端试跑；验证独立 clone、唯一一次任务准入、RED→GREEN、专项/全量/Django check/迁移漂移/`codex-check`/`git diff --check`、本地提交与结果回写。通过人工复核后再决定是否集成以及是否扩大可调度任务范围。
 
 ### P4：明确延后且仍未交付
 
