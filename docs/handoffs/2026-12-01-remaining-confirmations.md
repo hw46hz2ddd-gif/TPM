@@ -67,6 +67,8 @@
 
 ## 三、需 IT 一次性确认的平台与运维基线
 
+专用提交与审批表：[`2026-12-04-task-5-platform-operations-input-request.md`](2026-12-04-task-5-platform-operations-input-request.md)。I2–I5 的实际值应在厂内受控副本中逐项填写和批准；本公开仓库只保留空白模板及脱敏状态。
+
 ### I1：身份与授权
 
 专用提交与审批表：[`2026-12-02-task-5-identity-input-request.md`](2026-12-02-task-5-identity-input-request.md)。该表已经准备，以下实际输入仍须由 IT 与业务填写、确认并批准；仅创建或发送表格不代表 I1 完成。
