@@ -43,6 +43,11 @@ def _validate_period(
     period_start: datetime,
     period_end: datetime,
 ) -> tuple[datetime, datetime]:
+    if not isinstance(period_start, datetime) or not isinstance(
+        period_end,
+        datetime,
+    ):
+        raise ValueError("period_start and period_end must be datetime instances")
     if not timezone.is_aware(period_start) or not timezone.is_aware(period_end):
         raise ValueError("period_start and period_end must be timezone-aware")
     period_start_utc = period_start.astimezone(UTC)
