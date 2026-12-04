@@ -42,7 +42,7 @@
 - Modify in the issue workspace, then cherry-pick: `apps/workorders/tests/test_metrics.py` — runtime type regression test.
 - Modify in the issue workspace, then cherry-pick: `apps/workorders/services/metrics.py` — explicit `datetime` type guard.
 - Modify after accepted integration: `STATUS.md` — record pilot and metrics validation result while keeping Task 5 as the primary business blocker.
-- Modify after accepted integration: `docs/handoffs/2026-12-03-work-order-core-continuation-handoff.md` — close the metrics gap and four Symphony preparation items, update counts and evidence.
+- Modify after accepted integration: `docs/handoffs/2026-12-03-work-order-core-continuation-handoff.md` — close the metrics gap, update each applicable Symphony item from evidence, and recalculate counts without deleting or collapsing checklist entries.
 
 ### Task 1: Publish the Approved Documentation Baseline
 
@@ -408,7 +408,7 @@ Failure branch: stop the process, confirm `codex-ready` is absent, replace `code
 
 **Interfaces:**
 - Consumes: reviewed worker commit SHA and `human-review` issue.
-- Produces: authoritative local branch containing the fix, fresh local verification, updated 17-item checklist (10 done, 7 pending), and documentation commit.
+- Produces: authoritative local branch containing the fix, fresh local verification, an evidence-updated continuation checklist that preserves all current entries, and a documentation commit.
 
 - [ ] **Step 1: Inspect the worker commit**
 
@@ -436,8 +436,8 @@ Record:
 - [ ] **Step 5: Update the continuation handoff**
 
 - Mark the non-`datetime` `ValueError` item complete.
-- Mark all four P3 Symphony preparation/controlled-pilot items complete only if Tasks 1–5 all succeeded.
-- Change the checklist count to 17 total, 10 complete, 7 pending.
+- Update each currently pending P3 item only when its own acceptance evidence exists: published claim-then-disarm workflow verified from a fresh clone, a newly authorized Issue #2 run with exactly one dispatch, and the completed end-to-end pilot result.
+- Preserve every existing checklist entry, including the current 20-item structure, and recalculate complete/pending totals from the checkboxes. Do not restore the superseded 17-item count or merge the three safety gates into one item.
 - Record actual commits, issue URL, observed Symphony version, exact verification results, permission boundaries, and remaining push/production blockers.
 
 - [ ] **Step 6: Verify and commit the documentation**
