@@ -1,7 +1,7 @@
 # Failure Metrics Period Type Validation Design
 
 **Date:** 2026-12-04
-**Status:** Draft for approval
+**Status:** Approved
 
 ## Intent
 
