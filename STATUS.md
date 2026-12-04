@@ -1,6 +1,6 @@
 # Project Status
 
-Status: equipment register, Task 7A current-model data dictionary, Task 18A/18B/18C work-order guards, and Task 19A internal failure metrics implemented; Task 5 factory identity input package prepared and awaiting IT/business approval; Symphony Issue #2 remains blocked after the supervised pilot exposed repeat continuation dispatch; Task 7 overall, Task 19 overall, and production readiness remain open
+Status: PR #1 merged into `main` at `6915959`; equipment register, Task 7A current-model data dictionary, Task 18A/18B/18C work-order guards, and Task 19A internal failure metrics implemented; Task 5 factory identity input package prepared and awaiting IT/business approval; Symphony Issue #2 remains blocked after the supervised pilot exposed repeat continuation dispatch; Task 7 overall, Task 19 overall, and production readiness remain open
 Last updated: 2026-12-04
 
 ## Current baseline
@@ -8,7 +8,7 @@ Last updated: 2026-12-04
 - Cloned the user-selected public repository `hw46hz2ddd-gif/TPM` on branch `main`.
 - At clone time the remote contained only `README.md` and `LICENSE`; the project baseline and equipment-register slice have since been added and synchronized to `origin/main`.
 - Added project context templates and copied the approved requirements and task backlog into this repository.
-- Repository `main` and `origin/main` remain synchronized at `08906f6d9208bf35f1a7a3a693a03f3837167e5c`. Published `codex/work-order-core` and GitHub PR #1 now point to `7a3c97f`; the PR title and body describe the Task 19A, Task 7A, and supervised Symphony pilot baseline.
+- Fresh read-only GitHub verification records PR #1 as merged/closed and `main` at merge commit `691595928ab5f79952a9998eb4fdc511cbc37bd0`; the merged branch head `7634ec918e463e6b3cdee635330c99131dd9ffaa` is a parent of that merge, and both commits have the same project tree. The PR title/body metadata task is complete. The remote branch and its worktree remain preserved pending separate cleanup approval.
 - Drafted a Django/PostgreSQL modular-monolith architecture proposal and completed an independent builder check.
 - User approved the architecture design and confirmed the failure-date and attachment decisions.
 - Drafted the first implementation plan for project skeleton and `/healthz/` liveness endpoint.
@@ -82,4 +82,5 @@ In parallel, business and IT still need to provide the approved 70-candidate ass
 - Read-only source review of `TE_TPM_Database.xlsx`: 100 non-placeholder equipment rows, 70 distinct IDs, 22 duplicate ID groups, criticality blank on every row, and no individual maintenance-owner mapping. A 70-ID candidate list is sorted by numeric Asset ID; duplicate source rows and conflicting fields are flagged rather than chosen. No workbook content was imported or modified.
 - Production settings check with all required database/host values and `ASSET_PUBLIC_ORIGIN=https://tpm.factory.example`: PASS; omitting `ASSET_PUBLIC_ORIGIN` is rejected at startup as intended.
 - `./scripts/codex-check`: PASS (`codex-check: PASS`).
+- Merge-state reconciliation in an isolated `origin/main` worktree: HEAD `691595928ab5f79952a9998eb4fdc511cbc37bd0`; merged head `7634ec918e463e6b3cdee635330c99131dd9ffaa` is an ancestor with the same tree; GitHub read-only checks confirm PR #1 merged/closed, `main` at `6915959`, and Issue #2 open with only `blocked`; `git diff --check`: PASS.
 - Factory production PostgreSQL compatibility, networked deployment settings, and factory identity/TLS behavior remain unverified pending IT input; the local PostgreSQL verification used an isolated disposable cluster.

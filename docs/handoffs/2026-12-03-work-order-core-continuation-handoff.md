@@ -1,13 +1,13 @@
 # 工单核心项目续接交接
 
-**日期：** 2026-12-03
+**日期：** 2026-12-04（Asia/Shanghai）
 
-**续接目标：** 保持 Task 19A 已发布基线稳定，优先取得 Task 5 身份输入；若外部输入仍未到达，只推进一个明确批准的、无阻塞的小切片。
+**续接目标：** 从已合并的 `origin/main@6915959` 保持 Task 19A 基线稳定，优先取得 Task 5 身份输入；若外部输入仍未到达，只推进一个明确批准的、无阻塞的小切片。
 
 ## 从这里开始
 
 1. 在仓库根目录先读 `AGENTS.md`、`CONTEXT.md` 和 `STATUS.md`。
-2. 运行 `git status --short --branch`，确认 `codex/work-order-core` 跟踪 `origin/codex/work-order-core` 且工作树干净。
+2. 从最新 `origin/main` 创建新的有界分支或工作树；运行 `git status --short --branch`，并确认基线包含 merge commit `6915959`。不要在保留的 `codex/work-order-core` 工作树上继续累积新切片。
 3. 读取 [Task 19A 功能交接](2026-12-02-failure-metrics-service-handoff.md)；统计口径、接口和验证证据以该文档为准。
 4. 检查 [Task 5 身份输入确认表](2026-12-02-task-5-identity-input-request.md) 是否已有 IT/业务完整批准。输入未批准时，身份、角色授权和权限矩阵仍不可实现。
 5. 若 Task 5 仍阻塞，在改代码前从 backlog 选择并批准一个独立切片；原 Task 7 既有字段、状态与迁移兼容数据字典候选已作为 Task 7A 交付，后续切片须重新选择和批准。
@@ -16,16 +16,14 @@
 
 ## Git 与 PR 状态
 
-- 工作树：`/Users/louiswang/.codex/worktrees/work-order-core-1166/TPM`
-- 分支：`codex/work-order-core`
-- 远端：`origin/codex/work-order-core`
-- PR：[hw46hz2ddd-gif/TPM#1](https://github.com/hw46hz2ddd-gif/TPM/pull/1)，目标分支 `main`，当前为 open、非 draft。
+- 合并后文档对齐工作树：从 `origin/main` 创建的有界 detached worktree；后续代码切片仍须另建有界分支或工作树。
+- 保留分支：`codex/work-order-core`；远端 head 为 `7634ec918e463e6b3cdee635330c99131dd9ffaa`，不得在未获授权时删除。
+- PR：[hw46hz2ddd-gif/TPM#1](https://github.com/hw46hz2ddd-gif/TPM/pull/1)，本次只读 GitHub 核验为 merged/closed，merge commit 为 `691595928ab5f79952a9998eb4fdc511cbc37bd0`。
+- `origin/main`：`691595928ab5f79952a9998eb4fdc511cbc37bd0`；已核验包含被合并 head `7634ec918e463e6b3cdee635330c99131dd9ffaa`，两者项目树一致。
 - Task 19A 功能提交：`d6a4842`；交付文档提交：`ccc4e30`；DST 重复小时修复：`119c810`；发布状态同步：`27db999`。
 - Task 7A 设计提交：`45456cb`；执行计划：`5585cdc`；数据字典：`a99ea92`；状态同步：`8e88c39`；审阅修正：`4be7732`。
 - 当前状态刷新：`d411a2e`；PostgreSQL 171 项回归记录：`1bff902`；组合筛选回归测试与 172 项基线：`d36ffa7`。
-- 本地续接交接刷新提交为 `8e44e7c`；本次更新前本地 `codex/work-order-core` 比 `origin/codex/work-order-core` 领先 1 个提交。远端克隆仍只会取得 `d36ffa7` 及之前内容，除非后续经明确授权同步该提交或改用一个包含它的已提交本地来源。
-- 远端 `main` 为 `08906f6`，也是当前分支的 merge base；GitHub 连接器曾返回 `mergeable=false`，但远端 main 没有从该基点前移，未发现真实分叉冲突。
-- 已发布分支和 PR head 包含 `d36ffa7`。更新 PR 元数据仍因 GitHub 连接器权限不足返回 HTTP 403，本机没有 `gh`，所以 PR 标题和正文仍是旧版本；不要把旧正文中的 101 项测试数字当成当前基线。
+- 最终被合并分支 head 包含续接交接、安全加固、Task 7A、Task 19A 和 172 项验证基线；PR 标题与正文已更新，原 HTTP 403 阻塞及旧 101 项测试描述均已被取代。
 - GitHub 未返回该 head 的 Actions workflow run；当前没有 CI 结果可替代本地验证。
 
 ## 已完成基线
@@ -81,7 +79,7 @@ Task 19A 的设计、接口和非目标见：
 
 ## 待完成任务清单
 
-当前共 20 项：已完成 9 项，待完成 11 项。以下复选框同时保留已完成轨迹和当前未完成事项；未完成项不代表已批准开始实现。每次只选择一个边界明确的小切片；进入代码工作前仍须确认该切片的目标、范围、非目标和完成标准。
+当前共 20 项：已完成 10 项，待完成 10 项。以下复选框同时保留已完成轨迹和当前未完成事项；未完成项不代表已批准开始实现。每次只选择一个边界明确的小切片；进入代码工作前仍须确认该切片的目标、范围、非目标和完成标准。
 
 ### P0：解除首要外部阻塞
 
@@ -100,15 +98,15 @@ Task 19A 的设计、接口和非目标见：
 - [x] 在一次性 PostgreSQL 16.15 环境对当前 172 项基线执行完整回归；172/172 通过，包含 12 项 metrics 测试，迁移与 system check 正常，临时服务器、端口和目录均已清理。
 - [ ] 将非 `datetime` 周期端点当前抛出的 `AttributeError` 统一为约定的 `ValueError`，并补充回归测试；作为独立批准的小切片处理。
 - [x] 增加设备与产线组合筛选故意不匹配的 metrics 用例，确认 attributed/unattributed 事件和汇总均为空；通过临时 mutation 验证该用例能捕获忽略第二个筛选条件的回归，生产服务无需修改。
-- [ ] 在具备 GitHub PR 元数据更新权限或可用 `gh` 后，更新 PR #1 的标题和正文，使其反映 Task 19A、Task 7A 及 172 项当前基线；推送 Task 7A 后的最新尝试仍返回 HTTP 403，在此之前以本交接和 Task 19A 交接为准。
+- [x] 更新 PR #1 的标题和正文，使其反映 Task 19A、Task 7A、172 项验证及受控 Symphony 试跑基线；此前的 HTTP 403 已不再阻塞此事项，PR 随后通过 merge commit 合并到 `main`。
 
 ### P3：Symphony 项目执行调度准备
 
 - [x] 选择并批准 GitHub Issues tracker、项目范围、可执行/人工复核/终态、人工依赖准入和最小权限凭据；专用 Fine-grained PAT 仅限 `TPM` 的 Issues/Metadata 只读，可信 operator 使用独立连接回写，Task 5 身份材料不得进入 tracker。
-- [x] 确认并发布 Symphony 可复现的权威代码来源：远端 `codex/work-order-core` 已包含 `85cf755` 工作流基线，并由全新 clone 核对；不得退回 `main`。
+- [x] 确认并发布 Symphony 初始可复现代码来源：远端 `codex/work-order-core` 包含 `85cf755` 工作流基线并完成当时的全新 clone 核对；该分支现已合并到 `main`。未来恢复仍须对实际运行来源做新的 fresh-clone 校验。
 - [x] 为当前仓库设计、审阅并提交 `WORKFLOW.md`，完成无可执行 issue 的启动/状态/停止 smoke test；配置保持单并发、独立工作区、`workspace-write`、按需批准、有限轮次、只读 tracker Token 和禁用 push remote。
-- [x] 复盘首次 Issue #2 试跑的重复 continuation dispatch，确认 `max_turns: 1` 是每次 run 的限制，并采用 claim 后移除并确认 `codex-ready`、再添加 `codex-running` 的防护；常规轮询间隔改为一小时。本项只完成配置与文档防护，不代表产品修复或端到端试跑完成。
-- [ ] 先经单独授权把 claim-then-disarm 提交发布到远端 `codex/work-order-core`，从全新 clone 确认 `WORKFLOW.md` 的常规轮询为 `3600000`，并记录 Symphony 实际使用的绝对 workflow 路径和提交；不得使用保留的 `GH-2` workspace 中的旧副本。
+- [x] 复盘首次 Issue #2 试跑的重复 continuation dispatch，确认 `max_turns: 1` 是每次 run 的限制，并采用 claim 后移除 `codex-ready`、确认该标签已缺失，再添加 `codex-running` 的防护；常规轮询间隔改为一小时。本项只完成配置与文档防护，不代表产品修复或端到端试跑完成。
+- [ ] claim-then-disarm 加固已发布并合并；恢复 Issue #2 前仍须从实际运行来源做新的 fresh clone，确认 `WORKFLOW.md` 的常规轮询为 `3600000`，并记录 Symphony 实际使用的绝对 workflow 路径和提交；不得使用保留的 `GH-2` workspace 中的旧副本。
 - [ ] 在新的明确授权下恢复 Issue #2：先保持 `blocked` 且不具备派发资格；授权后才移除并确认 `blocked` 缺失、添加 `codex-ready` 并启动 Symphony，首次 claim 后立即按已批准顺序撤销派发资格。运行前建立日志边界，停止后须证明目标 issue 恰好只有一次 dispatch；出现第二次或无法确定计数时保持 `blocked`。不得自动复用之前的授权。
 - [ ] 完成非 `datetime` 端点切片的单次端到端试跑；验证独立 clone、唯一一次任务准入、RED→GREEN、专项/全量/Django check/迁移漂移/`codex-check`/`git diff --check`、本地提交与结果回写。通过人工复核后再决定是否集成以及是否扩大可调度任务范围。
 
