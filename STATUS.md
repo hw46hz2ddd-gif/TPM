@@ -1,6 +1,6 @@
 # Project Status
 
-Status: PR #1 merged into `main` at `6915959`; equipment register, Task 7A current-model data dictionary, Task 18A/18B/18C work-order guards, and Task 19A internal failure metrics implemented; Task 5 factory identity input package prepared and awaiting IT/business approval; Symphony Issue #2 remains blocked after the supervised pilot exposed repeat continuation dispatch; Task 7 overall, Task 19 overall, and production readiness remain open
+Status: PR #1 merged into `main` at `6915959`; equipment register, Task 7A current-model data dictionary, Task 18A/18B/18C work-order guards, Task 19A internal failure metrics, and the P2 period-endpoint type guard implemented; Task 5 factory identity input package prepared and awaiting IT/business approval; Symphony Issue #2 remains blocked after the supervised pilot exposed repeat continuation dispatch; Task 7 overall, Task 19 overall, and production readiness remain open
 Last updated: 2026-12-04
 
 ## Current baseline
@@ -24,15 +24,16 @@ Last updated: 2026-12-04
 - Added migration `workorders.0004_workorderclassification` with replay-safe backfill, one-to-one report/classification metadata for repair and rectification orders, structured exclusions, protected duplicate-primary linkage, independent classification versions, fixed-order row locking, reciprocal repair-impact consistency, and submission/withdrawal/closure guards. Maintenance orders remain classification-free; permissions, notifications, pages/APIs, inspection-source foreign keys, and real identity mapping remain separate.
 - Added the Task 7A [current-model data dictionary baseline](docs/data-dictionary/2026-12-03-current-model-baseline.md) for the seven implemented asset/import/work-order models. It records current fields, relations, enum and empty-value semantics, derived properties, state events, named constraints, and migrations `assets.0001`–`0002` / `workorders.0001`–`0004`; future responsibility, risk, plan, MES, inspection, notification, and general-audit models remain open, so Task 7 is still partial.
 - Added Task 19A internal failure metrics in `apps.workorders.services.metrics`: timezone-aware half-open windows, optional exact asset/production-line filters, open valid-failure inclusion, withdrawn/non-failure exclusion, explicit unknown/unrecorded occurrence handling, three-state downtime data, immutable detail rows, and summary values derived from those rows. This is a service-only partial delivery; Task 19 pages, APIs, exports, maintenance/inspection metrics, production data, and overall acceptance remain open.
+- Added an explicit failure-metrics period type guard: non-`datetime` `period_start` or `period_end` values now raise `ValueError` before timezone validation. The focused regression covers `None`, string, `date`, and integer values in both endpoint positions.
 - [Task 5 身份输入确认表](docs/handoffs/2026-12-02-task-5-identity-input-request.md)已准备。It collects identity-provider, stable-directory-identifier, role/scope, action-matrix, lifecycle, separation-of-duties, and audit inputs without selecting any production values; 当前等待 IT 与业务确认并批准。
 - [当前续接交接](docs/handoffs/2026-12-03-work-order-core-continuation-handoff.md)汇总已发布分支、PR、验证、阻塞和下一步决策；新会话从该文档开始。
-- Symphony v0.0.3 的首次 Issue #2 试跑暴露出 `max_turns: 1` 只限制单次 run：issue 保持可派发时，正常结束会在约一秒后触发 continuation retry。已发布的防护把常规轮询改为一小时，并要求首次 claim 后先移除并确认 `codex-ready` 缺失，再添加 `codex-running`。Symphony 当前已停止，Issue #2 保持 open 且仅有 `blocked`；产品修复和端到端试跑均未完成。
+- Symphony v0.0.3 的首次 Issue #2 试跑暴露出 `max_turns: 1` 只限制单次 run：issue 保持可派发时，正常结束会在约一秒后触发 continuation retry。已发布的防护把常规轮询改为一小时，并要求首次 claim 后先移除并确认 `codex-ready` 缺失，再添加 `codex-running`。本地 P2 产品修复已完成但尚未集成；Symphony 当前已停止，Issue #2 保持 open 且仅有 `blocked`，端到端试跑仍未完成。
 
 ## Next task
 
 Obtain completed and approved Task 5 identity inputs using `docs/handoffs/2026-12-02-task-5-identity-input-request.md`. The package is prepared and is waiting for IT and business confirmation and approval. Only after approval, define the next bounded Task 18 role-authorization slice that maps authenticated users to operator, maintenance worker, equipment engineer, and foreman responsibilities and enforces who may report, classify, withdraw, submit, return, and close. Do not infer production roles or identity-provider behavior before approval. Notifications, pages/APIs, inspection-source foreign keys, MES, and the cause-analysis follow-up remain separate; cause-analysis timing also depends on the official factory calendar.
 
-Task 19A is complete as an internal service, but Task 19 remains open. Do not start its dashboard/export surface until the dependent maintenance, inspection, authorization, and production-data slices are ready. The former Task 7 existing-field/status/migration documentation candidate has been delivered as Task 7A; if Task 5 input is still unavailable, select and approve another bounded unblocked outcome explicitly before any further implementation.
+Task 19A and the P2 period-endpoint type guard are complete locally, but Task 19 remains open. Do not start its dashboard/export surface until the dependent maintenance, inspection, authorization, and production-data slices are ready. The former Task 7 existing-field/status/migration documentation candidate has been delivered as Task 7A; if Task 5 input is still unavailable, select and approve another bounded unblocked outcome explicitly before any further implementation.
 
 Do not resume Symphony Issue #2 from prior authorization. A future attempt requires fresh explicit authorization for that exact issue, a fresh-clone check of the published one-hour workflow, a recorded absolute workflow path, immediate claim-then-disarm handling, a run-scoped log boundary, and proof of exactly one dispatch. A second or indeterminate dispatch remains blocked.
 
@@ -74,8 +75,8 @@ In parallel, business and IT still need to provide the approved 70-candidate ass
 
 - `uv sync --python 3.12`: PASS (Django 5.2.19 and psycopg 3.3.9 locked).
 - `uv sync --extra equipment-register`: PASS (`openpyxl` 3.1.5, `segno` 1.6.6, and `defusedxml` 0.7.1 installed locally; production sourcing awaits IT).
-- `DEBUG=true uv run python manage.py test apps.workorders.tests.test_metrics --settings=config.test_settings --verbosity 1`: PASS (12 Task 19A metrics tests).
-- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1`: PASS (172 tests: 29 asset-register, 140 work-order, and 3 health endpoint tests).
+- `DEBUG=true uv run python manage.py test apps.workorders.tests.test_metrics --settings=config.test_settings --verbosity 1`: PASS (13 Task 19A/P2 metrics tests).
+- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1`: PASS (173 tests: 29 asset-register, 141 work-order, and 3 health endpoint tests).
 - `DEBUG=true uv run python manage.py check`: PASS (`System check identified no issues (0 silenced).`).
 - `DEBUG=true uv run python manage.py makemigrations --check --dry-run --settings=config.test_settings`: PASS (`No changes detected`).
 - Disposable PostgreSQL 16.15 on `127.0.0.1:55439`: all migrations through `workorders.0004_workorderclassification` applied; the production-settings suite passed all 172 tests, including the 12 failure-metrics tests and the mismatched asset/production-line filter case. Django system check reported 0 issues. The temporary server was stopped, port `55439` was released, and `/private/tmp/tpm-filter-mismatch-pg.HP6ZPU` was removed after verification.

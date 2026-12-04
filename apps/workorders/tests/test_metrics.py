@@ -1,5 +1,5 @@
 from dataclasses import FrozenInstanceError
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
@@ -111,6 +111,23 @@ class FailureMetricsTests(TestCase):
                         period_start=period_start,
                         period_end=period_end,
                     )
+
+    def test_rejects_non_datetime_period_endpoints(self):
+        invalid_values = (None, "2026-12-01", date(2026, 12, 1), 0)
+
+        for field_name in ("period_start", "period_end"):
+            for invalid_value in invalid_values:
+                with self.subTest(
+                    field_name=field_name,
+                    invalid_value=invalid_value,
+                ):
+                    values = {
+                        "period_start": self.period_start,
+                        "period_end": self.period_end,
+                        field_name: invalid_value,
+                    }
+                    with self.assertRaises(ValueError):
+                        query_failure_metrics(**values)
 
     def test_compares_repeated_hour_period_endpoints_by_instant(self):
         eastern = ZoneInfo("America/New_York")
