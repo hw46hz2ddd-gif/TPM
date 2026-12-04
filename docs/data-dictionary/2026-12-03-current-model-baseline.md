@@ -1,0 +1,329 @@
+# 当前模型数据字典基线
+
+**基线日期：** 2026-12-03
+
+**基线分支：** `codex/work-order-core`
+
+**任务起点：** `5585cdc`
+
+**覆盖迁移：** `assets.0001`–`0002`、`workorders.0001`–`0004`
+
+## 1. 范围与阅读规则
+
+本文只描述当前分支已经存在的设备台账、导入记录和工单核心数据结构，不承诺未来迁移保持相同结构。事实冲突时依次以已应用迁移、当前模型、当前服务/测试、既有设计与交接文档为准。
+
+字段表中的约定：
+
+- `NULL` 表示数据库列是否允许空值；未注明时为否。
+- `blank` 是 Django 表单/模型校验层是否允许空输入，不等同于数据库 `NULL`。
+- “无显式默认”表示模型没有声明 `default`；它不代表业务上可省略。
+- 表中的“默认 `None`”表示可空字段在新实例上的有效初始值，相关模型字段没有声明 `default=None`；迁移兼容判断仍以“无显式 `default`”为准。
+- Django 会把主键以及 `auto_now` / `auto_now_add` 管理的时间字段视为系统管理字段，其中自动时间字段隐含 `blank=True`、`editable=False`；字段表不把这种隐含行为误写为用户可输入空值。
+- `auto_now_add` 在创建时写入时间，`auto_now` 在通过模型保存时更新时间。
+- `PROTECT` 阻止删除仍被引用的对象；`CASCADE` 随父对象删除关联记录。
+- `state_version`、`details_version` 和 `classification_version` 是三个相互独立的乐观并发令牌，不能互换。
+- 当前用户外键指向 `settings.AUTH_USER_MODEL`，只保存参与者引用，不表达生产身份来源、角色或授权范围。
+
+## 2. 实体关系概览
+
+| 源模型 | 关系 | 目标模型 | 删除行为 | 反向关系 | 当前语义 |
+|---|---|---|---|---|---|
+| `AssetImportIssue` | 多对一 | `AssetImportBatch` | `CASCADE` | `issues` | 批次删除时删除其问题明细 |
+| `WorkOrder` | 多对一 | `Asset` | `PROTECT` | `work_orders` | 有工单的设备不能被删除 |
+| `WorkOrder` | 多对一、可空 | 当前用户 | `PROTECT` | `accepted_work_orders` | 保存验收人；不代表角色授权 |
+| `RepairDetails` | 一对一、共享主键 | `WorkOrder` | `CASCADE` | `repair_details` | 仅维修工单由服务创建详情记录 |
+| `WorkOrderClassification` | 一对一、共享主键 | `WorkOrder` | `CASCADE` | `classification` | 维修/整改工单由服务创建报告与分类记录 |
+| `WorkOrderClassification` | 多对一、可空 | 当前用户 | `PROTECT` | `reported_work_order_classifications` | 保存报告人引用 |
+| `WorkOrderClassification` | 多对一、可空 | 当前用户 | `PROTECT` | `classified_work_order_classifications` | 保存分类人引用 |
+| `WorkOrderClassification` | 多对一、可空 | `WorkOrder` | `PROTECT` | `duplicate_reports` | 重复报修指向主工单 |
+| `WorkOrderStateEvent` | 多对一 | `WorkOrder` | `CASCADE` | `state_events` | 工单删除时删除状态事件 |
+| `WorkOrderStateEvent` | 多对一、可空 | 当前用户 | `PROTECT` | `work_order_state_events` | 创建事件可无操作者，其他事件必须有操作者 |
+
+当前服务把状态事件作为追加式历史写入；模型本身没有覆盖更新或删除方法来提供数据库级不可变性。
+
+## 3. 字段数据字典
+
+### 3.1 `Asset`
+
+首次引入：`assets.0001_initial`
+
+| 字段 | 类型 | NULL / blank / 默认 | 关系或自动行为 | 当前语义与约束 |
+|---|---|---|---|---|
+| `id` | UUID | 非空；默认 `uuid.uuid4` | 主键、不可编辑 | 稳定设备档案标识 |
+| `asset_code` | `CharField(255)` | 非空；无显式默认 | 保存前去首尾空白 | 保留用户输入的显示大小写 |
+| `asset_code_key` | `TextField` | 非空；无显式默认 | 唯一、不可编辑；保存时由 `asset_code.strip().casefold()` 生成 | 用于去首尾空白、Unicode 不区分大小写的唯一比较 |
+| `name` | `CharField(255)` | 非空；无显式默认 | — | 设备名称 |
+| `model` | `CharField(255)` | 非空；无显式默认 | — | 设备型号 |
+| `location` | `CharField(255)` | 非空；无显式默认 | — | 设备位置 |
+| `commissioning_year` | `PositiveIntegerField` | 非空；无显式默认 | `MinValueValidator(1)` | 投用年份，还受正数数据库约束保护 |
+| `owner_name` | `CharField(255)` | 非空；无显式默认 | 无用户外键 | 当前仍是自由文本，不是已批准的责任人目录或账号映射 |
+| `production_line` | `CharField(255)` | 非空；`blank=True`；无显式默认 | — | 可留空字符串的产线文本 |
+| `process` | `CharField(255)` | 非空；`blank=True`；无显式默认 | — | 可留空字符串的工序文本 |
+| `manufacturer` | `CharField(255)` | 非空；`blank=True`；无显式默认 | — | 可留空字符串的制造商文本 |
+| `created_at` | `DateTimeField` | 非空 | `auto_now_add` | 创建时间 |
+| `updated_at` | `DateTimeField` | 非空 | `auto_now`；`save(update_fields=...)` 时强制加入 | 最近一次模型保存时间 |
+
+默认排序：`asset_code_key` 升序。
+
+### 3.2 `AssetImportBatch`
+
+首次引入：`assets.0002_asset_import_batch`
+
+| 字段 | 类型 | NULL / blank / 默认 | 关系或自动行为 | 当前语义与约束 |
+|---|---|---|---|---|
+| `id` | UUID | 非空；默认 `uuid.uuid4` | 主键、不可编辑 | 导入批次标识 |
+| `uploaded_filename` | `TextField` | 非空；无显式默认 | — | 上传时的文件名 |
+| `status` | `CharField(10)` | 非空；无显式默认 | `Status` 枚举 | 批次处理状态 |
+| `imported_count` | `PositiveIntegerField` | 非空；默认 `0` | — | 成功写入数量 |
+| `issue_count` | `PositiveIntegerField` | 非空；默认 `0` | — | 检出问题数量 |
+| `created_at` | `DateTimeField` | 非空 | `auto_now_add` | 批次创建时间 |
+
+默认排序：`created_at` 降序。
+
+### 3.3 `AssetImportIssue`
+
+首次引入：`assets.0002_asset_import_batch`
+
+| 字段 | 类型 | NULL / blank / 默认 | 关系或自动行为 | 当前语义与约束 |
+|---|---|---|---|---|
+| `id` | `BigAutoField` | 非空；数据库生成 | 隐式主键 | 问题记录标识 |
+| `batch` | `ForeignKey` | 非空；无显式默认 | → `AssetImportBatch`，`CASCADE`，反向 `issues` | 所属导入批次 |
+| `row_number` | `PositiveIntegerField` | `NULL`；`blank=True`；默认 `None` | — | 行级问题的源行号；文件级问题可为空 |
+| `field_name` | `CharField(255)` | 非空；`blank=True`；无显式默认 | — | 涉及字段；非字段问题可为空字符串 |
+| `original_value` | `TextField` | 非空；`blank=True`；无显式默认 | — | 原始值文本；不可用时为空字符串 |
+| `reason` | `TextField` | 非空；无显式默认 | — | 问题原因 |
+
+### 3.4 `WorkOrder`
+
+首次引入：`workorders.0001_initial`；`state_version` 由 `workorders.0002_workorder_state_version` 增加。
+
+| 字段 | 类型 | NULL / blank / 默认 | 关系或自动行为 | 当前语义与约束 |
+|---|---|---|---|---|
+| `id` | UUID | 非空；默认 `uuid.uuid4` | 主键、不可编辑 | 工单标识 |
+| `asset` | `ForeignKey` | 非空；无显式默认 | → `Asset`，`PROTECT`，反向 `work_orders` | 工单所属设备 |
+| `order_type` | `CharField(20)` | 非空；无显式默认 | `OrderType` 枚举 | 维护、维修或整改 |
+| `status` | `CharField(24)` | 非空；默认 `pending` | `Status` 枚举 | 当前生命周期状态 |
+| `state_version` | `PositiveBigIntegerField` | 非空；默认 `0` | 每次合法流转加1 | 工单状态的乐观并发令牌 |
+| `execution_completed_at` | `DateTimeField` | `NULL`；`blank=True`；默认 `None` | 提交待验收时写入 | 维护执行完成时间，不是验收时间 |
+| `accepted_by` | `ForeignKey` | `NULL`；`blank=True`；默认 `None` | → 当前用户，`PROTECT` | 关闭工单的验收人引用 |
+| `accepted_at` | `DateTimeField` | `NULL`；`blank=True`；默认 `None` | 关闭时写入 | 工段长验收时间 |
+| `created_at` | `DateTimeField` | 非空 | `auto_now_add` | 创建时间 |
+| `updated_at` | `DateTimeField` | 非空 | `auto_now` | 最近一次模型保存时间 |
+
+默认排序：`created_at` 降序，再按 `id` 升序。
+
+### 3.5 `RepairDetails`
+
+首次引入：`workorders.0003_repairdetails`
+
+| 字段 | 类型 | NULL / blank / 默认 | 关系或自动行为 | 当前语义与约束 |
+|---|---|---|---|---|
+| `work_order` | `OneToOneField` | 非空；无显式默认 | → `WorkOrder`，`CASCADE`，主键，反向 `repair_details` | 维修工单详情；共享工单主键 |
+| `details_version` | `PositiveBigIntegerField` | 非空；默认 `0` | 详情服务更新时增加 | 维修详情独立并发令牌 |
+| `discovered_at` | `DateTimeField` | `NULL`；`blank=True`；默认 `None` | — | 故障发现时间；提交有效维修前由服务要求完整 |
+| `occurrence_status` | `CharField(10)` | 非空；`blank=True`；默认 `""` | `OccurrenceStatus` 枚举 | 发生时间尚未记录、已知或明确未知 |
+| `occurred_at` | `DateTimeField` | `NULL`；`blank=True`；默认 `None` | 与 `occurrence_status` 联动 | 已知时的实际发生时间 |
+| `production_impact` | `CharField(12)` | 非空；`blank=True`；默认 `""` | `ProductionImpact` 枚举 | 是否停产的三态记录 |
+| `stopped_at` | `DateTimeField` | `NULL`；`blank=True`；默认 `None` | 与停产状态联动 | 生产停止时间 |
+| `recovered_at` | `DateTimeField` | `NULL`；`blank=True`；默认 `None` | 与停产状态联动 | 生产恢复时间 |
+| `repair_actions` | `TextField` | 非空；`blank=True`；默认 `""` | — | 维修处置内容 |
+| `treatment_result` | `TextField` | 非空；`blank=True`；默认 `""` | — | 处理结果 |
+| `cause_status` | `CharField(16)` | 非空；`blank=True`；默认 `""` | `CauseStatus` 枚举 | 原因尚未记录、已查明或待分析 |
+| `failure_cause` | `TextField` | 非空；`blank=True`；默认 `""` | 与原因状态联动 | 已查明时保存原因文本 |
+| `equipment_status` | `CharField(12)` | 非空；`blank=True`；默认 `""` | `EquipmentStatus` 枚举 | 设备恢复状态 |
+| `created_at` | `DateTimeField` | 非空 | `auto_now_add` | 详情创建时间 |
+| `updated_at` | `DateTimeField` | 非空 | `auto_now` | 详情最近更新时间 |
+
+### 3.6 `WorkOrderClassification`
+
+首次引入：`workorders.0004_workorderclassification`
+
+| 字段 | 类型 | NULL / blank / 默认 | 关系或自动行为 | 当前语义与约束 |
+|---|---|---|---|---|
+| `work_order` | `OneToOneField` | 非空；无显式默认 | → `WorkOrder`，`CASCADE`，主键，反向 `classification` | 维修/整改工单的报告与分类记录 |
+| `classification_version` | `PositiveBigIntegerField` | 非空；默认 `0` | 分类服务更新时增加 | 分类记录独立并发令牌 |
+| `report_source` | `CharField(20)` | 非空；`blank=True`；默认 `""` | `ReportSource` 枚举 | 报告来源尚未记录、设备报修或点检发现 |
+| `reported_by` | `ForeignKey` | `NULL`；`blank=True`；默认 `None` | → 当前用户，`PROTECT` | 报告人引用，不表达授权 |
+| `reported_at` | `DateTimeField` | `NULL`；`blank=True`；默认 `None` | — | 报告时间 |
+| `observed_symptoms` | `TextField` | 非空；`blank=True`；默认 `""` | — | 报告人观察到的现象 |
+| `event_classification` | `CharField(24)` | 非空；`blank=True`；默认 `""` | `EventClassification` 枚举 | 尚未分类、有效故障、点检整改或排除项 |
+| `exclusion_reason` | `CharField(24)` | 非空；`blank=True`；默认 `""` | `ExclusionReason` 枚举 | 排除项的结构化原因；非排除项为不适用 |
+| `exclusion_note` | `TextField` | 非空；`blank=True`；默认 `""` | 与排除原因联动 | 原因是 `other` 时必填 |
+| `duplicate_primary` | `ForeignKey` | `NULL`；`blank=True`；默认 `None` | → `WorkOrder`，`PROTECT`，反向 `duplicate_reports` | 重复报修关联的主工单 |
+| `classified_by` | `ForeignKey` | `NULL`；`blank=True`；默认 `None` | → 当前用户，`PROTECT` | 分类人引用，不表达授权 |
+| `classified_at` | `DateTimeField` | `NULL`；`blank=True`；默认 `None` | — | 分类时间 |
+| `created_at` | `DateTimeField` | 非空 | `auto_now_add` | 分类记录创建时间 |
+| `updated_at` | `DateTimeField` | 非空 | `auto_now` | 分类记录最近更新时间 |
+
+### 3.7 `WorkOrderStateEvent`
+
+首次引入：`workorders.0001_initial`
+
+| 字段 | 类型 | NULL / blank / 默认 | 关系或自动行为 | 当前语义与约束 |
+|---|---|---|---|---|
+| `id` | UUID | 非空；默认 `uuid.uuid4` | 主键、不可编辑 | 状态事件标识 |
+| `work_order` | `ForeignKey` | 非空；无显式默认 | → `WorkOrder`，`CASCADE`，反向 `state_events` | 所属工单 |
+| `from_status` | `CharField(24)` | 非空；`blank=True`；无显式默认 | 创建事件使用 `""` | 事件前状态 |
+| `to_status` | `CharField(24)` | 非空；无显式默认 | 受合法边约束 | 事件后状态 |
+| `actor` | `ForeignKey` | `NULL`；`blank=True`；默认 `None` | → 当前用户，`PROTECT` | 创建事件可空；其他事件必填 |
+| `reason` | `TextField` | 非空；`blank=True`；无显式默认 | 保存前去首尾空白 | 退回和撤销原因 |
+| `execution_completed_at` | `DateTimeField` | `NULL`；`blank=True`；默认 `None` | 流转时复制工单当前值 | 事件发生时的执行完成时间快照 |
+| `occurred_at` | `DateTimeField` | 非空；无显式默认 | 服务默认使用当前时间 | 事件发生时间 |
+
+默认排序：`occurred_at` 升序，再按 `id` 升序。
+
+## 4. 枚举、空值和派生语义
+
+### 4.1 存储枚举
+
+| 模型/枚举 | 存储值 | 中文标签 | 空值语义 |
+|---|---|---|---|
+| `AssetImportBatch.Status` | `pending` | 处理中 | 不允许空值 |
+|  | `success` | 成功 | — |
+|  | `failed` | 失败 | — |
+| `WorkOrder.OrderType` | `maintenance` | 维护 | 不允许空值 |
+|  | `repair` | 维修 | — |
+|  | `rectification` | 整改 | — |
+| `WorkOrder.Status` | `pending` | 待处理 | 不允许空值；默认值 |
+|  | `in_progress` | 处理中 | — |
+|  | `awaiting_acceptance` | 待验收 | — |
+|  | `closed` | 已关闭 | 终态 |
+|  | `withdrawn` | 已撤销 | 终态 |
+| `RepairDetails.OccurrenceStatus` | `""` (`unrecorded`) | 尚未记录 | 尚未作出判断 |
+|  | `known` | 已知 | `occurred_at` 必须非 `NULL` |
+|  | `unknown` | 未知 | 已明确无法确定；`occurred_at` 必须为 `NULL` |
+| `RepairDetails.ProductionImpact` | `""` (`unrecorded`) | 尚未记录 | 尚未判断是否停产 |
+|  | `not_stopped` | 未停产 | 已明确未停产，停机/恢复时间必须为 `NULL` |
+|  | `stopped` | 停产 | 停机和恢复时间都必须存在 |
+| `RepairDetails.CauseStatus` | `""` (`unrecorded`) | 尚未记录 | 尚未判断原因 |
+|  | `identified` | 已查明 | `failure_cause` 必须非空字符串 |
+|  | `pending_analysis` | 未查明/待分析 | 已明确需要后续分析；原因文本保持空字符串 |
+| `RepairDetails.EquipmentStatus` | `""` (`unrecorded`) | 尚未记录 | 尚未判断是否恢复 |
+|  | `restored` | 已恢复 | — |
+|  | `not_restored` | 未恢复 | — |
+| `WorkOrderClassification.ReportSource` | `""` (`unrecorded`) | 尚未记录 | 尚未记录报告来源 |
+|  | `manual_report` | 设备报修 | — |
+|  | `inspection_finding` | 点检/检查发现 | — |
+| `WorkOrderClassification.EventClassification` | `""` (`unrecorded`) | 尚未分类 | 尚未给出最终分类 |
+|  | `valid_failure` | 有效故障 | 纳入有效故障口径 |
+|  | `inspection_rectification` | 点检整改 | 与有效故障分开统计 |
+|  | `excluded` | 排除项 | 必须给出结构化排除原因 |
+| `WorkOrderClassification.ExclusionReason` | `""` | 不适用 | 非排除项的正常值，不表示缺失必填原因 |
+|  | `duplicate` | 重复报修 | 必须关联 `duplicate_primary` |
+|  | `no_fault_reproduced` | 未复现故障/设备正常 | — |
+|  | `data_entry_error` | 录入错误 | — |
+|  | `reporter_withdrew` | 报修人撤回 | — |
+|  | `request_canceled` | 需求取消 | — |
+|  | `other` | 其他 | 必须填写 `exclusion_note` |
+
+数据库 `NULL` 只用于真正可缺省的时间和外键等字段；上述枚举的未记录状态使用空字符串而不是 `NULL`。`unknown` 和 `pending_analysis` 都是已作出的明确业务判断，不能与尚未记录互换。
+
+### 4.2 派生属性
+
+| 模型 | 属性 | 派生规则 |
+|---|---|---|
+| `RepairDetails` | `downtime_duration` | 仅 `production_impact=stopped` 且停机/恢复时间都存在时返回二者之差，否则返回 `None` |
+| `RepairDetails` | `needs_cause_follow_up` | 工单已关闭且 `cause_status=pending_analysis` 时为真 |
+| `WorkOrderClassification` | `is_valid_failure` | `event_classification=valid_failure` 时为真 |
+| `WorkOrderClassification` | `is_inspection_rectification` | `event_classification=inspection_rectification` 时为真 |
+| `WorkOrderClassification` | `is_excluded` | `event_classification=excluded` 时为真 |
+
+这些属性都不是数据库字段，也不单独持久化。
+
+## 5. 工单状态与事件定义
+
+每个非创建流转都要求非空操作者和匹配的 `state_version`。维修或整改工单在提交、撤销或关闭时还要求匹配的 `classification_version`；维修工单在提交或关闭时另外要求匹配的 `details_version`。这些版本令牌分别保护工单状态、分类和维修详情，完整字段本身不能替代版本校验。
+
+| 业务动作 | `from_status` | `to_status` | 事件原因 | 其他当前守卫 |
+|---|---|---|---|---|
+| 创建 | `""` | `pending` | 可空 | 操作者可空；维修工单同时建详情和分类，整改工单同时建分类 |
+| 开始处理 | `pending` | `in_progress` | 可空 | 必须有操作者和匹配的 `state_version` |
+| 撤销待处理 | `pending` | `withdrawn` | 必填 | 维修/整改还需匹配分类版本并通过排除分类守卫 |
+| 提交验收 | `in_progress` | `awaiting_acceptance` | 可空 | 必填执行完成时间；维修需详情和分类完整并匹配各自版本，整改需分类完整 |
+| 撤销处理中 | `in_progress` | `withdrawn` | 必填 | 维修/整改还需匹配分类版本并通过排除分类守卫 |
+| 退回补充 | `awaiting_acceptance` | `in_progress` | 必填 | 必须有操作者和匹配的 `state_version` |
+| 验收关闭 | `awaiting_acceptance` | `closed` | 可空 | 写入验收人/时间；维修需详情可关闭且分类有效，整改需分类有效 |
+
+`closed` 与 `withdrawn` 没有出边，是当前终态。每次合法非创建流转把 `state_version` 加1，并在同一事务中追加 `WorkOrderStateEvent`；任一守卫或事件写入失败时事务回滚。
+
+## 6. 数据库命名约束索引
+
+### 6.1 `Asset`
+
+| 约束名 | 效果 |
+|---|---|
+| `assets_commissioning_year_positive` | `commissioning_year > 0` |
+
+### 6.2 `WorkOrder`
+
+| 约束名 | 效果 |
+|---|---|
+| `workorders_order_type_valid` | 类型只能是维护、维修或整改的存储值 |
+| `workorders_status_valid` | 状态只能是5个当前存储值之一 |
+| `workorders_execution_completion_required` | 待验收和已关闭状态必须有执行完成时间 |
+| `workorders_acceptance_matches_closed` | 已关闭必须同时有验收人和验收时间；非关闭状态二者必须同时为空 |
+
+### 6.3 `RepairDetails`
+
+| 约束名 | 效果 |
+|---|---|
+| `workorders_repair_occurrence_status_valid` | 发生状态仅允许空字符串、`known`、`unknown` |
+| `workorders_repair_occurrence_time_matches_status` | 仅 `known` 允许且要求发生时间；其他状态要求发生时间为空 |
+| `workorders_repair_occurrence_not_after_discovery` | 两个时间都存在时，发生时间不得晚于发现时间 |
+| `workorders_repair_production_impact_valid` | 生产影响仅允许空字符串、`not_stopped`、`stopped` |
+| `workorders_repair_downtime_matches_impact` | 停产要求两项停机时间；未记录/未停产要求两项时间为空 |
+| `workorders_repair_recovery_not_before_stop` | 两个时间都存在时，恢复不得早于停机 |
+| `workorders_repair_cause_status_valid` | 原因状态仅允许空字符串、`identified`、`pending_analysis` |
+| `workorders_repair_cause_matches_status` | 已查明要求原因文本；尚未记录/待分析要求原因文本为空 |
+| `workorders_repair_equipment_status_valid` | 设备状态仅允许空字符串、`restored`、`not_restored` |
+
+### 6.4 `WorkOrderClassification`
+
+| 约束名 | 效果 |
+|---|---|
+| `workorders_classification_report_source_valid` | 报告来源只允许3个当前存储值 |
+| `workorders_classification_event_type_valid` | 事件分类只允许4个当前存储值 |
+| `workorders_classification_exclusion_reason_valid` | 排除原因只允许当前7个存储值 |
+| `workorders_classification_fields_match_event_type` | 未分类、有效/整改和排除项分别要求匹配的分类人、时间及排除字段组合 |
+| `workorders_classification_duplicate_matches_reason` | 只有 `duplicate` 要求且允许主工单关联 |
+| `workorders_classification_note_matches_reason` | 只有 `other` 要求且允许非空说明 |
+| `workorders_classification_not_self_duplicate` | 重复主工单不能引用当前工单自身 |
+
+同设备、主工单报告完整、主工单未被排除和禁止重复链等规则由分类服务在事务中校验，不是上述数据库约束。
+
+### 6.5 `WorkOrderStateEvent`
+
+| 约束名 | 效果 |
+|---|---|
+| `workorders_event_transition_valid` | 只允许第5节列出的创建事件和6条流转边 |
+| `workorders_event_reason_required` | 撤销或待验收退回处理中必须有非空原因 |
+| `workorders_event_actor_required` | 除创建事件外必须有操作者 |
+
+## 7. 迁移兼容记录
+
+| 迁移 | 当前效果 | 数据兼容行为 |
+|---|---|---|
+| `assets.0001_initial` | 建立 `Asset`、编号唯一键和投用年份约束 | 初始迁移，无历史回填 |
+| `assets.0002_asset_import_batch` | 建立 `AssetImportBatch` 和 `AssetImportIssue` | 新表，无历史回填 |
+| `workorders.0001_initial` | 建立 `WorkOrder`、`WorkOrderStateEvent` 和基础约束 | 初始迁移，依赖资产导入迁移与可替换用户模型 |
+| `workorders.0002_workorder_state_version` | 增加 `state_version` | 默认 `0` 兼容已有工单 |
+| `workorders.0003_repairdetails` | 建立 `RepairDetails` 及9项约束 | `RunPython(backfill_repair_details, noop)` 使用 `bulk_create` 为当时所有 `order_type=repair` 工单建立默认详情；反向函数为 `noop`，不单独恢复回填前语义 |
+| `workorders.0004_workorderclassification` | 建立 `WorkOrderClassification` 及7项约束 | `RunPython(backfill_work_order_classifications, noop)` 使用当前数据库别名，逐项 `get_or_create` 维修/整改分类行；反向函数为 `noop`，不单独恢复回填前语义 |
+
+未来可以增加枚举值，但已有存储值的业务含义不得改变，不得通过新解释改变历史记录语义。未来拆分字段或重命名状态时必须提供显式数据迁移，并说明回滚或不可回滚边界。两次 `RunPython` 的反向函数均为 `noop`，不能把迁移框架的结构反向操作误写为业务数据回填可逆。
+
+## 8. 当前未实现边界
+
+以下能力未实现，不在当前模型基线中，也不能从现有字段推断：
+
+- 真实责任人目录、人员身份和账号映射；`owner_name` 仍是自由文本。
+- 风险因子、评分规则版本、阈值、审批和变更历史。
+- 维护计划、计划步骤、触发器和设备适用关系。
+- MES 设备映射、运行小时/次数读数和时效状态。
+- 操作点检记录、检查项实例及点检来源外键。
+- 通知、提醒、接收人和送达记录。
+- 设备、评分、计划、责任人和其他关键字段的通用变更审计。
+- 未查明原因的原因分析后续事项及其10工作日目标。
+- 工单/统计页面、API、导出以及生产权限边界；设备列表/编辑、导入结果和异常 CSV 等既有资产功能不属于此未实现项。
+
+这份基线不表示 Task 5、Task 7 整体、Task 8、Task 18 整体或 Task 19 整体已经完成。后续任何模型设计都必须作为新的、明确批准的独立切片处理。
