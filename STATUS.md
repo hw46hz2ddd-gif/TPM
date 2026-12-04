@@ -1,6 +1,6 @@
 # Project Status
 
-Status: PR #1 merged into `main` at `6915959`; equipment register, Task 7A current-model data dictionary, Task 18A/18B/18C work-order guards, Task 19A internal failure metrics, and the P2 period-endpoint type guard implemented; Task 5 factory identity input package prepared and awaiting IT/business approval; Symphony Issue #2 remains blocked after the supervised pilot exposed repeat continuation dispatch; Task 7 overall, Task 19 overall, and production readiness remain open
+Status: PR #3 merged into `main` at `c3fd18f`; equipment register, Task 7A current-model data dictionary, Task 18A/18B/18C work-order guards, Task 19A internal failure metrics, and the P2 period-endpoint type guard implemented and integrated; Task 5 factory identity input package prepared and awaiting IT/business approval; Symphony Issue #2 remains blocked after the supervised pilot exposed repeat continuation dispatch; Task 7 overall, Task 19 overall, and production readiness remain open
 Last updated: 2026-12-04
 
 ## Current baseline
@@ -27,13 +27,13 @@ Last updated: 2026-12-04
 - Added an explicit failure-metrics period type guard: non-`datetime` `period_start` or `period_end` values now raise `ValueError` before timezone validation. The focused regression covers `None`, string, `date`, and integer values in both endpoint positions.
 - [Task 5 身份输入确认表](docs/handoffs/2026-12-02-task-5-identity-input-request.md)已准备。It collects identity-provider, stable-directory-identifier, role/scope, action-matrix, lifecycle, separation-of-duties, and audit inputs without selecting any production values; 当前等待 IT 与业务确认并批准。
 - [当前续接交接](docs/handoffs/2026-12-03-work-order-core-continuation-handoff.md)汇总已发布分支、PR、验证、阻塞和下一步决策；新会话从该文档开始。
-- Symphony v0.0.3 的首次 Issue #2 试跑暴露出 `max_turns: 1` 只限制单次 run：issue 保持可派发时，正常结束会在约一秒后触发 continuation retry。已发布的防护把常规轮询改为一小时，并要求首次 claim 后先移除并确认 `codex-ready` 缺失，再添加 `codex-running`。本地 P2 产品修复已完成但尚未集成；Symphony 当前已停止，Issue #2 保持 open 且仅有 `blocked`，端到端试跑仍未完成。
+- Symphony v0.0.3 的首次 Issue #2 试跑暴露出 `max_turns: 1` 只限制单次 run：issue 保持可派发时，正常结束会在约一秒后触发 continuation retry。已发布的防护把常规轮询改为一小时，并要求首次 claim 后先移除并确认 `codex-ready` 缺失，再添加 `codex-running`。P2 产品修复已通过 PR #3 合并到 `main`；Symphony 当前已停止，Issue #2 保持 open 且仅有 `blocked`，端到端试跑仍未完成。
 
 ## Next task
 
 Obtain completed and approved Task 5 identity inputs using `docs/handoffs/2026-12-02-task-5-identity-input-request.md`. The package is prepared and is waiting for IT and business confirmation and approval. Only after approval, define the next bounded Task 18 role-authorization slice that maps authenticated users to operator, maintenance worker, equipment engineer, and foreman responsibilities and enforces who may report, classify, withdraw, submit, return, and close. Do not infer production roles or identity-provider behavior before approval. Notifications, pages/APIs, inspection-source foreign keys, MES, and the cause-analysis follow-up remain separate; cause-analysis timing also depends on the official factory calendar.
 
-Task 19A and the P2 period-endpoint type guard are complete locally, but Task 19 remains open. Do not start its dashboard/export surface until the dependent maintenance, inspection, authorization, and production-data slices are ready. The former Task 7 existing-field/status/migration documentation candidate has been delivered as Task 7A; if Task 5 input is still unavailable, select and approve another bounded unblocked outcome explicitly before any further implementation.
+Task 19A and the P2 period-endpoint type guard are complete and merged into `main`, but Task 19 remains open. Do not start its dashboard/export surface until the dependent maintenance, inspection, authorization, and production-data slices are ready. The former Task 7 existing-field/status/migration documentation candidate has been delivered as Task 7A; if Task 5 input is still unavailable, select and approve another bounded unblocked outcome explicitly before any further implementation.
 
 Do not resume Symphony Issue #2 from prior authorization. A future attempt requires fresh explicit authorization for that exact issue, a fresh-clone check of the published one-hour workflow, a recorded absolute workflow path, immediate claim-then-disarm handling, a run-scoped log boundary, and proof of exactly one dispatch. A second or indeterminate dispatch remains blocked.
 
@@ -84,4 +84,5 @@ In parallel, business and IT still need to provide the approved 70-candidate ass
 - Production settings check with all required database/host values and `ASSET_PUBLIC_ORIGIN=https://tpm.factory.example`: PASS; omitting `ASSET_PUBLIC_ORIGIN` is rejected at startup as intended.
 - `./scripts/codex-check`: PASS (`codex-check: PASS`).
 - Merge-state reconciliation in an isolated `origin/main` worktree: HEAD `691595928ab5f79952a9998eb4fdc511cbc37bd0`; merged head `7634ec918e463e6b3cdee635330c99131dd9ffaa` is an ancestor with the same tree; GitHub read-only checks confirm PR #1 merged/closed, `main` at `6915959`, and Issue #2 open with only `blocked`; `git diff --check`: PASS.
+- GitHub PR #3 merged/closed with merge commit `c3fd18f455cefb59c5ce0b56fed202bc4f58d9f8`; fresh `git fetch origin main` moved `origin/main` from `6915959` to `c3fd18f` and confirmed the merged P2 head `d62f8c157f95a2190ad9a07da22b6fa818316e28`.
 - Factory production PostgreSQL compatibility, networked deployment settings, and factory identity/TLS behavior remain unverified pending IT input; the local PostgreSQL verification used an isolated disposable cluster.
