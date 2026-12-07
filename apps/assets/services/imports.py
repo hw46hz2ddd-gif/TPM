@@ -79,6 +79,29 @@ class ImportIssue:
     reason: str
 
 
+@dataclass(frozen=True)
+class SourceAssetPreflightIssue:
+    row_number: int
+    asset_id: str
+    field_name: str
+    original_value: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class SourceAssetPreflight:
+    source_row_count: int
+    placeholder_row_numbers: tuple[int, ...]
+    candidate_row_count: int
+    distinct_asset_count: int
+    duplicate_group_count: int
+    extra_duplicate_row_count: int
+    missing_criticality_count: int
+    owner_review_count: int
+    owner_values: tuple[str, ...]
+    issues: tuple[SourceAssetPreflightIssue, ...]
+
+
 class InvalidWorkbook(ValueError):
     def __init__(self, reason: str, *, original_value: str = ""):
         super().__init__(reason)
@@ -164,6 +187,126 @@ def _parse_year(value) -> int | None:
     else:
         return None
     return year if 0 < year <= MAX_POSTGRES_INTEGER else None
+
+
+def preflight_source_asset_workbook(
+    uploaded_file: BinaryIO,
+    *,
+    filename: str,
+) -> SourceAssetPreflight:
+    workbook = _read_workbook(uploaded_file, filename)
+    try:
+        if "MD_Equipment" not in workbook.sheetnames:
+            raise InvalidWorkbook("源工作簿缺少 MD_Equipment 工作表。", original_value=filename)
+
+        sheet = workbook["MD_Equipment"]
+        sheet.reset_dimensions()
+        header_row = next(sheet.iter_rows(min_row=1, max_row=1), None)
+        if not header_row:
+            raise InvalidWorkbook("MD_Equipment 工作表缺少表头。", original_value=filename)
+
+        columns: dict[str, int] = {}
+        required_headers = ("Asset ID", "Criticality", "Department/Owner")
+        for column_index, cell in enumerate(header_row):
+            if _is_blank(cell.value):
+                continue
+            header = str(cell.value).strip()
+            if header in columns:
+                raise InvalidWorkbook(f"MD_Equipment 表头重复：{header}。", original_value=header)
+            columns[header] = column_index
+        missing_headers = [header for header in required_headers if header not in columns]
+        if missing_headers:
+            raise InvalidWorkbook(
+                f"MD_Equipment 缺少必需表头：{', '.join(missing_headers)}。",
+                original_value=filename,
+            )
+
+        source_row_count = 0
+        placeholder_rows: list[int] = []
+        candidates: list[tuple[int, str, str, object, object]] = []
+        owner_values: set[str] = set()
+        for row_number, row in enumerate(sheet.iter_rows(min_row=2), start=2):
+            if all(_is_blank(cell.value) for cell in row):
+                continue
+            source_row_count += 1
+            asset_cell = _cell_at(row, columns["Asset ID"])
+            criticality_cell = _cell_at(row, columns["Criticality"])
+            owner_cell = _cell_at(row, columns["Department/Owner"])
+            asset_value = asset_cell.value if asset_cell is not None else None
+            criticality_value = criticality_cell.value if criticality_cell is not None else None
+            owner_value = owner_cell.value if owner_cell is not None else None
+            asset_id = "" if asset_value is None else str(asset_value).strip()
+            owner = "" if owner_value is None else str(owner_value).strip()
+
+            if normalize_asset_code(asset_id) == "xxxxxxx" and owner.casefold() == "dummy":
+                placeholder_rows.append(row_number)
+                continue
+            if owner:
+                owner_values.add(owner)
+            candidates.append(
+                (row_number, asset_id, normalize_asset_code(asset_id), criticality_value, owner_value)
+            )
+
+        rows_by_asset_id: dict[str, list[tuple[int, str]]] = {}
+        for row_number, asset_id, asset_id_key, _criticality, _owner in candidates:
+            if asset_id_key:
+                rows_by_asset_id.setdefault(asset_id_key, []).append((row_number, asset_id))
+        duplicate_groups = {
+            asset_id_key: rows
+            for asset_id_key, rows in rows_by_asset_id.items()
+            if len(rows) > 1
+        }
+
+        issues: list[SourceAssetPreflightIssue] = []
+        missing_criticality_count = 0
+        for row_number, asset_id, asset_id_key, criticality_value, owner_value in candidates:
+            if asset_id_key in duplicate_groups:
+                issues.append(
+                    SourceAssetPreflightIssue(
+                        row_number=row_number,
+                        asset_id=asset_id,
+                        field_name="asset_id",
+                        original_value=asset_id,
+                        reason="同一规范化 Asset ID 在源工作簿中出现多次；不得自动选择规范值。",
+                    )
+                )
+            if _is_blank(criticality_value):
+                missing_criticality_count += 1
+                issues.append(
+                    SourceAssetPreflightIssue(
+                        row_number=row_number,
+                        asset_id=asset_id,
+                        field_name="criticality",
+                        original_value="",
+                        reason="关键度为空；需要业务确认。",
+                    )
+                )
+            issues.append(
+                SourceAssetPreflightIssue(
+                    row_number=row_number,
+                    asset_id=asset_id,
+                    field_name="department_owner",
+                    original_value="" if owner_value is None else str(owner_value),
+                    reason="Department/Owner 尚未映射为经批准的个人责任人；需要人工确认。",
+                )
+            )
+
+        field_order = {"asset_id": 0, "criticality": 1, "department_owner": 2}
+        issues.sort(key=lambda issue: (issue.row_number, field_order[issue.field_name]))
+        return SourceAssetPreflight(
+            source_row_count=source_row_count,
+            placeholder_row_numbers=tuple(placeholder_rows),
+            candidate_row_count=len(candidates),
+            distinct_asset_count=len(rows_by_asset_id),
+            duplicate_group_count=len(duplicate_groups),
+            extra_duplicate_row_count=sum(len(rows) - 1 for rows in duplicate_groups.values()),
+            missing_criticality_count=missing_criticality_count,
+            owner_review_count=len(candidates),
+            owner_values=tuple(sorted(owner_values)),
+            issues=tuple(issues),
+        )
+    finally:
+        workbook.close()
 
 
 def _parse_sheet(workbook) -> tuple[list[dict], list[ImportIssue]]:

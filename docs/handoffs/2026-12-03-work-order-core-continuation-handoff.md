@@ -21,6 +21,7 @@
 - PR：[hw46hz2ddd-gif/TPM#1](https://github.com/hw46hz2ddd-gif/TPM/pull/1)，本次只读 GitHub 核验为 merged/closed，merge commit 为 `691595928ab5f79952a9998eb4fdc511cbc37bd0`。
 - PR：[hw46hz2ddd-gif/TPM#3](https://github.com/hw46hz2ddd-gif/TPM/pull/3)，已 merged/closed，merge commit 为 `c3fd18f455cefb59c5ce0b56fed202bc4f58d9f8`；被合并 head 为 `d62f8c157f95a2190ad9a07da22b6fa818316e28`。
 - PR：[hw46hz2ddd-gif/TPM#4](https://github.com/hw46hz2ddd-gif/TPM/pull/4)，已 merged/closed，merge commit 为 `0722e3cf8043ee3e3c4a4267d426cf4655e206f7`；被合并 head 为 `b7d14ee148c866cea129c65bf5290a87adb3914b`。
+- PR：[hw46hz2ddd-gif/TPM#6](https://github.com/hw46hz2ddd-gif/TPM/pull/6)，Task 9 只读预检分支已推送，当前为 open/unmerged；分支 `codex/task9-workbook-preflight`，head `c391bc75dbd7802a6f501ac5e829fe6a3ef67659`。
 - `origin/main`：`0722e3cf8043ee3e3c4a4267d426cf4655e206f7`；已核验包含 PR #1、PR #3 与 PR #4 的被合并提交。
 - Task 19A 功能提交：`d6a4842`；交付文档提交：`ccc4e30`；DST 重复小时修复：`119c810`；发布状态同步：`27db999`。
 - Task 7A 设计提交：`45456cb`；执行计划：`5585cdc`；数据字典：`a99ea92`；状态同步：`8e88c39`；审阅修正：`4be7732`。
@@ -33,7 +34,8 @@
 - Task 18A：通用工单状态机、版本控制和状态事件。
 - Task 18B：维修详情、停机时间、处置/原因/恢复守卫和验收条件。
 - Task 18C：报告事实、有效故障/点检整改/排除分类及重复关联。
-- Task 5：身份及平台/运维输入确认包均已准备；真实身份、授权、生产平台和运维参数尚未批准或实现。
+- Task 5：身份及平台/运维输入确认包均已准备，并于 2026-12-07 按用户决定标记为暂定/延后；真实身份、授权、生产平台和运维参数尚未批准或实现。
+- Task 9：`MD_Equipment` 只读预检已在 `codex/task9-workbook-preflight` 分支完成、推送并提交为 PR #6；真实工作簿产生 100 个候选、70 个唯一 ID、22 个重复组/30 条额外行、100 个空关键度、100 行责任人待确认和 252 条行级问题，未导入设备。
 - Task 7A：完成 [当前模型数据字典基线](../data-dictionary/2026-12-03-current-model-baseline.md)；只覆盖已实现模型，Task 7 整体仍为部分完成。
 - Task 19A：完成内部只读故障统计服务；Task 19 整体仍未完成。
 - P2 周期类型守卫：已通过 PR #3 合并到 `main`；非 `datetime` 周期端点统一抛出 `ValueError`，不改变 Task 19 的其余范围。
@@ -64,7 +66,9 @@ Task 19A 的设计、接口和非目标见：
 
 ## 下一步决策
 
-优先路径：在厂内受控位置分别完成并批准 Task 5 身份输入与平台/运维输入；取得脱敏批准状态后，为真实身份授权、生产部署和运维验收分别编写独立设计与计划。
+当前路径：Task 5 按用户决定暂定/延后。先由设备工程师基于 Task 9 预检结果处理 22 个重复 ID 组、补齐关键度，并把 `Department/Owner` 映射为经批准的个人责任人；在此之前不得直接导入源工作簿。
+
+Task 5 恢复路径：后续在厂内受控位置分别完成并批准身份输入与平台/运维输入；取得脱敏批准状态后，为真实身份授权、生产部署和运维验收分别编写独立设计与计划。
 
 备用路径：非 `datetime` 周期端点切片已按 TDD 完成并通过 PR #3 合并。Task 5 仍无输入时，下一切片必须重新选择并取得明确批准；不要自动扩展 Task 7 后续模型或 Task 19 看板/导出，也不要猜测工厂身份、日历、MES 或部署参数。
 
