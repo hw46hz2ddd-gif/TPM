@@ -1,7 +1,7 @@
 # Project Status
 
-Status: PR #4 merged into `main` at `0722e3c`; equipment register, Task 7A current-model data dictionary, Task 18A/18B/18C work-order guards, Task 19A internal failure metrics, and the P2 period-endpoint type guard implemented and integrated; Task 5 identity and platform/operations input packages prepared and awaiting IT/business/security/operations approval; Symphony Issue #2 remains blocked after the supervised pilot exposed repeat continuation dispatch; Task 7 overall, Task 19 overall, and production readiness remain open
-Last updated: 2026-12-04
+Status: PR #5 merged into `main` at `faf5b3c`; equipment register, Task 7A current-model data dictionary, Task 18A/18B/18C work-order guards, Task 19A internal failure metrics, the P2 period-endpoint type guard, and both Task 5 input templates are integrated; Task 5 identity and platform/operations inputs are explicitly tentative/deferred and remain unapproved; the Task 9 source-workbook read-only preflight is complete locally on `codex/task9-workbook-preflight` but not pushed or merged; Task 7 overall, Task 9 production-data remediation/import, Task 19 overall, and production readiness remain open
+Last updated: 2026-12-07
 
 ## Current baseline
 
@@ -25,14 +25,17 @@ Last updated: 2026-12-04
 - Added the Task 7A [current-model data dictionary baseline](docs/data-dictionary/2026-12-03-current-model-baseline.md) for the seven implemented asset/import/work-order models. It records current fields, relations, enum and empty-value semantics, derived properties, state events, named constraints, and migrations `assets.0001`–`0002` / `workorders.0001`–`0004`; future responsibility, risk, plan, MES, inspection, notification, and general-audit models remain open, so Task 7 is still partial.
 - Added Task 19A internal failure metrics in `apps.workorders.services.metrics`: timezone-aware half-open windows, optional exact asset/production-line filters, open valid-failure inclusion, withdrawn/non-failure exclusion, explicit unknown/unrecorded occurrence handling, three-state downtime data, immutable detail rows, and summary values derived from those rows. This is a service-only partial delivery; Task 19 pages, APIs, exports, maintenance/inspection metrics, production data, and overall acceptance remain open.
 - Added an explicit failure-metrics period type guard: non-`datetime` `period_start` or `period_end` values now raise `ValueError` before timezone validation. The focused regression covers `None`, string, `date`, and integer values in both endpoint positions.
-- [Task 5 身份输入确认表](docs/handoffs/2026-12-02-task-5-identity-input-request.md)已准备。It collects identity-provider, stable-directory-identifier, role/scope, action-matrix, lifecycle, separation-of-duties, and audit inputs without selecting any production values; 当前等待 IT 与业务确认并批准。
-- [Task 5 平台与运维输入确认表](docs/handoffs/2026-12-04-task-5-platform-operations-input-request.md)已准备。It covers production runtime support, dependency sourcing, upload/attachment security, deployment/network/TLS, capacity/performance, monitoring/support, retention/backup/recovery, and acceptance evidence without selecting production values; 当前等待 IT、信息安全、运维与业务确认并批准。
+- Added a read-only Task 9 source-workbook preflight for the named `MD_Equipment` sheet. It excludes only the known template placeholder, groups normalized duplicate `Asset ID` values, reports missing criticality and every `Department/Owner` value as requiring approved named-person mapping, and never writes `Asset` records. The supplied workbook produces 100 candidates, 70 distinct IDs, 22 duplicate groups/30 extra rows, 100 missing criticality items, 100 owner-review items, three source owner codes, and 252 row-level issues.
+- [Task 5 身份输入确认表](docs/handoffs/2026-12-02-task-5-identity-input-request.md)已准备并按用户决定标记为暂定/延后。It collects identity-provider, stable-directory-identifier, role/scope, action-matrix, lifecycle, separation-of-duties, and audit inputs without selecting any production values; 实际填写与批准仍是生产身份和授权切片的前置。
+- [Task 5 平台与运维输入确认表](docs/handoffs/2026-12-04-task-5-platform-operations-input-request.md)已准备并按用户决定标记为暂定/延后。It covers production runtime support, dependency sourcing, upload/attachment security, deployment/network/TLS, capacity/performance, monitoring/support, retention/backup/recovery, and acceptance evidence without selecting production values; 实际填写与批准仍是生产部署和运维验收的前置。
 - [当前续接交接](docs/handoffs/2026-12-03-work-order-core-continuation-handoff.md)汇总已发布分支、PR、验证、阻塞和下一步决策；新会话从该文档开始。
 - Symphony v0.0.3 的首次 Issue #2 试跑暴露出 `max_turns: 1` 只限制单次 run：issue 保持可派发时，正常结束会在约一秒后触发 continuation retry。已发布的防护把常规轮询改为一小时，并要求首次 claim 后先移除并确认 `codex-ready` 缺失，再添加 `codex-running`。P2 产品修复已通过 PR #3 合并到 `main`；Symphony 当前已停止，Issue #2 保持 open 且仅有 `blocked`，端到端试跑仍未完成。
 
 ## Next task
 
-Obtain completed and approved Task 5 inputs using both `docs/handoffs/2026-12-02-task-5-identity-input-request.md` and `docs/handoffs/2026-12-04-task-5-platform-operations-input-request.md`. The packages are prepared and are waiting for IT, business, information-security, and operations confirmation and approval. Only after the identity package is approved, define the next bounded Task 18 role-authorization slice that maps authenticated users to operator, maintenance worker, equipment engineer, and foreman responsibilities and enforces who may report, classify, withdraw, submit, return, and close. Only after the platform/operations package is approved, define production deployment and operations-acceptance slices. Do not infer production roles, identity-provider behavior, runtime versions, network/TLS settings, capacity targets, or backup/recovery values before approval. Notifications, pages/APIs, inspection-source foreign keys, MES, and the cause-analysis follow-up remain separate; cause-analysis timing also depends on the official factory calendar.
+The Task 9 source-workbook preflight slice is locally complete. The next data step requires equipment-engineer input: resolve the 22 duplicate-ID groups without automatic canonical selection, provide all missing criticality values, and map every candidate to an approved named personal owner. After those decisions are available, add a separately approved export/review surface or controlled transformation/import slice; do not import the current workbook directly.
+
+Task 5 identity and platform/operations inputs remain tentative/deferred at user direction. Resume those inputs only when the user and factory stakeholders are ready; until approved, do not infer production roles, identity-provider behavior, runtime versions, network/TLS settings, capacity targets, or backup/recovery values.
 
 Task 19A and the P2 period-endpoint type guard are complete and merged into `main`, but Task 19 remains open. Do not start its dashboard/export surface until the dependent maintenance, inspection, authorization, and production-data slices are ready. The former Task 7 existing-field/status/migration documentation candidate has been delivered as Task 7A; if Task 5 input is still unavailable, select and approve another bounded unblocked outcome explicitly before any further implementation.
 
@@ -74,6 +77,15 @@ In parallel, business and IT still need to provide the approved 70-candidate ass
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- TDD evidence for the Task 9 preflight: the focused test first failed because `preflight_source_asset_workbook` did not exist, then passed after the minimal implementation.
+- Supplied-workbook read-only preflight: PASS (101 nonblank source rows including row 2 placeholder; 100 candidates; 70 distinct IDs; 22 duplicate groups / 30 extra rows; 100 missing criticality; 100 owner-review rows; owner values `ASSY`, `GRI`, `PUN`; 252 row-level issues; no workbook modification or asset import).
+- `DEBUG=true uv run python manage.py test apps.assets --settings=config.test_settings --verbosity 1`: PASS (30 tests).
+- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1`: PASS (174 tests).
+- `DEBUG=true uv run python manage.py check --settings=config.test_settings`: PASS (`System check identified no issues (0 silenced).`).
+- `DEBUG=true uv run python manage.py makemigrations --check --dry-run --settings=config.test_settings`: PASS (`No changes detected`).
+- `git diff --check`: PASS.
+- `./scripts/codex-check`: PASS (`codex-check: PASS`).
 
 - `uv sync --python 3.12`: PASS (Django 5.2.19 and psycopg 3.3.9 locked).
 - `uv sync --extra equipment-register`: PASS (`openpyxl` 3.1.5, `segno` 1.6.6, and `defusedxml` 0.7.1 installed locally; production sourcing awaits IT).
