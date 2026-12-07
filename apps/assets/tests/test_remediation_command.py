@@ -1,4 +1,5 @@
 import io
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -12,7 +13,31 @@ from apps.assets.models import Asset, AssetImportBatch, AssetImportIssue
 from apps.assets.tests.test_source_preflight import source_workbook_bytes
 
 
-COMMAND_MODULE = "apps.assets.management.commands.build_asset_remediation_workbook"
+@contextmanager
+def failing_output_writes():
+    real_open = Path.open
+
+    class FailingWriter:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.stream.close()
+
+        def write(self, content):
+            self.stream.write(content[:2])
+            self.stream.flush()
+            raise OSError("disk write failed")
+
+    def open_stream(path, mode="r", *args, **kwargs):
+        stream = real_open(path, mode, *args, **kwargs)
+        return FailingWriter(stream) if mode == "xb" else stream
+
+    with patch.object(Path, "open", open_stream):
+        yield
 
 
 class AssetRemediationCommandTests(TestCase):
@@ -56,16 +81,30 @@ class AssetRemediationCommandTests(TestCase):
         self.assertFalse(self.output.exists())
 
     def test_command_removes_partial_output_when_write_fails(self):
-        def fail_after_creation(path, content):
-            with path.open("xb") as stream:
-                stream.write(content[:10])
-                raise OSError("simulated write failure")
-
-        with patch(f"{COMMAND_MODULE}._write_exclusive_output", side_effect=fail_after_creation):
-            with self.assertRaisesRegex(CommandError, "simulated write failure"):
+        with failing_output_writes():
+            with self.assertRaisesRegex(CommandError, "disk write failed"):
                 call_command("build_asset_remediation_workbook", str(self.source), str(self.output))
 
         self.assertFalse(self.output.exists())
+
+    def test_command_preserves_replacement_created_after_partial_output_cleanup(self):
+        real_unlink = Path.unlink
+        replacement_created = False
+
+        def unlink_and_replace(path, *args, **kwargs):
+            nonlocal replacement_created
+            real_unlink(path, *args, **kwargs)
+            if not replacement_created:
+                self.output.write_bytes(b"another writer's replacement")
+                replacement_created = True
+
+        with failing_output_writes():
+            with patch.object(Path, "unlink", unlink_and_replace):
+                with self.assertRaisesRegex(CommandError, "disk write failed"):
+                    call_command("build_asset_remediation_workbook", str(self.source), str(self.output))
+
+        self.assertTrue(self.output.exists())
+        self.assertEqual(self.output.read_bytes(), b"another writer's replacement")
 
     def test_command_invalid_workbook_creates_no_output(self):
         self.source.write_bytes(b"invalid workbook")
@@ -92,26 +131,7 @@ class AssetRemediationCommandTests(TestCase):
         from apps.assets.management.commands.build_asset_remediation_workbook import _write_exclusive_output
 
         # Keep exclusive creation and partial bytes real; inject a disk-write error.
-        real_open = Path.open
-
-        class FailingWriter:
-            def __enter__(writer):
-                return writer
-
-            def __exit__(writer, *args):
-                writer.stream.close()
-
-            def write(writer, content):
-                writer.stream.write(content[:2])
-                writer.stream.flush()
-                raise OSError("disk write failed")
-
-        def open_failing_writer(path, mode):
-            writer = FailingWriter()
-            writer.stream = real_open(path, mode)
-            return writer
-
-        with patch.object(Path, "open", open_failing_writer):
+        with failing_output_writes():
             with self.assertRaisesRegex(OSError, "disk write failed"):
                 _write_exclusive_output(self.output, b"content")
 

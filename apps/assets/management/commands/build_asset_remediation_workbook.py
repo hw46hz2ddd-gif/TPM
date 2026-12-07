@@ -47,9 +47,7 @@ class Command(BaseCommand):
         except FileExistsError as error:
             raise CommandError(f"Output already exists: {output}") from error
         except OSError as error:
-            # Creation errors are handled in the helper; only a newly created
-            # output can reach this cleanup (including a failed writer).
-            output.unlink(missing_ok=True)
+            # The exclusive writer owns cleanup of the file it created.
             raise CommandError(f"Cannot write output {output}: {error}") from error
 
         self.stdout.write(f"Created remediation workbook: {output}")
