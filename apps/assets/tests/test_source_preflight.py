@@ -54,6 +54,50 @@ def source_workbook_bytes():
 
 
 class SourceAssetWorkbookPreflightTests(TestCase):
+    def test_exposes_source_candidates_without_changing_preflight_counts(self):
+        result = imports.preflight_source_asset_workbook(
+            io.BytesIO(source_workbook_bytes()),
+            filename="TE_TPM_Database.xlsx",
+        )
+
+        self.assertEqual(result.available_headers, SOURCE_HEADERS)
+        self.assertEqual([candidate.row_number for candidate in result.candidates], [3, 4, 5])
+        self.assertEqual(result.candidates[0].asset_id, "A-1")
+        self.assertEqual(result.candidates[0].asset_id_key, "a-1")
+        self.assertEqual(result.candidates[0].asset_name, "Pump A")
+        self.assertEqual(result.candidates[0].department_owner, "ASSY")
+        self.assertEqual(result.candidate_row_count, 3)
+        self.assertEqual(result.distinct_asset_count, 2)
+        self.assertEqual(Asset.objects.count(), 0)
+
+    def test_preflight_keeps_its_three_required_header_contract(self):
+        headers = ("Asset ID", "Criticality", "Department/Owner")
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "MD_Equipment"
+        sheet.append(headers)
+        sheet.append(("C-3", "High", "ASSY"))
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+
+        result = imports.preflight_source_asset_workbook(buffer, filename="source.xlsx")
+
+        self.assertEqual(result.candidate_row_count, 1)
+        (candidate,) = result.candidates
+        self.assertEqual(candidate.asset_id, "C-3")
+        self.assertEqual(candidate.criticality, "High")
+        self.assertEqual(candidate.department_owner, "ASSY")
+        self.assertIsNone(candidate.parent_asset_id)
+        self.assertIsNone(candidate.asset_name)
+        self.assertIsNone(candidate.asset_model)
+        self.assertIsNone(candidate.manufacturer)
+        self.assertIsNone(candidate.serial_number)
+        self.assertIsNone(candidate.commissioning_date)
+        self.assertIsNone(candidate.physical_location)
+        self.assertIsNone(candidate.asset_description)
+        self.assertIsNone(candidate.asset_model_mark)
+        self.assertEqual(result.available_headers, headers)
+
     def test_reports_source_quality_without_importing_assets(self):
         preflight = getattr(imports, "preflight_source_asset_workbook", None)
         self.assertTrue(callable(preflight), "source-workbook preflight service is missing")
