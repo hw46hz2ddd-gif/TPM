@@ -1,4 +1,6 @@
+import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from django.core.management.base import BaseCommand, CommandError
 
@@ -8,18 +10,20 @@ from apps.assets.services.source_remediation import build_source_asset_remediati
 
 def _write_exclusive_output(path: Path, content: bytes) -> None:
     try:
-        stream = path.open("xb")
-    except FileExistsError:
-        raise
+        stream = NamedTemporaryFile(
+            mode="wb", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False,
+        )
     except OSError as error:
-        # Creation failed: this invocation does not own anything at this path.
         raise CommandError(f"Cannot create output {path}: {error}") from error
+    temporary_path = Path(stream.name)
     try:
         with stream:
             stream.write(content)
-    except OSError:
-        path.unlink(missing_ok=True)
-        raise
+        # A hard link installs the complete workbook atomically and fails if
+        # another writer already owns the destination. Never unlink that path.
+        os.link(temporary_path, path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
 
 
 class Command(BaseCommand):
