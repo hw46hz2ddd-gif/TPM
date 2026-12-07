@@ -80,6 +80,15 @@ def _joined_values(values) -> str:
     return "\n".join(_safe_value(str(value)) for value in values)
 
 
+def _append_row(sheet, values):
+    values = tuple(values)
+    if any(isinstance(value, str) and len(value) > 32_767 for value in values):
+        raise InvalidWorkbook(
+            "整改工作簿单元格文本超过 Excel 32,767 字符上限，无法完整保留源值。"
+        )
+    sheet.append(values)
+
+
 def _summary_rows(preflight: SourceAssetPreflight, filename: str):
     return (
         ("源文件名", _safe_value(filename)),
@@ -130,11 +139,11 @@ def build_source_asset_remediation_workbook(
         summary = workbook.active
         summary.title = SUMMARY_SHEET
         for row in _summary_rows(preflight, filename):
-            summary.append(row)
+            _append_row(summary, row)
         confirmation = workbook.create_sheet(CONFIRMATION_SHEET)
-        confirmation.append(CONFIRMATION_HEADERS)
+        _append_row(confirmation, CONFIRMATION_HEADERS)
         detail = workbook.create_sheet(DUPLICATE_SHEET)
-        detail.append(DUPLICATE_HEADERS)
+        _append_row(detail, DUPLICATE_HEADERS)
 
         for rows in groups:
             rows = sorted(rows, key=lambda row: row.row_number)
@@ -145,7 +154,7 @@ def build_source_asset_remediation_workbook(
                 if len(candidates) > 1
             )
             is_duplicate = bool(rows[0].asset_id_key and len(rows) > 1)
-            confirmation.append((
+            _append_row(confirmation, (
                 _safe_value(key),
                 _joined_values(row.row_number for row in rows),
                 _joined_values(values[0]),
@@ -156,7 +165,7 @@ def build_source_asset_remediation_workbook(
             ))
             if is_duplicate:
                 for row in rows:
-                    detail.append((
+                    _append_row(detail, (
                         _safe_value(key), row.row_number, conflicts,
                         *(_safe_value(getattr(row, field)) for field, _ in _SOURCE_FIELDS),
                     ))

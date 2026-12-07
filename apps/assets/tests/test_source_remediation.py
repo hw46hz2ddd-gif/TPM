@@ -167,3 +167,31 @@ class SourceAssetRemediationTests(TestCase):
 
         summary = dict(workbook["说明与摘要"].iter_rows(values_only=True))
         self.assertEqual(summary["源文件名"], "before�����after.xlsx")
+
+    def test_rejects_candidate_aggregate_over_excel_cell_text_limit(self):
+        source = edited_source([
+            ("A-1", *([None] * 9), "A" * 20_000),
+            ("A-1", *([None] * 9), "B" * 20_000),
+        ])
+
+        with self.assertRaisesRegex(InvalidWorkbook, "32,767"):
+            self.build(source)
+
+    def test_rejects_source_text_exceeding_cell_limit_after_formula_escaping(self):
+        source = edited_source([("A-1", *([None] * 9), "=" + "A" * 32_766)])
+
+        with self.assertRaisesRegex(InvalidWorkbook, "32,767"):
+            self.build(source)
+
+    def test_preserves_text_at_final_literal_cell_length_limit(self):
+        plain = "A" * 32_767
+        escaped = "=" + "B" * 32_765
+        source = edited_source([
+            ("A-1", *([None] * 9), plain),
+            ("B-2", *([None] * 9), escaped),
+        ])
+
+        rows = records(self.build(source)["资产确认"])
+
+        self.assertEqual(rows[0]["源候选_描述"], plain)
+        self.assertEqual(rows[1]["源候选_描述"], "'" + escaped)
