@@ -69,6 +69,20 @@ FIELD_LABELS = {
     "header": "表头",
     "file": "文件",
 }
+SOURCE_ASSET_HEADERS: tuple[str, ...] = (
+    "Asset ID",
+    "Parent Asset ID",
+    "Asset Name",
+    "Asset Model",
+    "Manufacturer",
+    "Serial Number",
+    "Commissioning Date",
+    "Criticality",
+    "Department/Owner",
+    "Physical Location",
+    "Asset Description",
+    "Asset Model Mark",
+)
 
 
 @dataclass(frozen=True)
@@ -89,6 +103,24 @@ class SourceAssetPreflightIssue:
 
 
 @dataclass(frozen=True)
+class SourceAssetCandidate:
+    row_number: int
+    asset_id: str
+    asset_id_key: str
+    parent_asset_id: object
+    asset_name: object
+    asset_model: object
+    manufacturer: object
+    serial_number: object
+    commissioning_date: object
+    criticality: object
+    department_owner: object
+    physical_location: object
+    asset_description: object
+    asset_model_mark: object
+
+
+@dataclass(frozen=True)
 class SourceAssetPreflight:
     source_row_count: int
     placeholder_row_numbers: tuple[int, ...]
@@ -100,6 +132,8 @@ class SourceAssetPreflight:
     owner_review_count: int
     owner_values: tuple[str, ...]
     issues: tuple[SourceAssetPreflightIssue, ...]
+    available_headers: tuple[str, ...]
+    candidates: tuple[SourceAssetCandidate, ...]
 
 
 class InvalidWorkbook(ValueError):
@@ -128,6 +162,11 @@ def _is_blank(value) -> bool:
 
 def _cell_at(row, column_index):
     return row[column_index] if column_index < len(row) else None
+
+
+def _source_cell_value(row, column_index: int | None) -> object:
+    cell = _cell_at(row, column_index) if column_index is not None else None
+    return cell.value if cell is not None else None
 
 
 def _read_workbook(uploaded_file: BinaryIO, filename: str):
@@ -223,34 +262,46 @@ def preflight_source_asset_workbook(
 
         source_row_count = 0
         placeholder_rows: list[int] = []
-        candidates: list[tuple[int, str, str, object, object]] = []
+        candidates: list[SourceAssetCandidate] = []
         owner_values: set[str] = set()
         for row_number, row in enumerate(sheet.iter_rows(min_row=2), start=2):
             if all(_is_blank(cell.value) for cell in row):
                 continue
             source_row_count += 1
-            asset_cell = _cell_at(row, columns["Asset ID"])
-            criticality_cell = _cell_at(row, columns["Criticality"])
-            owner_cell = _cell_at(row, columns["Department/Owner"])
-            asset_value = asset_cell.value if asset_cell is not None else None
-            criticality_value = criticality_cell.value if criticality_cell is not None else None
-            owner_value = owner_cell.value if owner_cell is not None else None
+            asset_value = _source_cell_value(row, columns["Asset ID"])
+            owner_value = _source_cell_value(row, columns["Department/Owner"])
             asset_id = "" if asset_value is None else str(asset_value).strip()
+            asset_id_key = normalize_asset_code(asset_id)
             owner = "" if owner_value is None else str(owner_value).strip()
 
-            if normalize_asset_code(asset_id) == "xxxxxxx" and owner.casefold() == "dummy":
+            if asset_id_key == "xxxxxxx" and owner.casefold() == "dummy":
                 placeholder_rows.append(row_number)
                 continue
             if owner:
                 owner_values.add(owner)
             candidates.append(
-                (row_number, asset_id, normalize_asset_code(asset_id), criticality_value, owner_value)
+                SourceAssetCandidate(
+                    row_number=row_number,
+                    asset_id=asset_id,
+                    asset_id_key=asset_id_key,
+                    parent_asset_id=_source_cell_value(row, columns.get("Parent Asset ID")),
+                    asset_name=_source_cell_value(row, columns.get("Asset Name")),
+                    asset_model=_source_cell_value(row, columns.get("Asset Model")),
+                    manufacturer=_source_cell_value(row, columns.get("Manufacturer")),
+                    serial_number=_source_cell_value(row, columns.get("Serial Number")),
+                    commissioning_date=_source_cell_value(row, columns.get("Commissioning Date")),
+                    criticality=_source_cell_value(row, columns["Criticality"]),
+                    department_owner=owner_value,
+                    physical_location=_source_cell_value(row, columns.get("Physical Location")),
+                    asset_description=_source_cell_value(row, columns.get("Asset Description")),
+                    asset_model_mark=_source_cell_value(row, columns.get("Asset Model Mark")),
+                )
             )
 
-        rows_by_asset_id: dict[str, list[tuple[int, str]]] = {}
-        for row_number, asset_id, asset_id_key, _criticality, _owner in candidates:
-            if asset_id_key:
-                rows_by_asset_id.setdefault(asset_id_key, []).append((row_number, asset_id))
+        rows_by_asset_id: dict[str, list[SourceAssetCandidate]] = {}
+        for candidate in candidates:
+            if candidate.asset_id_key:
+                rows_by_asset_id.setdefault(candidate.asset_id_key, []).append(candidate)
         duplicate_groups = {
             asset_id_key: rows
             for asset_id_key, rows in rows_by_asset_id.items()
@@ -259,32 +310,33 @@ def preflight_source_asset_workbook(
 
         issues: list[SourceAssetPreflightIssue] = []
         missing_criticality_count = 0
-        for row_number, asset_id, asset_id_key, criticality_value, owner_value in candidates:
-            if asset_id_key in duplicate_groups:
+        for candidate in candidates:
+            if candidate.asset_id_key in duplicate_groups:
                 issues.append(
                     SourceAssetPreflightIssue(
-                        row_number=row_number,
-                        asset_id=asset_id,
+                        row_number=candidate.row_number,
+                        asset_id=candidate.asset_id,
                         field_name="asset_id",
-                        original_value=asset_id,
+                        original_value=candidate.asset_id,
                         reason="同一规范化 Asset ID 在源工作簿中出现多次；不得自动选择规范值。",
                     )
                 )
-            if _is_blank(criticality_value):
+            if _is_blank(candidate.criticality):
                 missing_criticality_count += 1
                 issues.append(
                     SourceAssetPreflightIssue(
-                        row_number=row_number,
-                        asset_id=asset_id,
+                        row_number=candidate.row_number,
+                        asset_id=candidate.asset_id,
                         field_name="criticality",
                         original_value="",
                         reason="关键度为空；需要业务确认。",
                     )
                 )
+            owner_value = candidate.department_owner
             issues.append(
                 SourceAssetPreflightIssue(
-                    row_number=row_number,
-                    asset_id=asset_id,
+                    row_number=candidate.row_number,
+                    asset_id=candidate.asset_id,
                     field_name="department_owner",
                     original_value="" if owner_value is None else str(owner_value),
                     reason="Department/Owner 尚未映射为经批准的个人责任人；需要人工确认。",
@@ -304,6 +356,8 @@ def preflight_source_asset_workbook(
             owner_review_count=len(candidates),
             owner_values=tuple(sorted(owner_values)),
             issues=tuple(issues),
+            available_headers=tuple(columns),
+            candidates=tuple(candidates),
         )
     finally:
         workbook.close()
