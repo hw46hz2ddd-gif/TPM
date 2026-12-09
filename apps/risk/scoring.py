@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from decimal import Decimal
+from fractions import Fraction
 
 
 class InvalidRiskScoringInput(ValueError):
@@ -103,7 +104,7 @@ def _validate_weights(
         raise InvalidRiskScoringInput("weight must be a finite Decimal")
     if any(weight < 0 for weight in weights):
         raise InvalidRiskScoringInput("weight must not be negative")
-    if sum(weights, Decimal("0")) != Decimal("1"):
+    if sum((Fraction(weight) for weight in weights), Fraction()) != 1:
         raise InvalidRiskScoringInput("weights must total exactly 1")
 
 
@@ -156,15 +157,18 @@ def _validate_grade_bands(grade_bands: tuple[GradeBand, ...]) -> None:
 
 
 def _match_grade(
-    combined_score: Decimal, grade_bands: tuple[GradeBand, ...]
+    exact_combined_score: Fraction, grade_bands: tuple[GradeBand, ...]
 ) -> GradeBand:
     matches = tuple(
         band
         for band in grade_bands
-        if band.lower_bound <= combined_score
+        if Fraction(band.lower_bound) <= exact_combined_score
         and (
-            combined_score < band.upper_bound
-            or (band.upper_inclusive and combined_score == band.upper_bound)
+            exact_combined_score < Fraction(band.upper_bound)
+            or (
+                band.upper_inclusive
+                and exact_combined_score == Fraction(band.upper_bound)
+            )
         )
     )
     if len(matches) != 1:
@@ -172,6 +176,13 @@ def _match_grade(
             "combined score must match exactly one grade band"
         )
     return matches[0]
+
+
+def _exact_dimension_score(dimension: RiskDimensionInput) -> Fraction:
+    entered_values = tuple(
+        factor.value for factor in dimension.factor_values if factor.value is not None
+    )
+    return Fraction(sum(entered_values), len(entered_values))
 
 
 def score_dimension(dimension: RiskDimensionInput) -> RiskDimensionScore:
@@ -243,11 +254,14 @@ def calculate_risk_score(
             grade_key=None,
         )
 
-    combined_score = (
-        likelihood_score.score * likelihood.weight
-        + consequence_score.score * consequence.weight
+    exact_combined_score = (
+        _exact_dimension_score(likelihood) * Fraction(likelihood.weight)
+        + _exact_dimension_score(consequence) * Fraction(consequence.weight)
     )
-    grade = _match_grade(combined_score, grade_bands)
+    combined_score = Decimal(exact_combined_score.numerator) / Decimal(
+        exact_combined_score.denominator
+    )
+    grade = _match_grade(exact_combined_score, grade_bands)
     return RiskScoreResult(
         likelihood=likelihood_score,
         consequence=consequence_score,

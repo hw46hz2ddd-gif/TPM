@@ -379,10 +379,16 @@ class RiskConfigurationValidationTests(TestCase):
             weight=weight,
         )
 
-    def _calculate(self, *, likelihood_weight=Decimal("0.5"), grade_bands=None):
+    def _calculate(
+        self,
+        *,
+        likelihood_weight=Decimal("0.5"),
+        consequence_weight=Decimal("0.5"),
+        grade_bands=None,
+    ):
         return calculate_risk_score(
             likelihood=self._dimension("likelihood", 2, likelihood_weight),
-            consequence=self._dimension("consequence", 4, Decimal("0.5")),
+            consequence=self._dimension("consequence", 4, consequence_weight),
             grade_bands=(
                 _standard_grade_bands() if grade_bands is None else grade_bands
             ),
@@ -403,6 +409,22 @@ class RiskConfigurationValidationTests(TestCase):
                 with self.assertRaisesRegex(InvalidRiskScoringInput, "weight"):
                     self._calculate(likelihood_weight=weight)
 
+    def test_rejects_weight_totals_that_round_to_one_in_decimal_context(self):
+        rounded_to_one_totals = (
+            (Decimal("1"), Decimal("1e-29")),
+            (Decimal("0.99999999999999999999999999999"), Decimal("0")),
+        )
+        for likelihood_weight, consequence_weight in rounded_to_one_totals:
+            with self.subTest(
+                likelihood_weight=likelihood_weight,
+                consequence_weight=consequence_weight,
+            ):
+                with self.assertRaisesRegex(InvalidRiskScoringInput, "weight"):
+                    self._calculate(
+                        likelihood_weight=likelihood_weight,
+                        consequence_weight=consequence_weight,
+                    )
+
     def test_standard_bands_include_each_exact_boundary(self):
         expected_grades = {
             1: "low",
@@ -421,7 +443,7 @@ class RiskConfigurationValidationTests(TestCase):
                 self.assertEqual(result.combined_score, Decimal(score))
                 self.assertEqual(result.grade_key, expected_grade)
 
-    def test_grade_matching_uses_unquantized_repeating_average(self):
+    def test_grade_matching_uses_unquantized_display_score(self):
         factor_definitions = tuple(
             FactorDefinition(f"factor_{index}") for index in range(200)
         )
@@ -455,6 +477,41 @@ class RiskConfigurationValidationTests(TestCase):
             result.combined_score.quantize(Decimal("0.01")), Decimal("2.00")
         )
         self.assertEqual(result.grade_key, "low")
+
+    def test_exact_weighted_threshold_is_not_changed_by_intermediate_rounding(self):
+        likelihood = RiskDimensionInput(
+            key="likelihood",
+            factor_definitions=tuple(
+                FactorDefinition(f"factor_{index}") for index in range(3)
+            ),
+            factor_values=(
+                FactorValue("factor_0", 1),
+                FactorValue("factor_1", 2),
+                FactorValue("factor_2", 2),
+            ),
+            weight=Decimal("0.2"),
+        )
+        consequence = RiskDimensionInput(
+            key="consequence",
+            factor_definitions=tuple(
+                FactorDefinition(f"factor_{index}") for index in range(3)
+            ),
+            factor_values=(
+                FactorValue("factor_0", 3),
+                FactorValue("factor_1", 3),
+                FactorValue("factor_2", 4),
+            ),
+            weight=Decimal("0.8"),
+        )
+
+        result = calculate_risk_score(
+            likelihood=likelihood,
+            consequence=consequence,
+            grade_bands=_standard_grade_bands(),
+        )
+
+        self.assertEqual(result.combined_score, Decimal("3"))
+        self.assertEqual(result.grade_key, "high")
 
     def test_rejects_malformed_grade_bands(self):
         valid = _standard_grade_bands()

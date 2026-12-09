@@ -84,9 +84,9 @@ In parallel, business and IT still need to provide the approved 70-candidate ass
 
 ## Verification
 
-- Task 11 risk-scoring TDD evidence: the provisional-score tests first failed because `apps.risk.scoring` did not exist; combined-score tests first failed because the public result types/function did not exist; malformed factor, weight, and grade-band cases then failed before their validation guards were implemented.
-- `DEBUG=true uv run python manage.py test apps.risk.tests.test_scoring --settings=config.test_settings --verbosity 2`: PASS (20 risk-scoring tests).
-- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1`: PASS (219 tests).
+- Task 11 risk-scoring TDD evidence: the provisional-score tests first failed because `apps.risk.scoring` did not exist; combined-score tests first failed because the public result types/function did not exist; malformed factor, weight, and grade-band cases then failed before their validation guards were implemented; final-review regressions reproduced threshold misclassification and context-rounded invalid weight totals before exact arithmetic was added.
+- `DEBUG=true uv run python manage.py test apps.risk.tests.test_scoring --settings=config.test_settings --verbosity 2`: PASS (22 risk-scoring tests).
+- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1`: PASS (221 tests).
 - `DEBUG=true uv run python manage.py check --settings=config.test_settings`: PASS (`System check identified no issues (0 silenced).`).
 - `DEBUG=true uv run python manage.py makemigrations --check --dry-run --settings=config.test_settings`: PASS (`No changes detected`).
 - `git diff --check`: PASS.
