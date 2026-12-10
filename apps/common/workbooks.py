@@ -12,6 +12,25 @@ class WorkbookReadError(ValueError):
         self.original_value = original_value
 
 
+def _archive_contains_macros(archive: zipfile.ZipFile) -> bool:
+    members = archive.namelist()
+    has_vba_part = any(name.replace("\\", "/").casefold() == "xl/vbaproject.bin" for name in members)
+    manifests = [name for name in members if name.casefold() == _CONTENT_TYPES_NAME.casefold()]
+    if not manifests and has_vba_part:
+        return True
+    if manifests != [_CONTENT_TYPES_NAME]:
+        raise ValueError("Expected a single canonical content types manifest")
+
+    from defusedxml import ElementTree
+
+    content_types = ElementTree.fromstring(archive.read(_CONTENT_TYPES_NAME))
+    return has_vba_part or any(
+        "vbaproject" in element.attrib.get("ContentType", "").casefold()
+        or "macroenabled" in element.attrib.get("ContentType", "").casefold()
+        for element in content_types
+    )
+
+
 def open_xlsx_workbook(uploaded_file: BinaryIO, *, filename: str):
     """Open a read-only XLSX workbook. The caller must close the workbook."""
     if PurePath(filename).suffix.casefold() != ".xlsx":
@@ -20,27 +39,13 @@ def open_xlsx_workbook(uploaded_file: BinaryIO, *, filename: str):
     uploaded_file.seek(0)
     try:
         with zipfile.ZipFile(uploaded_file) as archive:
-            members = archive.namelist()
-            names = {name.replace("\\", "/").casefold() for name in members}
-            has_vba_part = "xl/vbaproject.bin" in names
-            manifests = [name for name in members if name.casefold() == _CONTENT_TYPES_NAME.casefold()]
-            if manifests != [_CONTENT_TYPES_NAME]:
-                raise ValueError("Expected a single canonical content types manifest")
-
-            from defusedxml import ElementTree
-
-            content_types = ElementTree.fromstring(archive.read(_CONTENT_TYPES_NAME))
-            has_macro_content_type = any(
-                "vbaproject" in element.attrib.get("ContentType", "").casefold()
-                or "macroenabled" in element.attrib.get("ContentType", "").casefold()
-                for element in content_types
-            )
+            contains_macros = _archive_contains_macros(archive)
     except (OSError, zipfile.BadZipFile, zipfile.LargeZipFile) as exc:
         raise WorkbookReadError("无法打开工作簿，请检查文件格式。", original_value=filename) from exc
     except Exception as exc:
         raise WorkbookReadError("无法读取工作簿，请检查文件格式或内容。", original_value=filename) from exc
 
-    if has_vba_part or has_macro_content_type:
+    if contains_macros:
         raise WorkbookReadError("不接受包含宏的工作簿。", original_value=filename)
 
     uploaded_file.seek(0)

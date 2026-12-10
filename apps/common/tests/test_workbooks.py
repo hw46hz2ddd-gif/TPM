@@ -26,6 +26,18 @@ def replace_archive_part(content, part_name, part_data):
 
 
 class SafeWorkbookReaderTests(TestCase):
+    def test_reports_macro_marker_when_manifest_is_missing(self):
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w") as archive:
+            archive.writestr("xl/vbaProject.bin", b"marker")
+
+        filename = "missing-manifest.xlsx"
+        with self.assertRaises(WorkbookReadError) as raised:
+            open_xlsx_workbook(stream, filename=filename)
+
+        self.assertEqual(raised.exception.reason, "不接受包含宏的工作簿。")
+        self.assertEqual(raised.exception.original_value, filename)
+
     def test_rejects_ambiguous_content_types_manifest(self):
         stream = io.BytesIO(workbook_bytes())
         with zipfile.ZipFile(stream, "a") as archive:
