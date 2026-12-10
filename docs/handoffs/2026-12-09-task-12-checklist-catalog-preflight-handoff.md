@@ -1,0 +1,183 @@
+# Task 12 checklist catalog preflight handoff
+
+Verified on 2026-12-10 for the 2026-12-09 plan. Task 12 remains partial. No source or generated workbook was copied or modified, and no data was imported.
+
+## Revision and scope
+
+- Branch `codex/task12-checklist-catalog-preflight`. Pinned review base `c37d70e0103db1dbe06ca80866091075cb4a2657` (Task 9 PR #8 merge). The implementation clone uses a local repository as its origin. Its local `origin/main` resolves to `08906f6`, so use the pinned commit for comparisons.
+- Verified implementation HEAD `b76850317739e14e7d70621fc07648032ae4570f`. The documentation-only delivery commit can be identified with `git log -1 --format=%H --diff-filter=A -- docs/handoffs/2026-12-09-task-12-checklist-catalog-preflight-handoff.md`.
+- No new Django model, migration, URL, command, permission or dependency. This delivery performed no push, merge or PR operation.
+
+## Interfaces
+
+`apps.maintenance.checklist_catalog.preflight_checklist_catalog(uploaded_file, *, filename)` takes a seekable binary stream. It searches rows 1–25 of the named Daily, Weekly, Monthly and Other checklist worksheets for the three catalog headers. It returns frozen records with worksheet and row provenance, trimmed task ID and Chinese description, source cadence and normalized responsibility. Only the first row below the header may be skipped as a template, and only if all three catalog cells are formulas. Other formulas in catalog fields are reported without using cached values.
+
+`candidates` retains each structurally valid row. `items` and all cadence and responsibility counts exclude every spelling of a duplicated ID after trimming and Unicode case folding. A missing sheet or any issue makes `is_valid` false. The remaining items can support diagnosis. Require a valid result before treating the catalog as usable.
+
+`apps.common.workbooks.open_xlsx_workbook(uploaded_file, *, filename)` checks the extension and ZIP package, rejects macro markers and ambiguous content-type manifests, and requires safe XML parsing. It opens the workbook read-only with formulas visible. A read failure raises `WorkbookReadError`. The asset adapter continues to expose `InvalidWorkbook`. The catalog parser closes its workbook and has no ORM imports.
+
+## Source workbook and database check
+
+The source location comes from the [Task 9 handoff](2026-12-07-task-9-remediation-workbook-handoff.md). A single Django shell asserted the database was SQLite in memory before migrating it. The before/after tuples are counts for `Asset`, `AssetImportBatch` and `AssetImportIssue`, in order. SQL capture covered only the preflight call. Migration setup and the six count queries are outside that interval.
+
+```bash
+DEBUG=true ./.venv/bin/python manage.py shell --settings=config.test_settings --verbosity 0 <<'PY'
+from pathlib import Path
+from django.core.management import call_command
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from apps.assets.models import Asset, AssetImportBatch, AssetImportIssue
+from apps.maintenance.checklist_catalog import preflight_checklist_catalog
+
+assert connection.vendor == "sqlite" and connection.settings_dict["NAME"] == ":memory:"
+call_command("migrate", verbosity=0, interactive=False)
+models = (Asset, AssetImportBatch, AssetImportIssue)
+before = tuple(model.objects.count() for model in models)
+handoff = Path("docs/handoffs/2026-12-07-task-9-remediation-workbook-handoff.md")
+source_line = next(line for line in handoff.read_text().splitlines() if line.startswith("- Source, read-only:"))
+path = Path(source_line.split("`")[1])
+with path.open("rb") as source, CaptureQueriesContext(connection) as queries:
+    result = preflight_checklist_catalog(source, filename=path.name)
+after = tuple(model.objects.count() for model in models)
+print(f"is_valid={result.is_valid}")
+print(f"candidate_count={result.candidate_count}")
+print(f"item_count={result.item_count}")
+print("cadence_counts=" + str({k.value: v for k, v in result.cadence_counts.items()}))
+print("responsible_counts=" + str({"operator": result.operator_count, "maintenance": result.maintenance_count}))
+print(f"issues={len(result.issues)}")
+print(f"database_counts_before={before}")
+print(f"database_counts_after={after}")
+print(f"preflight_sql_statements={len(queries)}")
+PY
+```
+
+```text
+is_valid=True
+candidate_count=169
+item_count=169
+cadence_counts={'daily': 32, 'weekly': 25, 'monthly': 16, 'other': 96}
+responsible_counts={'operator': 43, 'maintenance': 126}
+issues=0
+database_counts_before=(0, 0, 0)
+database_counts_after=(0, 0, 0)
+preflight_sql_statements=0
+```
+
+## Remaining decisions
+
+Task 9 equipment-engineer review of the 70 candidate assets remains the business-data priority. For Task 12 the equipment engineer must decide which tasks apply to each device and specify the actual cadence or condition for applicable `other` items. No decision was inferred from workbook formatting, calendar columns or formulas. Select and approve a bounded follow-up before building persistence, templates or plans, work orders, UI/API, permissions, reminders, calendar data or MES integration. The current evidence does not authorize publication, scheduling or import.
+
+## Verification transcript
+
+Each command ran separately using the existing virtual environment in the implementation clone. Output below preserves the combined stdout and stderr order. All commands exited 0.
+
+### Catalog tests
+
+```text
+$ DEBUG=true ./.venv/bin/python manage.py test apps.maintenance.tests.test_checklist_catalog --settings=config.test_settings --verbosity 2
+Creating test database for alias 'default' ('file:memorydb_default?mode=memory&cache=shared')...
+Found 6 test(s).
+Operations to perform:
+  Synchronize unmigrated apps: core, messages, staticfiles
+  Apply all migrations: admin, assets, auth, contenttypes, sessions, workorders
+Synchronizing apps without migrations:
+  Creating tables...
+    Running deferred SQL...
+Running migrations:
+  Applying contenttypes.0001_initial... OK
+  Applying auth.0001_initial... OK
+  Applying admin.0001_initial... OK
+  Applying admin.0002_logentry_remove_auto_add... OK
+  Applying admin.0003_logentry_add_action_flag_choices... OK
+  Applying assets.0001_initial... OK
+  Applying assets.0002_asset_import_batch... OK
+  Applying contenttypes.0002_remove_content_type_name... OK
+  Applying auth.0002_alter_permission_name_max_length... OK
+  Applying auth.0003_alter_user_email_max_length... OK
+  Applying auth.0004_alter_user_username_opts... OK
+  Applying auth.0005_alter_user_last_login_null... OK
+  Applying auth.0006_require_contenttypes_0002... OK
+  Applying auth.0007_alter_validators_add_error_messages... OK
+  Applying auth.0008_alter_user_username_max_length... OK
+  Applying auth.0009_alter_user_last_name_max_length... OK
+  Applying auth.0010_alter_group_name_max_length... OK
+  Applying auth.0011_update_proxy_permissions... OK
+  Applying auth.0012_alter_user_first_name_max_length... OK
+  Applying sessions.0001_initial... OK
+  Applying workorders.0001_initial... OK
+  Applying workorders.0002_workorder_state_version... OK
+  Applying workorders.0003_repairdetails... OK
+  Applying workorders.0004_workorderclassification...test_chart_sheet_does_not_satisfy_required_catalog_worksheet (apps.maintenance.tests.test_checklist_catalog.ChecklistCatalogPreflightTests.test_chart_sheet_does_not_satisfy_required_catalog_worksheet) ... ok
+test_keeps_duplicate_candidates_out_of_consumable_items_without_database_writes (apps.maintenance.tests.test_checklist_catalog.ChecklistCatalogPreflightTests.test_keeps_duplicate_candidates_out_of_consumable_items_without_database_writes) ... ok
+test_parses_valid_catalog_and_skips_adjacent_formula_templates (apps.maintenance.tests.test_checklist_catalog.ChecklistCatalogPreflightTests.test_parses_valid_catalog_and_skips_adjacent_formula_templates) ... ok
+test_reports_invalid_static_rows_and_non_template_formulas (apps.maintenance.tests.test_checklist_catalog.ChecklistCatalogPreflightTests.test_reports_invalid_static_rows_and_non_template_formulas) ... ok
+test_reports_missing_sheets_and_invalid_catalog_headers (apps.maintenance.tests.test_checklist_catalog.ChecklistCatalogPreflightTests.test_reports_missing_sheets_and_invalid_catalog_headers) ... ok
+test_unreadable_catalog_worksheet_raises_workbook_read_error (apps.maintenance.tests.test_checklist_catalog.ChecklistCatalogPreflightTests.test_unreadable_catalog_worksheet_raises_workbook_read_error) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.049s
+
+OK
+Destroying test database for alias 'default' ('file:memorydb_default?mode=memory&cache=shared')...
+ OK
+System check identified no issues (0 silenced).
+```
+
+### Asset regressions
+
+```text
+$ DEBUG=true ./.venv/bin/python manage.py test apps.assets --settings=config.test_settings --verbosity 1
+Creating test database for alias 'default'...
+.......................................................
+----------------------------------------------------------------------
+Ran 55 tests in 0.261s
+
+OK
+Destroying test database for alias 'default'...
+Found 55 test(s).
+System check identified no issues (0 silenced).
+```
+
+### Full Django suite
+
+```text
+$ DEBUG=true ./.venv/bin/python manage.py test --settings=config.test_settings --verbosity 1
+Creating test database for alias 'default'...
+.................................................................................................................................................................................................................
+----------------------------------------------------------------------
+Ran 209 tests in 0.813s
+
+OK
+Destroying test database for alias 'default'...
+Found 209 test(s).
+System check identified no issues (0 silenced).
+```
+
+### Django system check
+
+```text
+$ DEBUG=true ./.venv/bin/python manage.py check --settings=config.test_settings
+System check identified no issues (0 silenced).
+```
+
+### Migration drift
+
+```text
+$ DEBUG=true ./.venv/bin/python manage.py makemigrations --check --dry-run --settings=config.test_settings
+No changes detected
+```
+
+### Whitespace
+
+```text
+$ git diff --check
+```
+
+No output.
+
+### Project structure
+
+```text
+$ ./scripts/codex-check
+codex-check: PASS (/Users/louiswang/Maintenance/task12-sdd/TPM)
+```
