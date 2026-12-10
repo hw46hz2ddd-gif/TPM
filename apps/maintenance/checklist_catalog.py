@@ -1,10 +1,11 @@
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import StrEnum
-from itertools import islice
+from itertools import chain, islice
 from typing import BinaryIO
 
-from apps.common.workbooks import open_xlsx_workbook
+from apps.common.workbooks import WorkbookReadError, open_xlsx_workbook
 
 
 class ChecklistCadence(StrEnum):
@@ -27,6 +28,8 @@ SHEET_CADENCES = (
     ("Checklist - Monthly", ChecklistCadence.MONTHLY),
     ("Checklist - Other", ChecklistCadence.OTHER),
 )
+SHEET_ORDER = tuple(name for name, _ in SHEET_CADENCES)
+ISSUE_FIELD_ORDER = ("catalog", "sheet", "header", *REQUIRED_HEADERS)
 
 
 @dataclass(frozen=True)
@@ -90,41 +93,117 @@ def _static_text(cell) -> str:
     return ""
 
 
-def _sheet_items(sheet, cadence: ChecklistCadence) -> Iterator[ChecklistCatalogItem]:
-    rows = enumerate(sheet.iter_rows(), start=1)
-    for header_row, row in islice(rows, HEADER_SCAN_LIMIT):
+def _is_blank(cell) -> bool:
+    if cell is None or cell.value is None:
+        return True
+    return isinstance(cell.value, str) and not cell.value.strip() and cell.data_type != "f"
+
+
+def _field_issue(cell, header: str) -> tuple[str, str] | None:
+    if _is_blank(cell):
+        value = "" if cell is None or cell.value is None else cell.value
+        return value, "必填字段为空。"
+    if cell.data_type == "f":
+        # Array formulas carry their source text on an object in openpyxl.
+        source = cell.value if isinstance(cell.value, str) else getattr(cell.value, "text", None)
+        return source or "", "目录字段不能使用公式。"
+    text = _static_text(cell)
+    if not text:
+        return str(cell.value), "目录字段必须是静态文本。"
+    if header == "Responsible" and text.casefold() not in ChecklistResponsible:
+        return cell.value, "未知责任类型。"
+    return None
+
+
+def _find_header(sheet_name, leading_rows, issues):
+    complete = []
+    partial = None
+    for row_number, row in leading_rows:
         columns = {}
         for column, cell in enumerate(row):
             header = _static_text(cell)
             if header in REQUIRED_HEADERS:
-                columns[header] = column
+                columns.setdefault(header, []).append(column)
         if len(columns) == len(REQUIRED_HEADERS):
-            break
-    else:
+            complete.append((row_number, columns))
+        elif columns and (partial is None or len(columns) > len(partial[1])):
+            partial = (row_number, columns)
+
+    if not complete and partial is None:
+        issues.append(ChecklistCatalogIssue(sheet_name, None, "header", "", "未找到目录表头。"))
+        return None
+    if len(complete) > 1:
+        for row_number, _ in complete[1:]:
+            issues.append(ChecklistCatalogIssue(sheet_name, row_number, "header", "", "目录表头重复。"))
+        return None
+
+    row_number, columns = complete[0] if complete else partial
+    valid = True
+    for header in REQUIRED_HEADERS:
+        locations = columns.get(header, [])
+        if len(locations) != 1:
+            reason = "缺少表头。" if not locations else "表头重复。"
+            issues.append(
+                ChecklistCatalogIssue(sheet_name, row_number, header, header if locations else "", reason)
+            )
+            valid = False
+    if valid:
+        return row_number, tuple(columns[h][0] for h in REQUIRED_HEADERS)
+    return None
+
+
+def _worksheet_rows(sheet, filename: str):
+    # The read-only workbook defers worksheet XML decoding to iteration.
+    try:
+        yield from sheet.iter_rows()
+    except Exception as exc:
+        raise WorkbookReadError("无法读取工作簿，请检查文件格式或内容。", original_value=filename) from exc
+
+
+def _sheet_candidates(
+    sheet, cadence: ChecklistCadence, issues: list[ChecklistCatalogIssue], filename: str,
+) -> Iterator[tuple[ChecklistCatalogItem, str]]:
+    rows = enumerate(_worksheet_rows(sheet, filename), start=1)
+    leading_rows = list(islice(rows, HEADER_SCAN_LIMIT))
+    header = _find_header(sheet.title, leading_rows, issues)
+    if header is None:
         return
 
-    catalog_columns = tuple(columns[header] for header in REQUIRED_HEADERS)
-    for row_number, row in rows:
+    header_row, catalog_columns = header
+    for row_number, row in chain(leading_rows[header_row:], rows):
         cells = tuple(row[column] if column < len(row) else None for column in catalog_columns)
+        if all(_is_blank(cell) for cell in cells):
+            continue
         if row_number == header_row + 1 and all(cell is not None and cell.data_type == "f" for cell in cells):
             continue
 
-        task_id, description_cn, responsible_text = (_static_text(cell) for cell in cells)
-        if not task_id or not description_cn:
-            continue
-        try:
-            responsible = ChecklistResponsible(responsible_text.casefold())
-        except ValueError:
+        valid = True
+        for field_name, cell in zip(REQUIRED_HEADERS, cells, strict=True):
+            issue = _field_issue(cell, field_name)
+            if issue is not None:
+                issues.append(ChecklistCatalogIssue(sheet.title, row_number, field_name, *issue))
+                valid = False
+        if not valid:
             continue
 
-        yield ChecklistCatalogItem(
+        task_id, description_cn, responsible_text = (_static_text(cell) for cell in cells)
+        item = ChecklistCatalogItem(
             sheet_name=sheet.title,
             source_row_number=row_number,
             cadence=cadence,
             task_id=task_id,
             description_cn=description_cn,
-            responsible=responsible,
+            responsible=ChecklistResponsible(responsible_text.casefold()),
         )
+        yield item, cells[0].value
+
+
+def _issue_order(issue: ChecklistCatalogIssue) -> tuple[int, int, int]:
+    return (
+        SHEET_ORDER.index(issue.sheet_name) if issue.sheet_name is not None else -1,
+        issue.row_number or 0,
+        ISSUE_FIELD_ORDER.index(issue.field_name),
+    )
 
 
 def preflight_checklist_catalog(
@@ -136,18 +215,33 @@ def preflight_checklist_catalog(
         sheet_names = set(workbook.sheetnames)
         discovered_sheet_names = []
         missing_sheet_names = []
-        items = []
+        sources = []
+        issues = []
         for sheet_name, cadence in SHEET_CADENCES:
             if sheet_name not in sheet_names:
                 missing_sheet_names.append(sheet_name)
+                issues.append(ChecklistCatalogIssue(sheet_name, None, "sheet", sheet_name, "缺少工作表。"))
                 continue
             discovered_sheet_names.append(sheet_name)
-            items.extend(_sheet_items(workbook[sheet_name], cadence))
-        catalog = tuple(items)
+            sheet_sources = list(_sheet_candidates(workbook[sheet_name], cadence, issues, filename))
+            if not sheet_sources:
+                issues.append(ChecklistCatalogIssue(sheet_name, None, "catalog", "", "检查表没有静态目录项。"))
+            sources.extend(sheet_sources)
+
+        counts = Counter(item.task_id.casefold() for item, _ in sources)
+        items = []
+        for item, original_id in sources:
+            if counts[item.task_id.casefold()] > 1:
+                issues.append(
+                    ChecklistCatalogIssue(item.sheet_name, item.source_row_number,
+                                          "Task ID", original_id, "Task ID 重复。")
+                )
+            else:
+                items.append(item)
         return ChecklistCatalogPreflight(
-            candidates=catalog,
-            items=catalog,
-            issues=(),
+            candidates=tuple(item for item, _ in sources),
+            items=tuple(items),
+            issues=tuple(sorted(issues, key=_issue_order)),
             discovered_sheet_names=tuple(discovered_sheet_names),
             missing_sheet_names=tuple(missing_sheet_names),
         )

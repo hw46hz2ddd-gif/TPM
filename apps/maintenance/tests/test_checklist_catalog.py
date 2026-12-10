@@ -1,13 +1,34 @@
 import io
-from unittest import TestCase
+import zipfile
 
+from django.test import TestCase
 from openpyxl import Workbook
+from openpyxl.worksheet.formula import ArrayFormula
 
+from apps.assets.models import Asset, AssetImportBatch, AssetImportIssue
+from apps.common.workbooks import WorkbookReadError
 from apps.maintenance.checklist_catalog import (
     ChecklistCadence,
     ChecklistResponsible,
     preflight_checklist_catalog,
 )
+
+
+HEADERS = ("Task ID", "Task Description\nCN", "Responsible")
+TEMPLATE = ('="Template"', '="模板"', '="Operator"')
+
+
+def preflight_rows(overrides):
+    workbook = Workbook(write_only=True)
+    for cadence in ("Other", "Monthly", "Weekly", "Daily"):
+        rows = overrides.get(cadence, [HEADERS, (cadence, "检查设备", "Operator")])
+        if rows is not None:
+            sheet = workbook.create_sheet(f"Checklist - {cadence}")
+            for row in rows:
+                sheet.append(row)
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return preflight_checklist_catalog(buffer, filename="catalog.xlsx")
 
 
 def checklist_workbook_bytes():
@@ -35,6 +56,128 @@ def checklist_workbook_bytes():
 
 
 class ChecklistCatalogPreflightTests(TestCase):
+    def test_unreadable_catalog_worksheet_raises_workbook_read_error(self):
+        # A truncated closing tag can surface only when read-only worksheet rows are consumed.
+        damaged = io.BytesIO()
+        with (zipfile.ZipFile(io.BytesIO(checklist_workbook_bytes())) as source,
+              zipfile.ZipFile(damaged, "w") as target):
+            for part in source.namelist():
+                content = source.read(part)
+                if part == "xl/worksheets/sheet2.xml":  # Checklist - Other
+                    content = content.removesuffix(b"</worksheet>")
+                target.writestr(part, content)
+        with self.assertRaises(WorkbookReadError) as raised:
+            preflight_checklist_catalog(damaged, filename="truncated-sheet.xlsx")
+        self.assertEqual(raised.exception.original_value, "truncated-sheet.xlsx")
+        self.assertIn("无法读取工作簿", raised.exception.reason)
+
+    def test_keeps_duplicate_candidates_out_of_consumable_items_without_database_writes(self):
+        def counts():
+            return (Asset.objects.count(), AssetImportBatch.objects.count(), AssetImportIssue.objects.count())
+
+        self.assertEqual(counts(), (0, 0, 0))
+        with self.assertNumQueries(0):
+            result = preflight_rows({
+                "Daily": [
+                    HEADERS, (" Local ", "检查一", "Operator"), ("Straße", "检查二", "Maintenance"),
+                    ("local", "检查三", "Operator"), ("OK", None, "Maintenance"),
+                    ("D-5", "保留", "Maintenance"),
+                ],
+                "Monthly": [HEADERS, (" STRASSE ", "检查四", "Operator")],
+            })
+        self.assertEqual(counts(), (0, 0, 0))
+        self.assertFalse(result.is_valid)
+        self.assertEqual([item.task_id for item in result.candidates],
+                         ["Local", "Straße", "local", "D-5", "Weekly", "STRASSE", "Other"])
+        self.assertEqual([item.task_id for item in result.items], ["D-5", "Weekly", "Other"])
+        self.assertEqual(result.cadence_counts, {"daily": 1, "weekly": 1, "monthly": 0, "other": 1})
+        self.assertEqual((result.operator_count, result.maintenance_count), (2, 1))
+        expected = [
+            ("Checklist - Daily", 2, "Task ID", " Local ", "重复"),
+            ("Checklist - Daily", 3, "Task ID", "Straße", "重复"),
+            ("Checklist - Daily", 4, "Task ID", "local", "重复"),
+            ("Checklist - Daily", 5, "Task Description\nCN", "", "为空"),
+            ("Checklist - Monthly", 2, "Task ID", " STRASSE ", "重复"),
+        ]
+        self.assertEqual(
+            [(i.sheet_name, i.row_number, i.field_name, i.original_value) for i in result.issues],
+            [fields[:4] for fields in expected],
+        )
+        for issue, (*_, category) in zip(result.issues, expected, strict=True):
+            self.assertIn(category, issue.reason)
+
+    def test_reports_invalid_static_rows_and_non_template_formulas(self):
+        result = preflight_rows({"Daily": [
+            HEADERS,
+            ("D-2", '="mixed"', "Operator"),
+            (None, " ", "Operator"),
+            ("D-4", "检查", None),
+            (False, True, False),
+            (123, 456, 789),
+            ("D-7", "检查", "Supervisor"),
+            (ArrayFormula("A8", '="D"'), '="检查"', '="Maintenance"'),
+            ("D-9", "'=SUM(A1:A2)", " oPeRaToR "),
+            (None, None, None, "日历"),
+        ]})
+        self.assertFalse(result.is_valid)
+        self.assertEqual(result.candidates, result.items)
+        self.assertEqual([item.task_id for item in result.items],
+                         ["D-9", "Weekly", "Monthly", "Other"])
+        self.assertEqual(result.items[0].description_cn, "'=SUM(A1:A2)")
+        self.assertEqual(result.items[0].responsible, ChecklistResponsible.OPERATOR)
+        expected = [
+            (2, "Task Description\nCN", '="mixed"', "公式"),
+            (3, "Task ID", "", "为空"),
+            (3, "Task Description\nCN", " ", "为空"),
+            (4, "Responsible", "", "为空"),
+            (5, "Task ID", "False", "静态文本"),
+            (5, "Task Description\nCN", "True", "静态文本"),
+            (5, "Responsible", "False", "静态文本"),
+            (6, "Task ID", "123", "静态文本"),
+            (6, "Task Description\nCN", "456", "静态文本"),
+            (6, "Responsible", "789", "静态文本"),
+            (7, "Responsible", "Supervisor", "未知责任类型"),
+            (8, "Task ID", '="D"', "公式"),
+            (8, "Task Description\nCN", '="检查"', "公式"),
+            (8, "Responsible", '="Maintenance"', "公式"),
+        ]
+        self.assertEqual(
+            [(i.sheet_name, i.row_number, i.field_name, i.original_value) for i in result.issues],
+            [("Checklist - Daily", row, field, value) for row, field, value, _ in expected],
+        )
+        for issue, (_, _, _, category) in zip(result.issues, expected, strict=True):
+            self.assertIn(category, issue.reason)
+
+    def test_reports_missing_sheets_and_invalid_catalog_headers(self):
+        catalog_issue = (None, "catalog", "没有静态目录项")
+        cases = [
+            ("missing", None, [(None, "sheet", "缺少工作表")]),
+            ("too late", [()] * 25 + [HEADERS],
+             [catalog_issue, (None, "header", "未找到目录表头")]),
+            ("partial", [(), HEADERS[:2]],
+             [catalog_issue, (2, "Responsible", "缺少表头")]),
+            ("repeated column", [(), (*HEADERS, "Task ID")],
+             [catalog_issue, (2, "Task ID", "表头重复")]),
+            ("repeated row", [HEADERS, (), HEADERS],
+             [catalog_issue, (3, "header", "表头重复")]),
+            ("template only", [HEADERS, TEMPLATE], [catalog_issue]),
+        ]
+        for name, rows, expected in cases:
+            with self.subTest(name=name):
+                result = preflight_rows({"Daily": rows})
+                self.assertEqual([item.task_id for item in result.candidates],
+                                 ["Weekly", "Monthly", "Other"])
+                self.assertEqual(result.candidates, result.items)
+                self.assertFalse(result.is_valid)
+                self.assertEqual(result.missing_sheet_names,
+                                 ("Checklist - Daily",) if rows is None else ())
+                self.assertEqual(
+                    [(i.sheet_name, i.row_number, i.field_name) for i in result.issues],
+                    [("Checklist - Daily", row, field) for row, field, _ in expected],
+                )
+                for issue, (_, _, category) in zip(result.issues, expected, strict=True):
+                    self.assertIn(category, issue.reason)
+
     def test_parses_valid_catalog_and_skips_adjacent_formula_templates(self):
         result = preflight_checklist_catalog(
             io.BytesIO(checklist_workbook_bytes()), filename="catalog.xlsx"
