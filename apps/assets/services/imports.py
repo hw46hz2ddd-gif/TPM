@@ -3,9 +3,7 @@ import io
 import logging
 import math
 import re
-import zipfile
 from dataclasses import dataclass
-from pathlib import PurePath
 from typing import BinaryIO
 
 from django.db import IntegrityError, transaction
@@ -16,6 +14,7 @@ from apps.assets.models import (
     AssetImportIssue,
     normalize_asset_code,
 )
+from apps.common.workbooks import WorkbookReadError, open_xlsx_workbook
 
 logger = logging.getLogger(__name__)
 MAX_POSTGRES_INTEGER = 2_147_483_647
@@ -170,48 +169,10 @@ def _source_cell_value(row, column_index: int | None) -> object:
 
 
 def _read_workbook(uploaded_file: BinaryIO, filename: str):
-    if PurePath(filename).suffix.casefold() != ".xlsx":
-        raise InvalidWorkbook("只支持 .xlsx 格式的工作簿。", original_value=filename)
-
-    uploaded_file.seek(0)
     try:
-        with zipfile.ZipFile(uploaded_file) as archive:
-            names = {name.replace("\\", "/").casefold() for name in archive.namelist()}
-            has_vba_part = "xl/vbaproject.bin" in names
-            content_types_name = next(
-                (name for name in archive.namelist() if name.casefold() == "[content_types].xml"),
-                None,
-            )
-            has_macro_content_type = False
-            if content_types_name is not None:
-                from defusedxml import ElementTree
-
-                content_types = ElementTree.fromstring(archive.read(content_types_name))
-                has_macro_content_type = any(
-                    "vbaproject" in element.attrib.get("ContentType", "").casefold()
-                    or "macroenabled" in element.attrib.get("ContentType", "").casefold()
-                    for element in content_types
-                )
-    except (OSError, zipfile.BadZipFile, zipfile.LargeZipFile) as exc:
-        raise InvalidWorkbook("无法打开工作簿，请检查文件格式。", original_value=filename) from exc
-
-    if has_vba_part or has_macro_content_type:
-        raise InvalidWorkbook("不接受包含宏的工作簿。", original_value=filename)
-
-    uploaded_file.seek(0)
-    try:
-        from openpyxl import load_workbook
-        from openpyxl.xml import DEFUSEDXML
-    except ImportError as exc:
-        raise InvalidWorkbook("XLSX 导入依赖未安装，请启用 equipment-register 可选依赖。") from exc
-
-    if not DEFUSEDXML:
-        raise InvalidWorkbook("XML 安全解析组件未启用，无法处理工作簿。")
-
-    try:
-        return load_workbook(uploaded_file, read_only=True, data_only=False)
-    except Exception as exc:
-        raise InvalidWorkbook("无法读取工作簿，请检查文件格式或内容。", original_value=filename) from exc
+        return open_xlsx_workbook(uploaded_file, filename=filename)
+    except WorkbookReadError as exc:
+        raise InvalidWorkbook(exc.reason, original_value=exc.original_value) from exc
 
 
 def _parse_year(value) -> int | None:

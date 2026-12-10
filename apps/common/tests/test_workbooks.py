@@ -1,0 +1,88 @@
+import io
+import zipfile
+from unittest import TestCase
+
+from openpyxl import Workbook
+
+from apps.common.workbooks import WorkbookReadError, open_xlsx_workbook
+
+
+def workbook_bytes():
+    workbook = Workbook()
+    workbook.active["A1"] = "=1+1"
+    stream = io.BytesIO()
+    workbook.save(stream)
+    return stream.getvalue()
+
+
+def replace_archive_part(content, part_name, part_data):
+    stream = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(content)) as source, zipfile.ZipFile(stream, "w") as target:
+        for name in source.namelist():
+            if name != part_name:
+                target.writestr(name, source.read(name))
+        target.writestr(part_name, part_data)
+    return stream.getvalue()
+
+
+class SafeWorkbookReaderTests(TestCase):
+    def test_opens_xlsx_from_nonzero_stream_position(self):
+        stream = io.BytesIO(workbook_bytes())
+        stream.seek(len(stream.getvalue()))
+
+        workbook = open_xlsx_workbook(stream, filename="catalog.xlsx")
+        self.addCleanup(workbook.close)
+
+        self.assertTrue(workbook.read_only)
+        self.assertEqual(workbook.sheetnames, ["Sheet"])
+        self.assertEqual(workbook["Sheet"]["A1"].value, "=1+1")
+
+    def test_rejects_non_xlsx_macro_corrupt_and_unsafe_content_types(self):
+        valid = workbook_bytes()
+        content_types_name = "[Content_Types].xml"
+        macro_content_types = (
+            b'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            b'<Override PartName="/xl/workbook.xml" '
+            b'ContentType="application/vnd.ms-excel.sheet.macroEnabled.main+xml"/>'
+            b'</Types>'
+        )
+        entity_content_types = (
+            b'<!DOCTYPE Types [<!ENTITY sample "application/xml">]>'
+            b'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            b'<Default Extension="xml" ContentType="&sample;"/>'
+            b'</Types>'
+        )
+        unsupported_type = "只支持 .xlsx 格式的工作簿。"
+        contains_macro = "不接受包含宏的工作簿。"
+        cannot_open = "无法打开工作簿，请检查文件格式。"
+        cannot_read = "无法读取工作簿，请检查文件格式或内容。"
+        cases = (
+            ("catalog.csv", b"plain text", unsupported_type),
+            ("catalog.xlsm", valid, unsupported_type),
+            ("plain.xlsx", b"plain text", cannot_open),
+            ("macro.xlsx", replace_archive_part(valid, "xl/vbaProject.bin", b"marker"), contains_macro),
+            (
+                "macro-content-type.xlsx",
+                replace_archive_part(valid, content_types_name, macro_content_types),
+                contains_macro,
+            ),
+            ("corrupt.xlsx", valid[: len(valid) // 2], cannot_open),
+            (
+                "malformed-content-types.xlsx",
+                replace_archive_part(valid, content_types_name, b"<Types>"),
+                cannot_read,
+            ),
+            (
+                "entity-content-types.xlsx",
+                replace_archive_part(valid, content_types_name, entity_content_types),
+                cannot_read,
+            ),
+        )
+
+        for filename, content, reason in cases:
+            with self.subTest(filename=filename):
+                with self.assertRaises(WorkbookReadError) as raised:
+                    open_xlsx_workbook(io.BytesIO(content), filename=filename)
+
+                self.assertEqual(raised.exception.reason, reason)
+                self.assertEqual(raised.exception.original_value, filename)
