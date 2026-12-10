@@ -1,6 +1,8 @@
 import io
+import sys
 import zipfile
 from unittest import TestCase
+from unittest.mock import patch
 
 from openpyxl import Workbook
 
@@ -26,6 +28,45 @@ def replace_archive_part(content, part_name, part_data):
 
 
 class SafeWorkbookReaderTests(TestCase):
+    def test_translates_failure_on_either_rewind(self):
+        class FailingRewind(io.BytesIO):
+            def __init__(self, content, fail_on):
+                super().__init__(content)
+                self.remaining = fail_on
+
+            def seek(self, offset, whence=io.SEEK_SET):
+                if (offset, whence) == (0, io.SEEK_SET):
+                    self.remaining -= 1
+                    if self.remaining == 0:
+                        raise OSError("rewind failed")
+                return super().seek(offset, whence)
+
+        for fail_on in (1, 2):
+            with self.subTest(fail_on=fail_on):
+                with self.assertRaises(WorkbookReadError) as raised:
+                    open_xlsx_workbook(FailingRewind(workbook_bytes(), fail_on), filename="stream.xlsx")
+                self.assertEqual(raised.exception.reason, "无法打开工作簿，请检查文件格式。")
+                self.assertEqual(raised.exception.original_value, "stream.xlsx")
+                self.assertIsInstance(raised.exception.__cause__, OSError)
+
+    def test_rejects_macro_free_template_disguised_as_xlsx(self):
+        template = Workbook()
+        template.template = True
+        stream = io.BytesIO()
+        template.save(stream)
+
+        with self.assertRaises(WorkbookReadError) as raised:
+            self.addCleanup(open_xlsx_workbook(stream, filename="template.xlsx").close)
+        self.assertEqual(raised.exception.reason, "只支持 .xlsx 格式的工作簿。")
+        self.assertEqual(raised.exception.original_value, "template.xlsx")
+
+    def test_missing_defusedxml_reports_the_optional_dependency(self):
+        stream = io.BytesIO(workbook_bytes())
+        with patch.dict(sys.modules, {"defusedxml": None}), self.assertRaises(WorkbookReadError) as raised:
+            open_xlsx_workbook(stream, filename="catalog.xlsx")
+        self.assertEqual(raised.exception.reason, "XLSX 导入依赖未安装，请启用 equipment-register 可选依赖。")
+        self.assertIsInstance(raised.exception.__cause__, ImportError)
+
     def test_reports_macro_marker_when_manifest_is_missing(self):
         stream = io.BytesIO()
         with zipfile.ZipFile(stream, "w") as archive:

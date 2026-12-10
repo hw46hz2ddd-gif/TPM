@@ -118,11 +118,11 @@ def _field_issue(cell, header: str) -> tuple[str, str] | None:
 def _find_header(sheet_name, leading_rows, issues):
     complete = []
     partial = None
-    for row_number, row in leading_rows:
+    for row_number, row, ranges in leading_rows:
         columns = {}
         for column, cell in enumerate(row):
             header = _static_text(cell)
-            if header in REQUIRED_HEADERS:
+            if header in REQUIRED_HEADERS and _formula_anchor(ranges, column) is None:
                 columns.setdefault(header, []).append(column)
         if len(columns) == len(REQUIRED_HEADERS):
             complete.append((row_number, columns))
@@ -152,26 +152,68 @@ def _find_header(sheet_name, leading_rows, issues):
     return None
 
 
+def _formula_anchor(ranges, column):
+    for bounds, anchor in ranges:
+        if bounds.min_col <= column + 1 <= bounds.max_col:
+            return anchor
+    return None
+
+
 def _worksheet_rows(sheet, filename: str):
     # The read-only workbook defers worksheet XML decoding to iteration.
     try:
-        yield from sheet.iter_rows()
+        from openpyxl.worksheet.cell_range import CellRange
+
+        # Producers can understate the dimensions. Consume the actual sheet XML.
+        sheet.reset_dimensions()
+        ranges = []
+        for row_number, row in enumerate(sheet.iter_rows(), start=1):
+            ranges = [(bounds, anchor) for bounds, anchor in ranges if bounds.max_row >= row_number]
+            for cell in row:
+                # Only an array's anchor carries a formula tag. Other cells in its
+                # rectangle can look like ordinary strings even with data_only=False.
+                ref = getattr(cell.value, "ref", None) if cell.data_type == "f" else None
+                if ref is not None:
+                    bounds = CellRange(ref)
+                    if bounds.title or (bounds.min_row, bounds.min_col) != (row_number, cell.column):
+                        raise ValueError("Invalid worksheet formula range")
+                    ranges.append((bounds, cell))
+            yield row_number, row, tuple(ranges)
     except Exception as exc:
         raise WorkbookReadError("无法读取工作簿，请检查文件格式或内容。", original_value=filename) from exc
+
+
+def _include_trailing_formula_rows(rows, columns):
+    last_row, ranges = 0, ()
+    for last_row, row, ranges in rows:
+        yield last_row, row, ranges
+
+    # A range can extend past the last serialized cell. Only its intersection
+    # with the catalog matters, even if a calendar formula runs much further.
+    ranges = [(bounds, anchor) for bounds, anchor in ranges
+              if any(bounds.min_col <= column + 1 <= bounds.max_col for column in columns)]
+    last_formula_row = max((bounds.max_row for bounds, _ in ranges), default=last_row)
+    for number in range(last_row + 1, last_formula_row + 1):
+        ranges = [(bounds, anchor) for bounds, anchor in ranges if bounds.max_row >= number]
+        yield number, (), ranges
 
 
 def _sheet_candidates(
     sheet, cadence: ChecklistCadence, issues: list[ChecklistCatalogIssue], filename: str,
 ) -> Iterator[tuple[ChecklistCatalogItem, str]]:
-    rows = enumerate(_worksheet_rows(sheet, filename), start=1)
+    rows = _worksheet_rows(sheet, filename)
     leading_rows = list(islice(rows, HEADER_SCAN_LIMIT))
     header = _find_header(sheet.title, leading_rows, issues)
     if header is None:
         return
 
     header_row, catalog_columns = header
-    for row_number, row in chain(leading_rows[header_row:], rows):
-        cells = tuple(row[column] if column < len(row) else None for column in catalog_columns)
+    body = chain(leading_rows[header_row:], rows)
+    for row_number, row, ranges in _include_trailing_formula_rows(body, catalog_columns):
+        cells = tuple(
+            _formula_anchor(ranges, column) or (row[column] if column < len(row) else None)
+            for column in catalog_columns
+        )
         if all(_is_blank(cell) for cell in cells):
             continue
         if row_number == header_row + 1 and all(cell is not None and cell.data_type == "f" for cell in cells):

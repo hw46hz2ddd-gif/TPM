@@ -57,6 +57,68 @@ def checklist_workbook_bytes():
 
 
 class ChecklistCatalogPreflightTests(TestCase):
+    def test_rejects_cached_members_through_the_end_of_an_array_formula(self):
+        result = preflight_rows({"Daily": [
+            HEADERS,
+            (ArrayFormula("A2:A4", '="id"'), ArrayFormula("B2:B3", '="描述"'),
+             ArrayFormula("C2:C3", '="Operator"')),
+            ("cached-id", "缓存描述", "Operator"),
+            ("cached-id-2", "静态描述", "Maintenance"),
+            ("static-id", "静态描述", "Maintenance"),
+        ]})
+
+        self.assertEqual([item.task_id for item in result.candidates],
+                         ["static-id", "Weekly", "Monthly", "Other"])
+        self.assertEqual(result.items, result.candidates)
+        self.assertFalse(result.is_valid)
+        self.assertEqual([(i.row_number, i.field_name, i.reason) for i in result.issues], [
+            (3, "Task ID", "目录字段不能使用公式。"),
+            (3, "Task Description\nCN", "目录字段不能使用公式。"),
+            (3, "Responsible", "目录字段不能使用公式。"),
+            (4, "Task ID", "目录字段不能使用公式。"),
+        ])
+
+    def test_reports_uncached_formula_members_after_the_last_stored_row(self):
+        result = preflight_rows({"Daily": [
+            HEADERS,
+            (ArrayFormula("A2:A3", '="D"'), ArrayFormula("B2:B3", '="描述"'),
+             ArrayFormula("C2:C3", '="Operator"')),
+        ]})
+
+        self.assertEqual([(i.row_number, i.field_name, i.reason) for i in result.issues], [
+            (None, "catalog", "检查表没有静态目录项。"),
+            (3, "Task ID", "目录字段不能使用公式。"),
+            (3, "Task Description\nCN", "目录字段不能使用公式。"),
+            (3, "Responsible", "目录字段不能使用公式。"),
+        ])
+
+    def test_understated_dimensions_do_not_hide_a_trailing_duplicate(self):
+        workbook = Workbook()
+        daily = workbook.active
+        daily.title = "Checklist - Daily"
+        daily.append(HEADERS)
+        daily.append(("D-1", "早", "Operator"))
+        daily["A30"], daily["B30"], daily["C30"] = "d-1", "晚", "Maintenance"
+        for cadence in ("Weekly", "Monthly", "Other"):
+            sheet = workbook.create_sheet(f"Checklist - {cadence}")
+            sheet.append(HEADERS)
+            sheet.append((cadence, "检查", "Operator"))
+        original, understated = io.BytesIO(), io.BytesIO()
+        workbook.save(original)
+        with zipfile.ZipFile(original) as source, zipfile.ZipFile(understated, "w") as target:
+            for name in source.namelist():
+                part = source.read(name)
+                if name == "xl/worksheets/sheet1.xml":
+                    part = part.replace(b'<dimension ref="A1:C30"', b'<dimension ref="A1:C2"')
+                target.writestr(name, part)
+
+        result = preflight_checklist_catalog(understated, filename="dimensions.xlsx")
+
+        self.assertEqual([i.task_id for i in result.candidates], ["D-1", "d-1", "Weekly", "Monthly", "Other"])
+        self.assertEqual([i.task_id for i in result.items], ["Weekly", "Monthly", "Other"])
+        self.assertEqual([(i.row_number, i.reason) for i in result.issues],
+                         [(2, "Task ID 重复。"), (30, "Task ID 重复。")])
+
     def test_chart_sheet_does_not_satisfy_required_catalog_worksheet(self):
         workbook = Workbook(write_only=True)
         for cadence in ("Weekly", "Monthly", "Other"):
