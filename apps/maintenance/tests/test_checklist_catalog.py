@@ -3,6 +3,7 @@ import zipfile
 
 from django.test import TestCase
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
 from openpyxl.worksheet.formula import ArrayFormula
 
 from apps.assets.models import Asset, AssetImportBatch, AssetImportIssue
@@ -56,6 +57,31 @@ def checklist_workbook_bytes():
 
 
 class ChecklistCatalogPreflightTests(TestCase):
+    def test_chart_sheet_does_not_satisfy_required_catalog_worksheet(self):
+        workbook = Workbook(write_only=True)
+        for cadence in ("Weekly", "Monthly", "Other"):
+            sheet = workbook.create_sheet(f"Checklist - {cadence}")
+            sheet.append((*HEADERS, "Chart data"))
+            sheet.append((cadence, "检查设备", "Operator", 1))
+        chart_sheet = workbook.create_chartsheet("Checklist - Daily")
+        chart = BarChart()
+        chart.add_data(Reference(workbook["Checklist - Weekly"], min_col=4, min_row=2, max_row=2))
+        chart_sheet.add_chart(chart)
+        stream = io.BytesIO()
+        workbook.save(stream)
+
+        result = preflight_checklist_catalog(stream, filename="chart-sheet.xlsx")
+
+        self.assertFalse(result.is_valid)
+        self.assertEqual(result.missing_sheet_names, ("Checklist - Daily",))
+        self.assertEqual(result.discovered_sheet_names,
+                         ("Checklist - Weekly", "Checklist - Monthly", "Checklist - Other"))
+        self.assertEqual([item.task_id for item in result.items], ["Weekly", "Monthly", "Other"])
+        self.assertEqual(result.candidates, result.items)
+        self.assertEqual([(issue.sheet_name, issue.row_number, issue.field_name, issue.reason)
+                          for issue in result.issues],
+                         [("Checklist - Daily", None, "sheet", "缺少工作表。")])
+
     def test_unreadable_catalog_worksheet_raises_workbook_read_error(self):
         # A truncated closing tag can surface only when read-only worksheet rows are consumed.
         damaged = io.BytesIO()

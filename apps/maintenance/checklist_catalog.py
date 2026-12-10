@@ -212,18 +212,18 @@ def preflight_checklist_catalog(
     """Read the static checklist catalog from the four named worksheets."""
     workbook = open_xlsx_workbook(uploaded_file, filename=filename)
     try:
-        sheet_names = set(workbook.sheetnames)
+        worksheets = {sheet.title: sheet for sheet in workbook.worksheets}
         discovered_sheet_names = []
         missing_sheet_names = []
         sources = []
         issues = []
         for sheet_name, cadence in SHEET_CADENCES:
-            if sheet_name not in sheet_names:
+            if sheet_name not in worksheets:
                 missing_sheet_names.append(sheet_name)
                 issues.append(ChecklistCatalogIssue(sheet_name, None, "sheet", sheet_name, "缺少工作表。"))
                 continue
             discovered_sheet_names.append(sheet_name)
-            sheet_sources = list(_sheet_candidates(workbook[sheet_name], cadence, issues, filename))
+            sheet_sources = list(_sheet_candidates(worksheets[sheet_name], cadence, issues, filename))
             if not sheet_sources:
                 issues.append(ChecklistCatalogIssue(sheet_name, None, "catalog", "", "检查表没有静态目录项。"))
             sources.extend(sheet_sources)
