@@ -78,18 +78,44 @@ class ChecklistCatalogPreflightTests(TestCase):
             (4, "Task ID", "目录字段不能使用公式。"),
         ])
 
-    def test_reports_uncached_formula_members_after_the_last_stored_row(self):
+    def test_formula_range_does_not_create_catalog_rows_after_stored_data(self):
         result = preflight_rows({"Daily": [
             HEADERS,
             (ArrayFormula("A2:A3", '="D"'), ArrayFormula("B2:B3", '="描述"'),
              ArrayFormula("C2:C3", '="Operator"')),
         ]})
 
+        self.assertFalse(result.is_valid)
+        self.assertEqual(len(result.issues), 1)
+        issue, = result.issues
+        self.assertEqual((issue.sheet_name, issue.row_number, issue.field_name, issue.reason),
+                         ("Checklist - Daily", None, "catalog", "检查表没有静态目录项。"))
+
+    def test_formula_range_skips_absent_and_calendar_only_rows_before_cached_values(self):
+        workbook = Workbook()
+        daily = workbook.active
+        daily.title = "Checklist - Daily"
+        daily.append(HEADERS)
+        daily.append((ArrayFormula("A2:A5", '="D"'), ArrayFormula("B2:B5", '="描述"'),
+                      ArrayFormula("C2:C5", '="Operator"')))
+        daily["D4"] = "日历"
+        daily["A5"], daily["B5"], daily["C5"] = "D", "显示值", "Operator"
+        for cadence in ("Weekly", "Monthly", "Other"):
+            sheet = workbook.create_sheet(f"Checklist - {cadence}")
+            sheet.append(HEADERS)
+            sheet.append((cadence, "检查", "Maintenance"))
+        stream = io.BytesIO()
+        workbook.save(stream)
+
+        result = preflight_checklist_catalog(stream, filename="sparse-catalog.xlsx")
+
+        self.assertFalse(result.is_valid)
+        self.assertEqual([item.task_id for item in result.items], ["Weekly", "Monthly", "Other"])
         self.assertEqual([(i.row_number, i.field_name, i.reason) for i in result.issues], [
             (None, "catalog", "检查表没有静态目录项。"),
-            (3, "Task ID", "目录字段不能使用公式。"),
-            (3, "Task Description\nCN", "目录字段不能使用公式。"),
-            (3, "Responsible", "目录字段不能使用公式。"),
+            (5, "Task ID", "目录字段不能使用公式。"),
+            (5, "Task Description\nCN", "目录字段不能使用公式。"),
+            (5, "Responsible", "目录字段不能使用公式。"),
         ])
 
     def test_understated_dimensions_do_not_hide_a_trailing_duplicate(self):

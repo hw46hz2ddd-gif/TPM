@@ -2,7 +2,7 @@ from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import StrEnum
-from itertools import chain, islice
+from itertools import chain
 from typing import BinaryIO
 
 from apps.common.workbooks import WorkbookReadError, open_xlsx_workbook
@@ -118,11 +118,16 @@ def _field_issue(cell, header: str) -> tuple[str, str] | None:
 def _find_header(sheet_name, leading_rows, issues):
     complete = []
     partial = None
-    for row_number, row, ranges in leading_rows:
+    active_ranges = []
+    for row_number, row, new_ranges in leading_rows:
+        active_ranges = [bounds for bounds in active_ranges if bounds.max_row >= row_number]
+        active_ranges.extend(bounds for bounds, _ in new_ranges)
         columns = {}
-        for column, cell in enumerate(row):
+        for column, cell in row.items():
             header = _static_text(cell)
-            if header in REQUIRED_HEADERS and _formula_anchor(ranges, column) is None:
+            if header in REQUIRED_HEADERS and not any(
+                bounds.min_col <= column <= bounds.max_col for bounds in active_ranges
+            ):
                 columns.setdefault(header, []).append(column)
         if len(columns) == len(REQUIRED_HEADERS):
             complete.append((row_number, columns))
@@ -152,11 +157,20 @@ def _find_header(sheet_name, leading_rows, issues):
     return None
 
 
-def _formula_anchor(ranges, column):
-    for bounds, anchor in ranges:
-        if bounds.min_col <= column + 1 <= bounds.max_col:
-            return anchor
-    return None
+def _stored_rows(sheet):
+    # The read-only iter_rows() API pads gaps. Use the same openpyxl decoder
+    # as ReadOnlyWorksheet, before its row/column padding step.
+    from openpyxl.cell.read_only import ReadOnlyCell
+    from openpyxl.worksheet._reader import WorkSheetParser
+
+    book = sheet.parent
+    with sheet._get_source() as source:
+        parser = WorkSheetParser(source, sheet._shared_strings, data_only=book.data_only,
+                                 epoch=book.epoch, date_formats=book._date_formats,
+                                 timedelta_formats=book._timedelta_formats)
+        for number, cells in parser.parse():
+            if cells:
+                yield number, {c["column"]: ReadOnlyCell(sheet, **c) for c in cells}
 
 
 def _worksheet_rows(sheet, filename: str):
@@ -166,10 +180,9 @@ def _worksheet_rows(sheet, filename: str):
 
         # Producers can understate the dimensions. Consume the actual sheet XML.
         sheet.reset_dimensions()
-        ranges = []
-        for row_number, row in enumerate(sheet.iter_rows(), start=1):
-            ranges = [(bounds, anchor) for bounds, anchor in ranges if bounds.max_row >= row_number]
-            for cell in row:
+        for row_number, row in _stored_rows(sheet):
+            ranges = []
+            for cell in row.values():
                 # Only an array's anchor carries a formula tag. Other cells in its
                 # rectangle can look like ordinary strings even with data_only=False.
                 ref = getattr(cell.value, "ref", None) if cell.data_type == "f" else None
@@ -183,39 +196,41 @@ def _worksheet_rows(sheet, filename: str):
         raise WorkbookReadError("无法读取工作簿，请检查文件格式或内容。", original_value=filename) from exc
 
 
-def _include_trailing_formula_rows(rows, columns):
-    last_row, ranges = 0, ()
-    for last_row, row, ranges in rows:
-        yield last_row, row, ranges
-
-    # A range can extend past the last serialized cell. Only its intersection
-    # with the catalog matters, even if a calendar formula runs much further.
-    ranges = [(bounds, anchor) for bounds, anchor in ranges
-              if any(bounds.min_col <= column + 1 <= bounds.max_col for column in columns)]
-    last_formula_row = max((bounds.max_row for bounds, _ in ranges), default=last_row)
-    for number in range(last_row + 1, last_formula_row + 1):
-        ranges = [(bounds, anchor) for bounds, anchor in ranges if bounds.max_row >= number]
-        yield number, (), ranges
-
-
 def _sheet_candidates(
     sheet, cadence: ChecklistCadence, issues: list[ChecklistCatalogIssue], filename: str,
 ) -> Iterator[tuple[ChecklistCatalogItem, str]]:
     rows = _worksheet_rows(sheet, filename)
-    leading_rows = list(islice(rows, HEADER_SCAN_LIMIT))
+    leading_rows = []
+    for entry in rows:
+        if entry[0] > HEADER_SCAN_LIMIT:
+            rows = chain((entry,), rows)
+            break
+        leading_rows.append(entry)
     header = _find_header(sheet.title, leading_rows, issues)
     if header is None:
         return
 
     header_row, catalog_columns = header
-    body = chain(leading_rows[header_row:], rows)
-    for row_number, row, ranges in _include_trailing_formula_rows(body, catalog_columns):
-        cells = tuple(
-            _formula_anchor(ranges, column) or (row[column] if column < len(row) else None)
-            for column in catalog_columns
-        )
+    # After header discovery only three columns need range membership. Track
+    # their furthest covered row without walking any rectangle or missing row.
+    coverage = {}
+    for row_number, row, new_ranges in chain(leading_rows, rows):
+        for bounds, anchor in new_ranges:
+            for column in catalog_columns:
+                if bounds.min_col <= column <= bounds.max_col:
+                    if column not in coverage or coverage[column][0] < bounds.max_row:
+                        coverage[column] = (bounds.max_row, anchor)
+        if row_number <= header_row:
+            continue
+        cells = tuple(row.get(column) for column in catalog_columns)
         if all(_is_blank(cell) for cell in cells):
             continue
+        cells = tuple(
+            coverage[column][1]
+            if cell is not None and column in coverage and row_number <= coverage[column][0]
+            else cell
+            for column, cell in zip(catalog_columns, cells, strict=True)
+        )
         if row_number == header_row + 1 and all(cell is not None and cell.data_type == "f" for cell in cells):
             continue
 
