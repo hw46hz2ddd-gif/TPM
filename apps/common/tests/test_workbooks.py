@@ -26,6 +26,18 @@ def replace_archive_part(content, part_name, part_data):
 
 
 class SafeWorkbookReaderTests(TestCase):
+    def test_rejects_ambiguous_content_types_manifest(self):
+        stream = io.BytesIO(workbook_bytes())
+        with zipfile.ZipFile(stream, "a") as archive:
+            archive.writestr("[content_types].xml", archive.read("[Content_Types].xml"))
+
+        filename = "ambiguous-catalog.xlsx"
+        with self.assertRaises(WorkbookReadError) as raised:
+            self.addCleanup(open_xlsx_workbook(stream, filename=filename).close)
+
+        self.assertEqual(raised.exception.reason, "无法读取工作簿，请检查文件格式或内容。")
+        self.assertEqual(raised.exception.original_value, filename)
+
     def test_opens_xlsx_from_nonzero_stream_position(self):
         stream = io.BytesIO(workbook_bytes())
         stream.seek(len(stream.getvalue()))

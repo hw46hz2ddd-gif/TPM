@@ -2,6 +2,8 @@ import zipfile
 from pathlib import PurePath
 from typing import BinaryIO
 
+_CONTENT_TYPES_NAME = "[Content_Types].xml"
+
 
 class WorkbookReadError(ValueError):
     def __init__(self, reason: str, *, original_value: str = ""):
@@ -18,22 +20,21 @@ def open_xlsx_workbook(uploaded_file: BinaryIO, *, filename: str):
     uploaded_file.seek(0)
     try:
         with zipfile.ZipFile(uploaded_file) as archive:
-            names = {name.replace("\\", "/").casefold() for name in archive.namelist()}
+            members = archive.namelist()
+            names = {name.replace("\\", "/").casefold() for name in members}
             has_vba_part = "xl/vbaproject.bin" in names
-            content_types_name = next(
-                (name for name in archive.namelist() if name.casefold() == "[content_types].xml"),
-                None,
-            )
-            has_macro_content_type = False
-            if content_types_name is not None:
-                from defusedxml import ElementTree
+            manifests = [name for name in members if name.casefold() == _CONTENT_TYPES_NAME.casefold()]
+            if manifests != [_CONTENT_TYPES_NAME]:
+                raise ValueError("Expected a single canonical content types manifest")
 
-                content_types = ElementTree.fromstring(archive.read(content_types_name))
-                has_macro_content_type = any(
-                    "vbaproject" in element.attrib.get("ContentType", "").casefold()
-                    or "macroenabled" in element.attrib.get("ContentType", "").casefold()
-                    for element in content_types
-                )
+            from defusedxml import ElementTree
+
+            content_types = ElementTree.fromstring(archive.read(_CONTENT_TYPES_NAME))
+            has_macro_content_type = any(
+                "vbaproject" in element.attrib.get("ContentType", "").casefold()
+                or "macroenabled" in element.attrib.get("ContentType", "").casefold()
+                for element in content_types
+            )
     except (OSError, zipfile.BadZipFile, zipfile.LargeZipFile) as exc:
         raise WorkbookReadError("无法打开工作簿，请检查文件格式。", original_value=filename) from exc
     except Exception as exc:
