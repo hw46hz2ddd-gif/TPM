@@ -5,8 +5,16 @@ Verified on 2026-12-10 for the 2026-12-09 plan. Task 12 remains partial. No sour
 ## Revision and scope
 
 - Branch `codex/task12-checklist-catalog-preflight`. Pinned review base `c37d70e0103db1dbe06ca80866091075cb4a2657` (Task 9 PR #8 merge). The implementation clone uses a local repository as its origin. Its local `origin/main` resolves to `08906f6`, so use the pinned commit for comparisons.
-- Verified implementation HEAD `b76850317739e14e7d70621fc07648032ae4570f`. The documentation-only delivery commit can be identified with `git log -1 --format=%H --diff-filter=A -- docs/handoffs/2026-12-09-task-12-checklist-catalog-preflight-handoff.md`.
+- The original implementation checks cover the formal-worktree revision below. The documentation-only delivery commit can be identified with `git log -1 --format=%H --diff-filter=A -- docs/handoffs/2026-12-09-task-12-checklist-catalog-preflight-handoff.md`.
 - No new Django model, migration, URL, command, permission or dependency. This delivery performed no push, merge or PR operation.
+
+The tested formal-worktree revision is `17c5f611663bc153a8501c9a7f59498a797f271d`. Its tree matches implementation-clone commit `b76850317739e14e7d70621fc07648032ae4570f`, where the original checks ran. A checkout of the delivery branch can identify the tested source through `17c5f61` and its tree ID.
+
+```text
+$ git rev-parse 'b768503^{tree}' '17c5f61^{tree}'
+88f27e75b96732e49b09fc4b3c9e0ec21d15eceb
+88f27e75b96732e49b09fc4b3c9e0ec21d15eceb
+```
 
 ## Interfaces
 
@@ -180,4 +188,104 @@ No output.
 ```text
 $ ./scripts/codex-check
 codex-check: PASS (/Users/louiswang/Maintenance/task12-sdd/TPM)
+```
+
+## Verification through uv
+
+The five commands below ran separately at implementation-clone commit `bbb1cf5`, after the documentation-only delivery. All five exited 0. The `env UV_CACHE_DIR=/private/tmp/task12-uv-cache` wrapper selects a writable cache. Each invocation uses `uv run python` with `DEBUG=true` and the same in-memory Django test settings as the direct-interpreter runs above.
+
+### Catalog tests through uv
+
+```text
+$ DEBUG=true env UV_CACHE_DIR=/private/tmp/task12-uv-cache uv run python manage.py test apps.maintenance.tests.test_checklist_catalog --settings=config.test_settings --verbosity 2
+Creating test database for alias 'default' ('file:memorydb_default?mode=memory&cache=shared')...
+Found 6 test(s).
+Operations to perform:
+  Synchronize unmigrated apps: core, messages, staticfiles
+  Apply all migrations: admin, assets, auth, contenttypes, sessions, workorders
+Synchronizing apps without migrations:
+  Creating tables...
+    Running deferred SQL...
+Running migrations:
+  Applying contenttypes.0001_initial... OK
+  Applying auth.0001_initial... OK
+  Applying admin.0001_initial... OK
+  Applying admin.0002_logentry_remove_auto_add... OK
+  Applying admin.0003_logentry_add_action_flag_choices... OK
+  Applying assets.0001_initial... OK
+  Applying assets.0002_asset_import_batch... OK
+  Applying contenttypes.0002_remove_content_type_name... OK
+  Applying auth.0002_alter_permission_name_max_length... OK
+  Applying auth.0003_alter_user_email_max_length... OK
+  Applying auth.0004_alter_user_username_opts... OK
+  Applying auth.0005_alter_user_last_login_null... OK
+  Applying auth.0006_require_contenttypes_0002... OK
+  Applying auth.0007_alter_validators_add_error_messages... OK
+  Applying auth.0008_alter_user_username_max_length... OK
+  Applying auth.0009_alter_user_last_name_max_length... OK
+  Applying auth.0010_alter_group_name_max_length... OK
+  Applying auth.0011_update_proxy_permissions... OK
+  Applying auth.0012_alter_user_first_name_max_length... OK
+  Applying sessions.0001_initial... OK
+  Applying workorders.0001_initial... OK
+  Applying workorders.0002_workorder_state_version... OK
+  Applying workorders.0003_repairdetails... OK
+  Applying workorders.0004_workorderclassification...test_chart_sheet_does_not_satisfy_required_catalog_worksheet (apps.maintenance.tests.test_checklist_catalog.ChecklistCatalogPreflightTests.test_chart_sheet_does_not_satisfy_required_catalog_worksheet) ... ok
+test_keeps_duplicate_candidates_out_of_consumable_items_without_database_writes (apps.maintenance.tests.test_checklist_catalog.ChecklistCatalogPreflightTests.test_keeps_duplicate_candidates_out_of_consumable_items_without_database_writes) ... ok
+test_parses_valid_catalog_and_skips_adjacent_formula_templates (apps.maintenance.tests.test_checklist_catalog.ChecklistCatalogPreflightTests.test_parses_valid_catalog_and_skips_adjacent_formula_templates) ... ok
+test_reports_invalid_static_rows_and_non_template_formulas (apps.maintenance.tests.test_checklist_catalog.ChecklistCatalogPreflightTests.test_reports_invalid_static_rows_and_non_template_formulas) ... ok
+test_reports_missing_sheets_and_invalid_catalog_headers (apps.maintenance.tests.test_checklist_catalog.ChecklistCatalogPreflightTests.test_reports_missing_sheets_and_invalid_catalog_headers) ... ok
+test_unreadable_catalog_worksheet_raises_workbook_read_error (apps.maintenance.tests.test_checklist_catalog.ChecklistCatalogPreflightTests.test_unreadable_catalog_worksheet_raises_workbook_read_error) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.046s
+
+OK
+Destroying test database for alias 'default' ('file:memorydb_default?mode=memory&cache=shared')...
+ OK
+System check identified no issues (0 silenced).
+```
+
+### Asset regressions through uv
+
+```text
+$ DEBUG=true env UV_CACHE_DIR=/private/tmp/task12-uv-cache uv run python manage.py test apps.assets --settings=config.test_settings --verbosity 1
+Creating test database for alias 'default'...
+.......................................................
+----------------------------------------------------------------------
+Ran 55 tests in 0.259s
+
+OK
+Destroying test database for alias 'default'...
+Found 55 test(s).
+System check identified no issues (0 silenced).
+```
+
+### Full Django suite through uv
+
+```text
+$ DEBUG=true env UV_CACHE_DIR=/private/tmp/task12-uv-cache uv run python manage.py test --settings=config.test_settings --verbosity 1
+Creating test database for alias 'default'...
+.................................................................................................................................................................................................................
+----------------------------------------------------------------------
+Ran 209 tests in 0.820s
+
+OK
+Destroying test database for alias 'default'...
+Found 209 test(s).
+System check identified no issues (0 silenced).
+```
+
+### Django system check through uv
+
+```text
+$ DEBUG=true env UV_CACHE_DIR=/private/tmp/task12-uv-cache uv run python manage.py check --settings=config.test_settings
+System check identified no issues (0 silenced).
+```
+
+### Migration drift through uv
+
+```text
+$ DEBUG=true env UV_CACHE_DIR=/private/tmp/task12-uv-cache uv run python manage.py makemigrations --check --dry-run --settings=config.test_settings
+No changes detected
 ```

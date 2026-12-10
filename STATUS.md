@@ -84,7 +84,7 @@ In parallel, business and IT still need to provide the approved 70-candidate ass
 
 ## Verification
 
-- Task 12 preflight at `b768503` passed 6 catalog tests, 55 asset regression tests and all 209 Django tests using `config.test_settings`. System check reported zero issues and migration drift check reported no changes. See the Task 12 handoff for exact commands and output.
+- The tested Task 12 formal-worktree revision is `17c5f61`. Its Git tree matches implementation-clone commit `b768503` (`88f27e75b96732e49b09fc4b3c9e0ec21d15eceb`). Both the original direct-interpreter checks and the separate `uv run python` checks passed 6 catalog tests, 55 asset tests and all 209 Django tests. System check reported zero issues and migration drift check reported no changes. The Task 12 handoff records the commands and output.
 
 - TDD evidence for the Task 9 preflight: the focused test first failed because `preflight_source_asset_workbook` did not exist, then passed after the minimal implementation.
 - Supplied-workbook read-only preflight: PASS (101 nonblank source rows including row 2 placeholder; 100 candidates; 70 distinct IDs; 22 duplicate groups / 30 extra rows; 100 missing criticality; 100 owner-review rows; owner values `ASSY`, `GRI`, `PUN`; 252 row-level issues; no workbook modification or asset import).
