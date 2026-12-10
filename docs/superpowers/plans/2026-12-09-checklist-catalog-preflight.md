@@ -221,7 +221,7 @@ Expected: FAIL because row validation is incomplete.
 
 - [ ] **Step 6: Implement static-field and formula validation**
 
-Accept only nonblank `str` values for the three business fields. Treat `cell.data_type == "f"` as a formula. Skip the adjacent row only when all three business cells are formulas; every other formula occurrence produces a field issue. Match responsibility after `strip().casefold()` and emit the two enums.
+Accept only nonblank `str` values for the three business fields. Treat explicit formulas and cells covered by a formula range as formula-backed, including range members that carry cached text. Skip the adjacent row only when all three business cells are formulas; every other formula occurrence produces a field issue. Match responsibility after `strip().casefold()` and emit the two enums.
 
 - [ ] **Step 7: Write failing duplicate and no-write tests**
 
@@ -268,15 +268,15 @@ git commit -m "feat: validate checklist catalog preflight"
 
 Use the supplied `TE_TPM_Database.xlsx` path from the Task 9 handoff and invoke `preflight_checklist_catalog` inside a Django shell with `config.test_settings`. In that same process, first run migrations against the in-memory SQLite test database, then capture before/after counts for `Asset`, `AssetImportBatch`, and `AssetImportIssue`. Do not point the check at a development or production database.
 
-Expected current facts:
+The original design-time estimate counted 169 displayed rows. The read-only review established that all three fields in those rows belong to array-formula ranges. The observed result follows.
 
 ```text
-is_valid=True
-candidate_count=169
-item_count=169
-cadence_counts={daily: 32, weekly: 25, monthly: 16, other: 96}
-responsible_counts={operator: 43, maintenance: 126}
-issues=0
+is_valid=False
+candidate_count=0
+item_count=0
+cadence_counts={daily: 0, weekly: 0, monthly: 0, other: 0}
+responsible_counts={operator: 0, maintenance: 0}
+issues=511 (507 formula-backed fields and 4 sheets without static candidates)
 database_counts_before=(0, 0, 0)
 database_counts_after=(0, 0, 0)
 ```

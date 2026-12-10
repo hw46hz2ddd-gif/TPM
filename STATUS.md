@@ -5,7 +5,7 @@ Last updated: 2026-12-10
 
 ## Current baseline
 
-- [Task 12 checklist catalog handoff](docs/handoffs/2026-12-09-task-12-checklist-catalog-preflight-handoff.md) records the shared XLSX reader, the static catalog interface and the narrow formula-template exception. Real-file preflight found 169 candidates and 169 unique items (32 daily, 25 weekly, 16 monthly, 96 other), split between 43 operator and 126 maintenance items, with zero issues. The preflight issued no SQL. Asset, import-batch and import-issue counts stayed at `(0, 0, 0)`.
+- [Task 12 checklist catalog handoff](docs/handoffs/2026-12-09-task-12-checklist-catalog-preflight-handoff.md) records the shared XLSX reader, the static catalog interface and the narrow formula-template exception. All four sheets were present. The 169 displayed rows lie inside array-formula ranges. Preflight found zero static candidates or items and reported 511 issues (507 formula-backed fields and four sheets without static candidates). The preflight issued no SQL. Asset, import-batch and import-issue counts stayed at `(0, 0, 0)`.
 
 - Cloned the user-selected public repository `hw46hz2ddd-gif/TPM` on branch `main`.
 - At clone time the remote contained only `README.md` and `LICENSE`; the project baseline and equipment-register slice have since been added and synchronized to `origin/main`.
@@ -39,7 +39,7 @@ Last updated: 2026-12-10
 
 Task 9 remains the next business-data step. The equipment engineer must review the generated workbook identified in the [Task 9 handoff](docs/handoffs/2026-12-07-task-9-remediation-workbook-handoff.md), resolve the 22 duplicate-ID groups and approve criticality, named owners, production line/process and other confirmed fields for the 70 candidates. A separate decision is required before any controlled transformation or import.
 
-For Task 12, the equipment engineer still needs to approve per-device task applicability and the specific cadence for applicable `other` items. Catalog persistence, maintenance/inspection plans, work-order generation, pages/APIs, permissions, reminders, factory calendar data and MES are outside this delivery. Select and approve a bounded follow-up before implementation.
+Task 12 needs an authoritative static catalog before any items can be consumed. The equipment engineer still needs to approve per-device task applicability and the specific cadence for applicable `other` items. Catalog persistence, maintenance/inspection plans, work-order generation, pages/APIs, permissions, reminders, factory calendar data and MES are outside this delivery. Select and approve a bounded follow-up before implementation.
 
 Task 5 identity and platform/operations inputs remain tentative/deferred at user direction. Resume those inputs only when the user and factory stakeholders are ready; until approved, do not infer production roles, identity-provider behavior, runtime versions, network/TLS settings, capacity targets, or backup/recovery values.
 
@@ -84,7 +84,7 @@ In parallel, business and IT still need to provide the approved 70-candidate ass
 
 ## Verification
 
-- The tested Task 12 formal-worktree revision is `17c5f61`. Its Git tree matches implementation-clone commit `b768503` (`88f27e75b96732e49b09fc4b3c9e0ec21d15eceb`). Both the original direct-interpreter checks and the separate `uv run python` checks passed 6 catalog tests, 55 asset tests and all 209 Django tests. System check reported zero issues and migration drift check reported no changes. The Task 12 handoff records the commands and output.
+- The corrected Task 12 implementation was verified at `2e81b78` in the implementation clone. The 16 catalog/shared-reader tests, 55 asset regressions and all 215 Django tests passed. System check reported zero issues and migration drift check reported no changes. The Task 12 handoff records the commands and output.
 
 - TDD evidence for the Task 9 preflight: the focused test first failed because `preflight_source_asset_workbook` did not exist, then passed after the minimal implementation.
 - Supplied-workbook read-only preflight: PASS (101 nonblank source rows including row 2 placeholder; 100 candidates; 70 distinct IDs; 22 duplicate groups / 30 extra rows; 100 missing criticality; 100 owner-review rows; owner values `ASSY`, `GRI`, `PUN`; 252 row-level issues; no workbook modification or asset import).
