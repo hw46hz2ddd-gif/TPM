@@ -175,7 +175,7 @@ def _read_workbook(uploaded_file: BinaryIO, filename: str):
         raise InvalidWorkbook(exc.reason, original_value=exc.original_value) from exc
 
 
-def _parse_year(value) -> int | None:
+def parse_commissioning_year(value: object) -> int | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -418,7 +418,7 @@ def _parse_sheet(workbook) -> tuple[list[dict], list[ImportIssue]]:
 
         year_cell = _cell_at(row, columns["commissioning_year"])
         raw_year = year_cell.value if year_cell is not None else None
-        year = _parse_year(raw_year)
+        year = parse_commissioning_year(raw_year)
         if year is None:
             row_issues.append(
                 _issue(row_number, "commissioning_year", raw_year, "投用年份必须是有效的正整数。")
