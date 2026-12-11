@@ -69,6 +69,58 @@ def with_macro_marker(content: bytes) -> bytes:
     return output.getvalue()
 
 
+def default_approval_rows() -> tuple[dict[str, object], ...]:
+    return (
+        {
+            "批准_Asset ID": "A-1",
+            "批准_父资产 ID": None,
+            "批准_设备名称": "Pump A",
+            "批准_型号": "M1",
+            "批准_制造商": "Maker A",
+            "批准_序列号": "SER-A",
+            "批准_投用日期": 2020,
+            "批准_关键度": "A",
+            "批准_个人责任人": "Li Wei",
+            "批准_位置": "L1",
+            "批准_描述": "Primary pump",
+            "批准_型号标记": "Mark A",
+            "批准_生产线": "Line A",
+            "批准_工序": "Cooling",
+            "审核备注": "Resolved duplicate source rows.",
+        },
+        {
+            "批准_Asset ID": "B-2",
+            "批准_父资产 ID": None,
+            "批准_设备名称": "Pump B",
+            "批准_型号": "M3",
+            "批准_制造商": "Maker B",
+            "批准_序列号": "SER-B",
+            "批准_投用日期": "2022",
+            "批准_关键度": "B",
+            "批准_个人责任人": "Zhang Min",
+            "批准_位置": "L3",
+            "批准_描述": "Backup pump",
+            "批准_型号标记": "Mark B",
+            "批准_生产线": "Line B",
+            "批准_工序": "Transfer",
+            "审核备注": "",
+        },
+    )
+
+
+def approved_copy(pristine: bytes, rows: tuple[dict[str, object], ...] | None = None) -> bytes:
+    values_by_row = rows or default_approval_rows()
+
+    def approve(workbook):
+        sheet = workbook[CONFIRMATION_SHEET]
+        columns = {cell.value: index for index, cell in enumerate(sheet[1], start=1)}
+        for row_number, values in enumerate(values_by_row, start=2):
+            for header, value in values.items():
+                sheet.cell(row_number, columns[header], value)
+
+    return edit_workbook(pristine, approve)
+
+
 class ReviewedAssetPreflightTests(TestCase):
     def preflight(self, pristine: bytes, reviewed: bytes):
         return preflight_reviewed_asset_workbook(
@@ -213,3 +265,154 @@ class ReviewedAssetPreflightTests(TestCase):
         for name, reviewed in cases:
             with self.subTest(name=name), self.assertRaises(InvalidWorkbook):
                 self.preflight(pristine, reviewed)
+
+    def test_complete_approvals_build_exact_current_model_projection(self):
+        pristine = remediation_workbook_bytes()
+        reviewed = approved_copy(pristine)
+        before = (
+            Asset.objects.count(),
+            AssetImportBatch.objects.count(),
+            AssetImportIssue.objects.count(),
+        )
+
+        with self.assertNumQueries(0):
+            result = self.preflight(pristine, reviewed)
+
+        self.assertTrue(result.ready_for_import_preview)
+        self.assertEqual([approval.normalized_id for approval in result.approvals], ["a-1", "b-2"])
+        first = result.approvals[0]
+        self.assertEqual(first.row_number, 2)
+        self.assertEqual(first.source_row_numbers, (3, 4))
+        self.assertTrue(first.is_duplicate)
+        self.assertEqual(first.asset_code, "A-1")
+        self.assertEqual(first.parent_asset_code, "")
+        self.assertEqual(first.name, "Pump A")
+        self.assertEqual(first.model, "M1")
+        self.assertEqual(first.manufacturer, "Maker A")
+        self.assertEqual(first.serial_number, "SER-A")
+        self.assertEqual(first.commissioning_value, 2020)
+        self.assertEqual(first.commissioning_year, 2020)
+        self.assertEqual(first.criticality, "A")
+        self.assertEqual(first.owner_name, "Li Wei")
+        self.assertEqual(first.location, "L1")
+        self.assertEqual(first.description, "Primary pump")
+        self.assertEqual(first.model_mark, "Mark A")
+        self.assertEqual(first.production_line, "Line A")
+        self.assertEqual(first.process, "Cooling")
+        self.assertEqual(first.review_note, "Resolved duplicate source rows.")
+        self.assertEqual(result.criticality_counts, (("A", 1), ("B", 1), ("C", 0)))
+        self.assertEqual(
+            first.import_values(),
+            ("A-1", "Pump A", "M1", "L1", 2020, "Li Wei", "Line A", "Cooling", "Maker A"),
+        )
+        self.assertEqual(
+            (
+                Asset.objects.count(),
+                AssetImportBatch.objects.count(),
+                AssetImportIssue.objects.count(),
+            ),
+            before,
+        )
+
+    def test_required_blank_duplicate_id_invalid_criticality_year_and_text_limits_block(self):
+        pristine = remediation_workbook_bytes()
+        rows = default_approval_rows()
+        rows[0]["批准_设备名称"] = "   "
+        rows[0]["批准_关键度"] = "D"
+        rows[0]["批准_投用日期"] = 0
+        rows[0]["批准_型号"] = "M" * 256
+        rows[1]["批准_Asset ID"] = " a-1 "
+
+        result = self.preflight(pristine, approved_copy(pristine, rows))
+
+        self.assertFalse(result.ready_for_import_preview)
+        fields = {issue.field_name for issue in result.issues}
+        self.assertTrue(
+            {"批准_设备名称", "批准_关键度", "批准_投用日期", "批准_型号", "批准_Asset ID"}
+            <= fields
+        )
+
+    def test_duplicate_source_group_requires_review_note(self):
+        pristine = remediation_workbook_bytes()
+        rows = default_approval_rows()
+        rows[0]["审核备注"] = ""
+
+        result = self.preflight(pristine, approved_copy(pristine, rows))
+
+        self.assertFalse(result.ready_for_import_preview)
+        self.assertTrue(any(issue.field_name == "审核备注" for issue in result.issues))
+
+    def test_blank_serial_requires_static_review_note(self):
+        pristine = remediation_workbook_bytes()
+        cases = (("blank", ""), ("whitespace", "   "), ("formula", "=1+1"))
+        for name, note in cases:
+            rows = default_approval_rows()
+            rows[0]["批准_序列号"] = ""
+            rows[0]["审核备注"] = note
+            with self.subTest(name=name):
+                result = self.preflight(pristine, approved_copy(pristine, rows))
+                self.assertFalse(result.ready_for_import_preview)
+                self.assertTrue(
+                    any(issue.field_name in {"批准_序列号", "审核备注"} for issue in result.issues)
+                )
+
+        rows = default_approval_rows()
+        rows[0]["批准_序列号"] = ""
+        rows[0]["审核备注"] = "Serial plate is missing; engineer accepted blank."
+        accepted = self.preflight(pristine, approved_copy(pristine, rows))
+        self.assertTrue(accepted.ready_for_import_preview)
+
+    def test_blank_parent_is_accepted_and_counted_without_self_reference(self):
+        pristine = remediation_workbook_bytes()
+
+        result = self.preflight(pristine, approved_copy(pristine))
+
+        self.assertTrue(result.ready_for_import_preview)
+        self.assertEqual(result.blank_parent_count, 2)
+        self.assertFalse(any(issue.field_name == "批准_父资产 ID" for issue in result.issues))
+
+    def test_parent_must_reference_approved_asset_and_cannot_self_reference_or_cycle(self):
+        pristine = remediation_workbook_bytes()
+        cases = (
+            ("unknown", "missing", ""),
+            ("self", "A-1", ""),
+            ("cycle", "B-2", "A-1"),
+        )
+        for name, first_parent, second_parent in cases:
+            rows = default_approval_rows()
+            rows[0]["批准_父资产 ID"] = first_parent
+            rows[1]["批准_父资产 ID"] = second_parent
+            with self.subTest(name=name):
+                result = self.preflight(pristine, approved_copy(pristine, rows))
+                self.assertFalse(result.ready_for_import_preview)
+                self.assertTrue(any(issue.field_name == "批准_父资产 ID" for issue in result.issues))
+
+    def test_formula_approval_cells_block_but_formula_like_static_text_is_preserved(self):
+        pristine = remediation_workbook_bytes()
+        formula_rows = default_approval_rows()
+        formula_rows[1]["批准_描述"] = "=1+1"
+
+        blocked = self.preflight(pristine, approved_copy(pristine, formula_rows))
+
+        self.assertFalse(blocked.ready_for_import_preview)
+        self.assertTrue(any("公式" in issue.reason for issue in blocked.issues))
+
+        static_rows = default_approval_rows()
+        static_rows[1]["批准_描述"] = "'=1+1"
+        accepted = self.preflight(pristine, approved_copy(pristine, static_rows))
+        self.assertTrue(accepted.ready_for_import_preview)
+        self.assertEqual(accepted.approvals[1].description, "'=1+1")
+
+    def test_accepted_serial_exception_is_counted_and_does_not_invent_a_value(self):
+        pristine = remediation_workbook_bytes()
+        rows = default_approval_rows()
+        rows[1]["批准_序列号"] = ""
+        rows[1]["审核备注"] = "No serial plate; approved as an explicit exception."
+
+        result = self.preflight(pristine, approved_copy(pristine, rows))
+
+        self.assertTrue(result.ready_for_import_preview)
+        self.assertEqual(result.blank_serial_count, 1)
+        self.assertEqual(result.approvals[1].serial_number, "")
+        self.assertEqual(len(result.accepted_exceptions), 1)
+        self.assertEqual(result.accepted_exceptions[0].field_name, "批准_序列号")
