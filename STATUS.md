@@ -1,6 +1,6 @@
 # Project Status
 
-Task 12's read-only checklist catalog preflight is merged and remains partial pending an authoritative static catalog. Task 9's read-only reviewed-workbook preflight is implemented and verified against the approved 70-asset pair; it generated a git-ignored import preview and did not authorize or execute a database import. Task 5 inputs remain deferred. Tasks 7 and 19 and production readiness remain open.
+Task 12's read-only checklist catalog preflight is merged and remains partial pending an authoritative static catalog. Task 9's read-only reviewed-workbook preflight is implemented and verified against the approved 70-asset pair; PR #11 is open for review, the generated import preview remains git-ignored, and no database import was authorized or executed. Task 5 inputs remain deferred. Tasks 7 and 19 and production readiness remain open.
 Last updated: 2026-12-11
 
 ## Current baseline
@@ -34,6 +34,7 @@ Last updated: 2026-12-11
 - Added a Task 9 remediation-workbook generator and generated the real review artifact locally at `artifacts/generated/TE_TPM_Database-remediation.xlsx` (git-ignored). Verification against the supplied workbook produced 70 confirmation rows and 52 duplicate-detail rows for the same 22 groups, left every approval/note field blank, found no formula cells, and left `Asset`, `AssetImportBatch`, and `AssetImportIssue` counts unchanged at zero. The artifact is a review input only; it is not an approved transformation or import.
 - Merged the Task 9 preflight through [PR #6](https://github.com/hw46hz2ddd-gif/TPM/pull/6) into `main` at `8e85c22`; its feature commit is `c391bc7` and its final status-document commit is `bf68393`. No production import or data remediation has been authorized.
 - Completed business review of a separate git-ignored Task 9 workbook copy on 2026-12-11. It contains 70 approved assets, explicit resolutions for all 22 duplicate-ID groups, criticality counts A=31/B=39/C=0, named owner and production line/process mappings, 70 intentionally blank parent IDs, and two blank serial numbers with review notes. Its SHA-256 is `5a9ad198d4eeed63ca79cdef5aac7a1eb6f654551b5aba5b2552f36a86762d36`; the pristine remediation workbook remains unchanged at `5038fe2810f2fd212e55f355d9a5d471f4313302d3f089162108024171fd9332`. The user selected a read-only preflight/normalized-preview approach; no database import is authorized.
+- Opened [PR #11](https://github.com/hw46hz2ddd-gif/TPM/pull/11) from `codex/task9-approved-remediation-preflight` at `8de389c`. It contains the paired-workbook provenance validator, approved-field validation, four-sheet preview/report renderer, atomic exclusive-output command, final whole-branch hardening fixes, and the verified 70-asset handoff. Review and merge remain pending.
 - [Task 5 身份输入确认表](docs/handoffs/2026-12-02-task-5-identity-input-request.md)已准备并按用户决定标记为暂定/延后。It collects identity-provider, stable-directory-identifier, role/scope, action-matrix, lifecycle, separation-of-duties, and audit inputs without selecting any production values; 实际填写与批准仍是生产身份和授权切片的前置。
 - [Task 5 平台与运维输入确认表](docs/handoffs/2026-12-04-task-5-platform-operations-input-request.md)已准备并按用户决定标记为暂定/延后。It covers production runtime support, dependency sourcing, upload/attachment security, deployment/network/TLS, capacity/performance, monitoring/support, retention/backup/recovery, and acceptance evidence without selecting production values; 实际填写与批准仍是生产部署和运维验收的前置。
 - [当前续接交接](docs/handoffs/2026-12-03-work-order-core-continuation-handoff.md)汇总已发布分支、PR、验证、阻塞和下一步决策；新会话从该文档开始。
@@ -41,7 +42,7 @@ Last updated: 2026-12-11
 
 ## Next task
 
-Task 9's reviewed-workbook preflight is implemented and verified for the exact approved 70-asset pair. The next Task 9 decision is separate: either expand the `Asset` model to preserve every approved field before import, or explicitly approve a controlled import design that accounts for the current model gaps. Do not import the preview or change database rows without that new design and authorization.
+Review and merge PR #11 without broadening its read-only boundary. After that, the next Task 9 decision is separate: either expand the `Asset` model to preserve every approved field before import, or explicitly approve a controlled import design that accounts for the current model gaps. Do not import the preview or change database rows without that new design and authorization.
 
 Task 12 needs an authoritative static catalog before any items can be consumed. The equipment engineer still needs to approve per-device task applicability and the specific cadence for applicable `other` items. Catalog persistence, maintenance/inspection plans, work-order generation, pages/APIs, permissions, reminders, factory calendar data and MES are outside this delivery. Select and approve a bounded follow-up before implementation.
 
