@@ -5,6 +5,7 @@ Last updated: 2026-12-11
 
 ## Current baseline
 
+- [Reviewed asset import preflight planning handoff](docs/handoffs/2026-12-11-reviewed-asset-import-preflight-planning-handoff.md) records the approved read-only design, committed five-task TDD plan, worktree and commits, real-workbook hashes/controls, verification, open execution-method decision, and continuing no-import boundary.
 - [Task 12 PR #10 handoff](docs/handoffs/2026-12-10-task-12-pr-10-handoff.md) records the open review branch, tested implementation head, PR status, continuation steps, and remaining authoritative-catalog decision.
 - [Task 12 checklist catalog handoff](docs/handoffs/2026-12-09-task-12-checklist-catalog-preflight-handoff.md) records the shared XLSX reader, the static catalog interface and the narrow formula-template exception. All four sheets were present. The 169 displayed rows lie inside array-formula ranges. Preflight found zero static candidates or items and reported 511 issues (507 formula-backed fields and four sheets without static candidates). The preflight issued no SQL. Asset, import-batch and import-issue counts stayed at `(0, 0, 0)`.
 
@@ -39,7 +40,7 @@ Last updated: 2026-12-11
 
 ## Next task
 
-Task 9 business review is complete. The next bounded slice is the read-only reviewed-workbook validation, normalized current-model projection, and preflight report described in the [reviewed asset import preflight design](docs/superpowers/specs/2026-12-11-reviewed-asset-import-preflight-design.md). The design requires user approval before implementation. This slice must keep database writes at zero; a future import still requires a separate design and authorization.
+Task 9 business review is complete. The user approved the [reviewed asset import preflight design](docs/superpowers/specs/2026-12-11-reviewed-asset-import-preflight-design.md), and the [five-task TDD implementation plan](docs/superpowers/plans/2026-12-11-reviewed-asset-import-preflight.md) is ready. Implementation has not started; the execution method remains to be selected. This slice must keep database writes at zero, and a future import still requires a separate design and authorization.
 
 Task 12 needs an authoritative static catalog before any items can be consumed. The equipment engineer still needs to approve per-device task applicability and the specific cadence for applicable `other` items. Catalog persistence, maintenance/inspection plans, work-order generation, pages/APIs, permissions, reminders, factory calendar data and MES are outside this delivery. Select and approve a bounded follow-up before implementation.
 
