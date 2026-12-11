@@ -5,6 +5,7 @@ Last updated: 2026-12-10
 
 ## Current baseline
 
+- [Task 12 PR #10 handoff](docs/handoffs/2026-12-10-task-12-pr-10-handoff.md) records the open review branch, tested implementation head, PR status, continuation steps, and remaining authoritative-catalog decision.
 - [Task 12 checklist catalog handoff](docs/handoffs/2026-12-09-task-12-checklist-catalog-preflight-handoff.md) records the shared XLSX reader, the static catalog interface and the narrow formula-template exception. All four sheets were present. The 169 displayed rows lie inside array-formula ranges. Preflight found zero static candidates or items and reported 511 issues (507 formula-backed fields and four sheets without static candidates). The preflight issued no SQL. Asset, import-batch and import-issue counts stayed at `(0, 0, 0)`.
 
 - Cloned the user-selected public repository `hw46hz2ddd-gif/TPM` on branch `main`.
