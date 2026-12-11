@@ -225,18 +225,20 @@ def _sheet_candidates(
         cells = tuple(row.get(column) for column in catalog_columns)
         if all(_is_blank(cell) for cell in cells):
             continue
-        cells = tuple(
-            coverage[column][1]
-            if cell is not None and column in coverage and row_number <= coverage[column][0]
-            else cell
+        # An adjacent array template can store only its anchor. Check the
+        # formula coverage of all three positions even when caches are absent.
+        covered_cells = tuple(
+            coverage[column][1] if column in coverage and row_number <= coverage[column][0] else cell
             for column, cell in zip(catalog_columns, cells, strict=True)
         )
-        if row_number == header_row + 1 and all(cell is not None and cell.data_type == "f" for cell in cells):
+        if row_number == header_row + 1 and all(
+            cell is not None and cell.data_type == "f" for cell in covered_cells
+        ):
             continue
 
         valid = True
-        for field_name, cell in zip(REQUIRED_HEADERS, cells, strict=True):
-            issue = _field_issue(cell, field_name)
+        for field_name, cell, covered in zip(REQUIRED_HEADERS, cells, covered_cells, strict=True):
+            issue = _field_issue(covered if cell is not None else None, field_name)
             if issue is not None:
                 issues.append(ChecklistCatalogIssue(sheet.title, row_number, field_name, *issue))
                 valid = False

@@ -57,6 +57,19 @@ def checklist_workbook_bytes():
 
 
 class ChecklistCatalogPreflightTests(TestCase):
+    def test_skips_adjacent_array_template_with_only_its_anchor_stored(self):
+        result = preflight_rows({"Daily": [
+            HEADERS,
+            (ArrayFormula("A2:C2", '="模板"'),),
+            ("D-1", "检查护罩", "Maintenance"),
+        ]})
+
+        self.assertEqual([(i.row_number, i.field_name, i.reason) for i in result.issues], [])
+        self.assertTrue(result.is_valid)
+        self.assertEqual(result.candidates, result.items)
+        self.assertEqual([item.task_id for item in result.items], ["D-1", "Weekly", "Monthly", "Other"])
+        self.assertEqual(result.items[0].source_row_number, 3)
+
     def test_rejects_cached_members_through_the_end_of_an_array_formula(self):
         result = preflight_rows({"Daily": [
             HEADERS,
