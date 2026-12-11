@@ -1,10 +1,11 @@
 # Project Status
 
-Task 12's read-only checklist catalog preflight is merged and remains partial pending an authoritative static catalog. Task 9's 70-asset remediation workbook has completed business review; the selected next slice is a read-only reviewed-workbook import preflight, not a database import. Task 5 inputs remain deferred. Tasks 7 and 19 and production readiness remain open.
+Task 12's read-only checklist catalog preflight is merged and remains partial pending an authoritative static catalog. Task 9's read-only reviewed-workbook preflight is implemented and verified against the approved 70-asset pair; it generated a git-ignored import preview and did not authorize or execute a database import. Task 5 inputs remain deferred. Tasks 7 and 19 and production readiness remain open.
 Last updated: 2026-12-11
 
 ## Current baseline
 
+- [Reviewed asset import preflight handoff](docs/handoffs/2026-12-11-reviewed-asset-import-preflight-handoff.md) records the implemented paired-workbook validator, four-sheet preview, atomic command, real input/output hashes and controls, zero-ORM evidence, local PostgreSQL limitation, and the continuing separate model/import authorization gate.
 - [Reviewed asset import preflight planning handoff](docs/handoffs/2026-12-11-reviewed-asset-import-preflight-planning-handoff.md) records the approved read-only design, committed five-task TDD plan, worktree and commits, real-workbook hashes/controls, verification, open execution-method decision, and continuing no-import boundary.
 - [Task 12 PR #10 handoff](docs/handoffs/2026-12-10-task-12-pr-10-handoff.md) records the open review branch, tested implementation head, PR status, continuation steps, and remaining authoritative-catalog decision.
 - [Task 12 checklist catalog handoff](docs/handoffs/2026-12-09-task-12-checklist-catalog-preflight-handoff.md) records the shared XLSX reader, the static catalog interface and the narrow formula-template exception. All four sheets were present. The 169 displayed rows lie inside array-formula ranges. Preflight found zero static candidates or items and reported 511 issues (507 formula-backed fields and four sheets without static candidates). The preflight issued no SQL. Asset, import-batch and import-issue counts stayed at `(0, 0, 0)`.
@@ -40,7 +41,7 @@ Last updated: 2026-12-11
 
 ## Next task
 
-Task 9 business review is complete. The user approved the [reviewed asset import preflight design](docs/superpowers/specs/2026-12-11-reviewed-asset-import-preflight-design.md), and the [five-task TDD implementation plan](docs/superpowers/plans/2026-12-11-reviewed-asset-import-preflight.md) is ready. Implementation has not started; the execution method remains to be selected. This slice must keep database writes at zero, and a future import still requires a separate design and authorization.
+Task 9's reviewed-workbook preflight is implemented and verified for the exact approved 70-asset pair. The next Task 9 decision is separate: either expand the `Asset` model to preserve every approved field before import, or explicitly approve a controlled import design that accounts for the current model gaps. Do not import the preview or change database rows without that new design and authorization.
 
 Task 12 needs an authoritative static catalog before any items can be consumed. The equipment engineer still needs to approve per-device task applicability and the specific cadence for applicable `other` items. Catalog persistence, maintenance/inspection plans, work-order generation, pages/APIs, permissions, reminders, factory calendar data and MES are outside this delivery. Select and approve a bounded follow-up before implementation.
 
@@ -81,12 +82,16 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 - A performed checklist item with an abnormal result still counts as completed; require an exception description and create a linked rectification/repair work order. The original order may proceed to acceptance while the follow-up is tracked separately from valid failure events.
 - Maintenance frequency types and all upcoming-due reminder defaults are approved. Calendar recurrences advance from actual maintenance execution completion, independent of acceptance time; non-working due dates move to the next factory working day. Calendar work orders generate on the due date; dual triggers generate once when either arrives first; only one open work order is allowed per equipment/task. The grace period is 5 factory working days. Actual factory calendar data, MES mapping, device-specific intervals/conditions, and checklist applicability must still be supplied.
 - IT must confirm supported Python/Django/PostgreSQL versions, package source policy, and attachment security/storage limits before deployment.
-- The supplied `TE_TPM_Database.xlsx` and pristine remediation workbook remain source evidence, not approved import files. A separate reviewed copy now resolves all 22 duplicate-ID groups and supplies the approved 70-asset fields, but it has not passed the proposed controlled import preflight and is not authorized for database import. Duplicate rows remain evidence for one asset, not additional devices. The initial ~80-device target may be revisited for later expansion.
+- The supplied `TE_TPM_Database.xlsx` and pristine remediation workbook remain source evidence, not approved import files. The reviewed copy passed the read-only preflight and produced a normalized local preview for 70 assets, but neither workbook nor the preview is authorized for database import. Duplicate rows remain evidence for one asset, not additional devices. The initial ~80-device target may be revisited for later expansion.
 - A provisional 80-row list that counted repeated Asset IDs is superseded and must not be imported as an 80-device pilot. The approved scope remains 70 unique Asset IDs. No current-model projection or future importer may silently discard approved fields that the existing `Asset` model cannot store.
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
 
+- Real reviewed-asset preflight: PASS for the fixed input hashes `5038fe2810f2fd212e55f355d9a5d471f4313302d3f089162108024171fd9332` and `5a9ad198d4eeed63ca79cdef5aac7a1eb6f654551b5aba5b2552f36a86762d36`; output SHA-256 `916eb190f20811284270467c58da93da190e2f4f7bac95b415957e1205cfc9bd`.
+- Real preview controls: PASS (70 preview rows, 70 full approved rows, 22 resolved duplicate groups, A/B/C `31/39/0`, 70 blank parents, two accepted blank-serial exceptions, zero blockers, zero formulas, ignored output path `artifacts/generated/TE_TPM_Database-import-preview.xlsx`).
+- Database boundary: the real command completed under `config.test_settings` without a database schema; command tests assert zero queries and unchanged asset/import counts. The local PostgreSQL service at `127.0.0.1:5432` was unavailable, so a persistent development-database before/after count could not be read. No database import was executed.
+- Reviewed-preflight completion verification: PASS (243 Django tests; system check `0 silenced`; migration drift `No changes detected`; `git diff --check`; `./scripts/codex-check`).
 - The corrected Task 12 implementation was verified at `2e81b78` in the implementation clone. The 16 catalog/shared-reader tests, 55 asset regressions and all 215 Django tests passed. System check reported zero issues and migration drift check reported no changes. The Task 12 handoff records the commands and output.
 
 - TDD evidence for the Task 9 preflight: the focused test first failed because `preflight_source_asset_workbook` did not exist, then passed after the minimal implementation.
