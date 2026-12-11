@@ -1,9 +1,12 @@
 # Project Status
 
-Status: PR #6 merged into `main` at `8e85c22`; equipment register, Task 7A current-model data dictionary, Task 18A/18B/18C work-order guards, Task 19A internal failure metrics, the P2 period-endpoint type guard, both Task 5 input templates, and the Task 9 source-workbook read-only preflight are integrated; the Task 9 remediation-workbook generator and real-data review artifact are complete on the current local branch, without importing equipment data; Task 5 identity and platform/operations inputs are explicitly tentative/deferred and remain unapproved; Task 7 overall, Task 9 business approval/controlled import, Task 19 overall, and production readiness remain open
-Last updated: 2026-12-07
+Task 12 is partial. This branch delivers the read-only checklist catalog preflight. Task 9's remediation generator is in the branch base at PR #8 (`c37d70e`), and the review workbook still needs business approval. Task 5 inputs remain deferred. Tasks 7 and 19 and production readiness remain open.
+Last updated: 2026-12-10
 
 ## Current baseline
+
+- [Task 12 PR #10 handoff](docs/handoffs/2026-12-10-task-12-pr-10-handoff.md) records the open review branch, tested implementation head, PR status, continuation steps, and remaining authoritative-catalog decision.
+- [Task 12 checklist catalog handoff](docs/handoffs/2026-12-09-task-12-checklist-catalog-preflight-handoff.md) records the shared XLSX reader, the static catalog interface and the narrow formula-template exception. All four sheets were present. The 169 displayed rows lie inside array-formula ranges. Preflight found zero static candidates or items and reported 511 issues (507 formula-backed fields and four sheets without static candidates). The preflight issued no SQL. Asset, import-batch and import-issue counts stayed at `(0, 0, 0)`.
 
 - Cloned the user-selected public repository `hw46hz2ddd-gif/TPM` on branch `main`.
 - At clone time the remote contained only `README.md` and `LICENSE`; the project baseline and equipment-register slice have since been added and synchronized to `origin/main`.
@@ -35,7 +38,9 @@ Last updated: 2026-12-07
 
 ## Next task
 
-The Task 9 source-workbook preflight is merged through PR #6, and the remediation generator plus real review artifact are complete on the current local branch. The next data step is equipment-engineer review of `artifacts/generated/TE_TPM_Database-remediation.xlsx`: resolve the 22 duplicate-ID groups without automatic canonical selection; approve criticality, named personal owners, production line/process, and other confirmed fields for all 70 candidates; and record review notes where needed. The completed review workbook still requires a separately approved controlled transformation/import slice; do not import either the source workbook or the review workbook directly.
+Task 9 remains the next business-data step. The equipment engineer must review the generated workbook identified in the [Task 9 handoff](docs/handoffs/2026-12-07-task-9-remediation-workbook-handoff.md), resolve the 22 duplicate-ID groups and approve criticality, named owners, production line/process and other confirmed fields for the 70 candidates. A separate decision is required before any controlled transformation or import.
+
+Task 12 needs an authoritative static catalog before any items can be consumed. The equipment engineer still needs to approve per-device task applicability and the specific cadence for applicable `other` items. Catalog persistence, maintenance/inspection plans, work-order generation, pages/APIs, permissions, reminders, factory calendar data and MES are outside this delivery. Select and approve a bounded follow-up before implementation.
 
 Task 5 identity and platform/operations inputs remain tentative/deferred at user direction. Resume those inputs only when the user and factory stakeholders are ready; until approved, do not infer production roles, identity-provider behavior, runtime versions, network/TLS settings, capacity targets, or backup/recovery values.
 
@@ -79,6 +84,8 @@ In parallel, business and IT still need to provide the approved 70-candidate ass
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- The corrected Task 12 implementation was verified at `2e81b78` in the implementation clone. The 16 catalog/shared-reader tests, 55 asset regressions and all 215 Django tests passed. System check reported zero issues and migration drift check reported no changes. The Task 12 handoff records the commands and output.
 
 - TDD evidence for the Task 9 preflight: the focused test first failed because `preflight_source_asset_workbook` did not exist, then passed after the minimal implementation.
 - Supplied-workbook read-only preflight: PASS (101 nonblank source rows including row 2 placeholder; 100 candidates; 70 distinct IDs; 22 duplicate groups / 30 extra rows; 100 missing criticality; 100 owner-review rows; owner values `ASSY`, `GRI`, `PUN`; 252 row-level issues; no workbook modification or asset import).
