@@ -1,4 +1,5 @@
 import io
+import hashlib
 
 from apps.assets.services.imports import CHINESE_HEADERS, InvalidWorkbook
 from apps.assets.services.reviewed_asset_preflight import ReviewedAssetPreflight
@@ -33,34 +34,42 @@ FULL_APPROVAL_HEADERS = (
 ISSUE_HEADERS = ("类型", "源行", "Asset ID", "字段", "原值", "原因")
 
 
-def _append_literal_row(sheet, values) -> None:
-    safe_values = tuple(_safe_value(value) for value in values)
-    if any(isinstance(value, str) and len(value) > 32_767 for value in safe_values):
-        raise InvalidWorkbook("预检工作簿单元格文本超过 Excel 32,767 字符上限。")
+def _append_literal_row(sheet, values, *, allow_oversized_marker: bool = False) -> None:
+    safe_values = []
+    for value in values:
+        safe_value = _safe_value(_literal_scalar(value))
+        if isinstance(safe_value, str) and len(safe_value) > 32_767:
+            if not allow_oversized_marker:
+                raise InvalidWorkbook("预检工作簿单元格文本超过 Excel 32,767 字符上限。")
+            digest = hashlib.sha256(safe_value.encode("utf-8")).hexdigest()
+            safe_value = f"[超长文本未写入：{len(safe_value)} 字符；SHA-256: {digest}]"
+        safe_values.append(safe_value)
+    safe_values = tuple(safe_values)
     sheet.append(safe_values)
 
 
+def _literal_scalar(value):
+    text = getattr(value, "text", None)
+    if isinstance(text, str):
+        return text
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    from datetime import date, datetime, time, timedelta
+
+    if isinstance(value, (date, datetime, time, timedelta)):
+        return value
+    return f"[非字面量对象: {type(value).__name__}]"
+
+
 def _approval_values(approval) -> tuple[object, ...]:
+    raw_values = approval.raw_approval_values
     return (
         approval.normalized_id,
         "\n".join(str(row_number) for row_number in approval.source_row_numbers),
         "是" if approval.is_duplicate else "否",
-        approval.asset_code,
-        approval.parent_asset_code,
-        approval.name,
-        approval.model,
-        approval.manufacturer,
-        approval.serial_number,
-        approval.commissioning_value,
+        *raw_values[:7],
         approval.commissioning_year,
-        approval.criticality,
-        approval.owner_name,
-        approval.location,
-        approval.description,
-        approval.model_mark,
-        approval.production_line,
-        approval.process,
-        approval.review_note,
+        *raw_values[7:],
     )
 
 
@@ -105,6 +114,7 @@ def build_reviewed_asset_import_preview(result: ReviewedAssetPreflight) -> bytes
     from openpyxl import Workbook
 
     workbook = Workbook()
+    blocked = not result.ready_for_import_preview
     try:
         preview = workbook.active
         preview.title = IMPORT_PREVIEW_SHEET
@@ -116,11 +126,15 @@ def build_reviewed_asset_import_preview(result: ReviewedAssetPreflight) -> bytes
         full = workbook.create_sheet(FULL_APPROVAL_SHEET)
         _append_literal_row(full, FULL_APPROVAL_HEADERS)
         for approval in result.approvals:
-            _append_literal_row(full, _approval_values(approval))
+            _append_literal_row(
+                full,
+                _approval_values(approval),
+                allow_oversized_marker=blocked,
+            )
 
         summary = workbook.create_sheet(PREFLIGHT_SUMMARY_SHEET)
         for row in _summary_rows(result):
-            _append_literal_row(summary, row)
+            _append_literal_row(summary, row, allow_oversized_marker=blocked)
 
         issues = workbook.create_sheet(PREFLIGHT_ISSUES_SHEET)
         _append_literal_row(issues, ISSUE_HEADERS)
@@ -135,6 +149,7 @@ def build_reviewed_asset_import_preview(result: ReviewedAssetPreflight) -> bytes
                     issue.original_value,
                     issue.reason,
                 ),
+                allow_oversized_marker=blocked,
             )
 
         _format_sheets(workbook)

@@ -47,7 +47,7 @@ Both hashes were recalculated immediately before the real command and matched th
 ## Generated local artifact
 
 - Ignored path: `artifacts/generated/TE_TPM_Database-import-preview.xlsx`
-- SHA-256: `916eb190f20811284270467c58da93da190e2f4f7bac95b415957e1205cfc9bd`
+- SHA-256: `d56ecbc313ff754a07a72a5b0ab65ebea1e2a7781b9afd695805b8026eebb7e5`
 - Git status: ignored by `/artifacts/generated/`; never staged or committed
 - Sheets: `导入预览`, `完整批准资产`, `预检摘要`, `预检问题`
 
@@ -93,16 +93,18 @@ Result: `Created import preview:` with the absolute ignored output path. The fir
 Bounded reopen verification printed:
 
 ```text
-{'preview_rows': 70, 'full_rows': 70, 'issues': 0, 'criticality': [31, 39, 0], 'blank_parents': 70, 'serial_exceptions': 2, 'formulas': 0, 'sha256': '916eb190f20811284270467c58da93da190e2f4f7bac95b415957e1205cfc9bd'}
+{'preview_rows': 70, 'full_rows': 70, 'issues': 0, 'criticality': [31, 39, 0], 'blank_parents': 70, 'serial_exceptions': 2, 'formulas': 0, 'sha256': 'd56ecbc313ff754a07a72a5b0ab65ebea1e2a7781b9afd695805b8026eebb7e5'}
 ```
 
 Completion verification:
 
-- full Django suite: 243 tests passed;
+- full Django suite: 252 tests passed;
 - Django system check: no issues (`0 silenced`);
 - migration drift: `No changes detected`;
 - `git diff --check`: passed;
 - `./scripts/codex-check`: passed.
+
+The required fresh whole-branch review initially found Important gaps around pristine-role validation, supplementary evidence columns, workbook-link/formula/lazy-read safety, formula-object rendering, serialized projection uniqueness/length, exact approval-value preservation, sparse rows, blocked-report controls, and command-level zero-query evidence. One TDD fix pass added regressions for each and the full suite and real 70-asset verification were rerun. No Critical or Important finding remains open from that review; deferred Minor findings are listed in the execution ledger and final delivery summary.
 
 ## Current-model gaps preserved in the preview
 

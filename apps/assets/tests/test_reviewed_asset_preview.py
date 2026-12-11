@@ -3,14 +3,20 @@ from dataclasses import replace
 
 from django.test import TestCase
 from openpyxl import load_workbook
+from openpyxl.worksheet.formula import ArrayFormula
 
 from apps.assets.models import Asset, AssetImportBatch, AssetImportIssue
-from apps.assets.services.reviewed_asset_preflight import preflight_reviewed_asset_workbook
+from apps.assets.services.reviewed_asset_preflight import (
+    ReviewedAssetIssue,
+    preflight_reviewed_asset_workbook,
+)
 from apps.assets.services.reviewed_asset_preview import build_reviewed_asset_import_preview
 from apps.assets.services.imports import InvalidWorkbook
+from apps.assets.services.source_remediation import CONFIRMATION_SHEET
 from apps.assets.tests.test_reviewed_asset_preflight import (
     approved_copy,
     default_approval_rows,
+    edit_workbook,
     remediation_workbook_bytes,
     reviewed_copy,
 )
@@ -165,7 +171,13 @@ class ReviewedAssetPreviewTests(TestCase):
 
     def test_preview_preserves_formula_like_text_as_literal_without_formulas(self):
         result = approved_result()
-        changed_approval = replace(result.approvals[1], description="=not-a-formula")
+        raw_values = list(result.approvals[1].raw_approval_values)
+        raw_values[10] = "=not-a-formula"
+        changed_approval = replace(
+            result.approvals[1],
+            description="=not-a-formula",
+            raw_approval_values=tuple(raw_values),
+        )
         changed_result = replace(result, approvals=(result.approvals[0], changed_approval))
 
         workbook = load_workbook(
@@ -204,8 +216,77 @@ class ReviewedAssetPreviewTests(TestCase):
 
     def test_preview_rejects_cell_text_over_excel_limit(self):
         result = approved_result()
-        oversized = replace(result.approvals[1], description="=" + "A" * 32_766)
+        oversized_value = "=" + "A" * 32_766
+        raw_values = list(result.approvals[1].raw_approval_values)
+        raw_values[10] = oversized_value
+        oversized = replace(
+            result.approvals[1],
+            description=oversized_value,
+            raw_approval_values=tuple(raw_values),
+        )
         changed_result = replace(result, approvals=(result.approvals[0], oversized))
 
         with self.assertRaisesRegex(InvalidWorkbook, "32,767"):
             build_reviewed_asset_import_preview(changed_result)
+
+    def test_blocked_report_never_serializes_formula_objects_as_formulas(self):
+        pristine = remediation_workbook_bytes()
+        reviewed = approved_copy(pristine)
+
+        def add_array_formula(workbook):
+            sheet = workbook[CONFIRMATION_SHEET]
+            columns = {cell.value: index for index, cell in enumerate(sheet[1], start=1)}
+            cell = sheet.cell(2, columns["批准_投用日期"])
+            cell.value = ArrayFormula(ref=cell.coordinate, text="=1+1")
+
+        reviewed = edit_workbook(reviewed, add_array_formula)
+        result = preflight_reviewed_asset_workbook(
+            io.BytesIO(pristine),
+            io.BytesIO(reviewed),
+            pristine_filename="pristine.xlsx",
+            reviewed_filename="reviewed.xlsx",
+        )
+        self.assertFalse(result.ready_for_import_preview)
+
+        workbook = load_workbook(io.BytesIO(build_reviewed_asset_import_preview(result)), data_only=False)
+        self.addCleanup(workbook.close)
+        self.assertFalse(
+            any(
+                cell.data_type == "f"
+                for sheet in workbook
+                for row in sheet.iter_rows()
+                for cell in row
+            )
+        )
+
+    def test_full_approval_sheet_preserves_original_whitespace(self):
+        rows = default_approval_rows()
+        rows[1]["批准_描述"] = "  line one\nline two  "
+        rows[1]["审核备注"] = "  keep this exact note  "
+        result = approved_result(rows)
+
+        workbook = load_workbook(io.BytesIO(build_reviewed_asset_import_preview(result)), data_only=False)
+        self.addCleanup(workbook.close)
+        _, full_rows = workbook_records(workbook["完整批准资产"])
+
+        self.assertEqual(full_rows[1]["批准_描述"], "  line one\nline two  ")
+        self.assertEqual(full_rows[1]["审核备注"], "  keep this exact note  ")
+
+    def test_blocked_report_replaces_unserializable_oversized_cells_with_audit_marker(self):
+        result = approved_result()
+        oversized_value = "=" + "A" * 32_766
+        raw_values = list(result.approvals[1].raw_approval_values)
+        raw_values[10] = oversized_value
+        oversized = replace(
+            result.approvals[1],
+            description=oversized_value,
+            raw_approval_values=tuple(raw_values),
+        )
+        issue = ReviewedAssetIssue(3, "B-2", "批准_描述", oversized_value, "序列化后超过上限。")
+        blocked = replace(result, approvals=(result.approvals[0], oversized), issues=(issue,))
+
+        workbook = load_workbook(io.BytesIO(build_reviewed_asset_import_preview(blocked)), data_only=False)
+        self.addCleanup(workbook.close)
+        _, full_rows = workbook_records(workbook["完整批准资产"])
+        self.assertIn("SHA-256", full_rows[1]["批准_描述"])
+        self.assertEqual(workbook["导入预览"].max_row, 1)

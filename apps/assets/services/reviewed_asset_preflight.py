@@ -5,11 +5,13 @@ from typing import BinaryIO
 
 from apps.assets.services.imports import InvalidWorkbook, parse_commissioning_year
 from apps.assets.services.source_remediation import (
+    APPROVAL_HEADERS,
     CONFIRMATION_HEADERS,
     CONFIRMATION_SHEET,
     DUPLICATE_HEADERS,
     DUPLICATE_SHEET,
     SUMMARY_SHEET,
+    _safe_value,
 )
 from apps.common.workbooks import WorkbookReadError, open_xlsx_workbook
 
@@ -54,6 +56,7 @@ class ReviewedAssetApproval:
     production_line: str
     process: str
     review_note: str
+    raw_approval_values: tuple[object, ...]
 
     def import_values(self) -> tuple[object, ...]:
         return (
@@ -123,8 +126,25 @@ def _open(content: bytes, filename: str):
 
 
 def _stored_rows(sheet):
-    sheet.reset_dimensions()
-    return tuple(tuple(row) for row in sheet.iter_rows())
+    from openpyxl.worksheet._reader import WorkSheetParser
+
+    rows = []
+    with sheet._get_source() as source:
+        parser = WorkSheetParser(
+            source,
+            sheet._shared_strings,
+            data_only=sheet.parent.data_only,
+            epoch=sheet.parent.epoch,
+            date_formats=sheet.parent._date_formats,
+            timedelta_formats=sheet.parent._timedelta_formats,
+        )
+        for _row_number, stored_cells in parser.parse():
+            if not stored_cells:
+                rows.append(())
+                continue
+            max_column = max(cell["column"] for cell in stored_cells)
+            rows.append(sheet._get_row(stored_cells, 1, max_column, False))
+    return tuple(rows)
 
 
 def _text(value: object) -> str:
@@ -141,7 +161,29 @@ def _source_rows(value: object) -> tuple[int, ...]:
     return tuple(rows)
 
 
-def _approval_from_row(row_number: int, values: dict[str, object]) -> ReviewedAssetApproval:
+def _literal_cell_value(cell) -> object:
+    if cell is None:
+        return None
+    value = cell.value
+    if cell.data_type != "f":
+        return value
+    text = getattr(value, "text", None)
+    if isinstance(text, str):
+        return text
+    if isinstance(value, str):
+        return value
+    return f"[公式对象: {type(value).__name__}]"
+
+
+def _approval_from_row(row_number: int, cells_by_header: dict[str, object]) -> ReviewedAssetApproval:
+    raw_values = tuple(
+        _literal_cell_value(cells_by_header.get(header))
+        for header in APPROVAL_HEADERS
+    )
+    values = {
+        header: _literal_cell_value(cell)
+        for header, cell in cells_by_header.items()
+    }
     fields = {
         target: values.get(header)
         for header, target in _APPROVAL_FIELDS.items()
@@ -167,6 +209,7 @@ def _approval_from_row(row_number: int, values: dict[str, object]) -> ReviewedAs
         production_line=_text(fields["production_line"]),
         process=_text(fields["process"]),
         review_note=_text(fields["review_note"]),
+        raw_approval_values=raw_values,
     )
 
 
@@ -178,6 +221,13 @@ def _row_asset_id(row) -> str:
     if not row:
         return ""
     return _text(row[0].value)
+
+
+def _row_number(row, fallback: int) -> int:
+    for cell in row:
+        if getattr(cell, "row", None) is not None:
+            return cell.row
+    return fallback
 
 
 def _compare_evidence(
@@ -195,6 +245,18 @@ def _compare_evidence(
     for offset in range(common_count):
         pristine_row = pristine_data[offset]
         reviewed_row = reviewed_data[offset]
+        pristine_row_number = _row_number(pristine_row, offset + 2)
+        reviewed_row_number = _row_number(reviewed_row, offset + 2)
+        if pristine_row_number != reviewed_row_number:
+            issues.append(
+                ReviewedAssetIssue(
+                    row_number=reviewed_row_number,
+                    asset_id=_row_asset_id(reviewed_row),
+                    field_name=sheet_name,
+                    original_value=str(reviewed_row_number),
+                    reason="源证据行坐标与原始整改表不一致。",
+                )
+            )
         for column_index in range(column_count):
             pristine_cell = pristine_row[column_index] if column_index < len(pristine_row) else None
             reviewed_cell = reviewed_row[column_index] if column_index < len(reviewed_row) else None
@@ -209,9 +271,9 @@ def _compare_evidence(
             reviewed_value = reviewed_cell.value if reviewed_cell is not None else None
             issues.append(
                 ReviewedAssetIssue(
-                    row_number=offset + 2,
+                    row_number=reviewed_row_number,
                     asset_id=_row_asset_id(reviewed_row),
-                    field_name=f"{sheet_name}!{headers[column_index]}",
+                    field_name=f"{sheet_name}!{headers[column_index] if column_index < len(headers) else f'列{column_index + 1}'}",
                     original_value="" if reviewed_value is None else str(reviewed_value),
                     reason="源证据单元格与原始整改表不一致（包括存储类型或公式类型）。",
                 )
@@ -219,7 +281,7 @@ def _compare_evidence(
     for offset in range(common_count, len(pristine_data)):
         issues.append(
             ReviewedAssetIssue(
-                row_number=offset + 2,
+                row_number=_row_number(pristine_data[offset], offset + 2),
                 asset_id=_row_asset_id(pristine_data[offset]),
                 field_name=sheet_name,
                 original_value="",
@@ -229,7 +291,7 @@ def _compare_evidence(
     for offset in range(common_count, len(reviewed_data)):
         issues.append(
             ReviewedAssetIssue(
-                row_number=offset + 2,
+                row_number=_row_number(reviewed_data[offset], offset + 2),
                 asset_id=_row_asset_id(reviewed_data[offset]),
                 field_name=sheet_name,
                 original_value="",
@@ -272,6 +334,7 @@ def _approval_issues(
     issues = []
     accepted_exceptions = []
     seen_ids: set[str] = set()
+    seen_serialized_ids: set[str] = set()
     for approval in approvals:
         for attribute, label in _REQUIRED_APPROVALS:
             value = getattr(approval, attribute)
@@ -298,6 +361,20 @@ def _approval_issues(
                     )
                 )
             seen_ids.add(normalized_asset_id)
+        serialized_asset_id = _safe_value(approval.asset_code)
+        serialized_id_key = serialized_asset_id.strip().casefold()
+        if serialized_id_key:
+            if serialized_id_key in seen_serialized_ids:
+                issues.append(
+                    ReviewedAssetIssue(
+                        approval.row_number,
+                        approval.asset_code,
+                        "批准_Asset ID",
+                        approval.asset_code,
+                        "批准 Asset ID 序列化为 Excel 字面量后必须仍然唯一。",
+                    )
+                )
+            seen_serialized_ids.add(serialized_id_key)
         if approval.criticality and approval.criticality not in {"A", "B", "C"}:
             issues.append(
                 ReviewedAssetIssue(
@@ -320,19 +397,20 @@ def _approval_issues(
             )
         for attribute, label in _CURRENT_MODEL_TEXT:
             value = getattr(approval, attribute)
-            if len(value) > 255:
+            serialized_value = _safe_value(value)
+            if len(serialized_value) > 255:
                 issues.append(
                     ReviewedAssetIssue(
                         approval.row_number,
                         approval.asset_code,
                         label,
                         value,
-                        "当前设备模型字段最多允许 255 个字符。",
+                        "当前设备模型字段序列化后最多允许 255 个字符。",
                     )
                 )
-        for label, attribute in _APPROVAL_FIELDS.items():
-            value = getattr(approval, attribute)
-            if isinstance(value, str) and len(value) > 32_767:
+        for label, value in zip(APPROVAL_HEADERS, approval.raw_approval_values):
+            serialized_value = _safe_value(value)
+            if isinstance(serialized_value, str) and len(serialized_value) > 32_767:
                 issues.append(
                     ReviewedAssetIssue(
                         approval.row_number,
@@ -452,7 +530,8 @@ def _formula_issues(rows) -> tuple[list[ReviewedAssetIssue], set[tuple[int, str]
     headers = tuple(cell.value for cell in rows[0])
     formula_issues = []
     formula_fields = set()
-    for row_number, row in enumerate(rows[1:], start=2):
+    for fallback_row_number, row in enumerate(rows[1:], start=2):
+        row_number = _row_number(row, fallback_row_number)
         row_values = dict(zip(headers, (cell.value for cell in row)))
         asset_id = _text(row_values.get("批准_Asset ID") or row_values.get("规范化 ID"))
         for column_index, header in enumerate(headers):
@@ -472,6 +551,45 @@ def _formula_issues(rows) -> tuple[list[ReviewedAssetIssue], set[tuple[int, str]
                 )
             )
     return formula_issues, formula_fields
+
+
+def _contains_value(cell) -> bool:
+    value = _literal_cell_value(cell)
+    return value is not None and (not isinstance(value, str) or bool(value.strip()))
+
+
+def _validate_workbook_role(
+    workbook,
+    *,
+    filename: str,
+    is_pristine: bool,
+    summary_rows,
+    confirmation_rows,
+    duplicate_rows,
+) -> None:
+    if getattr(workbook, "_external_links", ()):
+        raise InvalidWorkbook("整改工作簿不接受外部链接。", original_value=filename)
+    for rows, sheet_name, allowed_formula_start in (
+        (summary_rows, SUMMARY_SHEET, None),
+        (confirmation_rows, CONFIRMATION_SHEET, None if is_pristine else 16),
+        (duplicate_rows, DUPLICATE_SHEET, None),
+    ):
+        for row in rows:
+            for column_index, cell in enumerate(row):
+                if cell.data_type == "f" and (
+                    allowed_formula_start is None or column_index < allowed_formula_start
+                ):
+                    raise InvalidWorkbook(
+                        f"{sheet_name} 不接受公式单元格。",
+                        original_value=filename,
+                    )
+    if is_pristine:
+        for row in confirmation_rows[1:]:
+            if any(_contains_value(cell) for cell in row[16:]):
+                raise InvalidWorkbook(
+                    "原始整改表的批准字段和审核备注必须为空。",
+                    original_value=filename,
+                )
 
 
 def preflight_reviewed_asset_workbook(
@@ -496,10 +614,34 @@ def preflight_reviewed_asset_workbook(
                     original_value=filename,
                 )
 
-        pristine_confirmation = _stored_rows(pristine[CONFIRMATION_SHEET])
-        reviewed_confirmation = _stored_rows(reviewed[CONFIRMATION_SHEET])
-        pristine_duplicates = _stored_rows(pristine[DUPLICATE_SHEET])
-        reviewed_duplicates = _stored_rows(reviewed[DUPLICATE_SHEET])
+        try:
+            pristine_summary = _stored_rows(pristine[SUMMARY_SHEET])
+            reviewed_summary = _stored_rows(reviewed[SUMMARY_SHEET])
+            pristine_confirmation = _stored_rows(pristine[CONFIRMATION_SHEET])
+            reviewed_confirmation = _stored_rows(reviewed[CONFIRMATION_SHEET])
+            pristine_duplicates = _stored_rows(pristine[DUPLICATE_SHEET])
+            reviewed_duplicates = _stored_rows(reviewed[DUPLICATE_SHEET])
+        except Exception as exc:
+            raise InvalidWorkbook(
+                "无法读取整改工作簿工作表，请检查文件内容。",
+                original_value=pristine_filename if "pristine" in locals() else reviewed_filename,
+            ) from exc
+        _validate_workbook_role(
+            pristine,
+            filename=pristine_filename,
+            is_pristine=True,
+            summary_rows=pristine_summary,
+            confirmation_rows=pristine_confirmation,
+            duplicate_rows=pristine_duplicates,
+        )
+        _validate_workbook_role(
+            reviewed,
+            filename=reviewed_filename,
+            is_pristine=False,
+            summary_rows=reviewed_summary,
+            confirmation_rows=reviewed_confirmation,
+            duplicate_rows=reviewed_duplicates,
+        )
         for rows, expected, filename in (
             (pristine_confirmation, CONFIRMATION_HEADERS, pristine_filename),
             (reviewed_confirmation, CONFIRMATION_HEADERS, reviewed_filename),
@@ -513,10 +655,15 @@ def preflight_reviewed_asset_workbook(
         headers = tuple(cell.value for cell in reviewed_confirmation[0])
         approvals = tuple(
             _approval_from_row(
-                row_number,
-                dict(zip(headers, (cell.value for cell in row))),
+                _row_number(row, fallback_row_number),
+                dict(zip(headers, row)),
             )
-            for row_number, row in enumerate(reviewed_confirmation[1:], start=2)
+            for fallback_row_number, row in enumerate(reviewed_confirmation[1:], start=2)
+        )
+        duplicate_column_count = max(
+            [len(DUPLICATE_HEADERS)]
+            + [len(row) for row in pristine_duplicates]
+            + [len(row) for row in reviewed_duplicates]
         )
         evidence_issues = [
             *_compare_evidence(
@@ -531,7 +678,7 @@ def preflight_reviewed_asset_workbook(
                 reviewed_duplicates,
                 sheet_name=DUPLICATE_SHEET,
                 headers=DUPLICATE_HEADERS,
-                column_count=len(DUPLICATE_HEADERS),
+                column_count=duplicate_column_count,
             ),
         ]
         formula_issues, formula_fields = _formula_issues(reviewed_confirmation)
@@ -547,11 +694,14 @@ def preflight_reviewed_asset_workbook(
             approvals=approvals,
             issues=issues,
             accepted_exceptions=tuple(accepted_exceptions),
-            source_row_count=len(approvals),
-            duplicate_group_count=sum(approval.is_duplicate for approval in approvals),
+            source_row_count=max(0, len(pristine_confirmation) - 1),
+            duplicate_group_count=sum(
+                len(row) > 3 and _text(row[3].value) == "是"
+                for row in pristine_confirmation[1:]
+            ),
             criticality_counts=criticality_counts,
             blank_parent_count=sum(not approval.parent_asset_code for approval in approvals),
-            blank_serial_count=sum(not approval.serial_number for approval in approvals),
+            blank_serial_count=len(accepted_exceptions),
         )
     finally:
         pristine.close()

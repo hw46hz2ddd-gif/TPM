@@ -69,6 +69,55 @@ def with_macro_marker(content: bytes) -> bytes:
     return output.getvalue()
 
 
+def with_external_link(content: bytes) -> bytes:
+    from openpyxl.packaging.relationship import Relationship
+    from openpyxl.workbook.external_link.external import (
+        ExternalBook,
+        ExternalLink,
+        ExternalSheetNames,
+    )
+
+    workbook = load_workbook(io.BytesIO(content))
+    try:
+        link = ExternalLink(
+            externalBook=ExternalBook(
+                sheetNames=ExternalSheetNames(sheetName=("Sheet1",)),
+                id="rId1",
+            )
+        )
+        link.file_link = Relationship(
+            Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath",
+            Target="file:///tmp/other.xlsx",
+            TargetMode="External",
+        )
+        workbook._external_links.append(link)
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        return buffer.getvalue()
+    finally:
+        workbook.close()
+
+
+def replace_archive_part(content: bytes, part_name: str, transform) -> bytes:
+    output = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(content)) as source, zipfile.ZipFile(output, "w") as target:
+        for name in source.namelist():
+            part = source.read(name)
+            if name == part_name:
+                part = transform(part)
+            target.writestr(name, part)
+    return output.getvalue()
+
+
+def move_second_confirmation_row_far_down(content: bytes) -> bytes:
+    def move_row(part: bytes) -> bytes:
+        part = re.sub(rb'<dimension ref="A1:([A-Z]+)3"', rb'<dimension ref="A1:\g<1>100"', part)
+        part = part.replace(b'<row r="3"', b'<row r="100"')
+        return re.sub(rb' r="([A-Z]+)3"', rb' r="\g<1>100"', part)
+
+    return replace_archive_part(content, "xl/worksheets/sheet2.xml", move_row)
+
+
 def default_approval_rows() -> tuple[dict[str, object], ...]:
     return (
         {
@@ -416,3 +465,84 @@ class ReviewedAssetPreflightTests(TestCase):
         self.assertEqual(result.approvals[1].serial_number, "")
         self.assertEqual(len(result.accepted_exceptions), 1)
         self.assertEqual(result.accepted_exceptions[0].field_name, "批准_序列号")
+
+    def test_pristine_role_rejects_completed_review_workbooks(self):
+        pristine = remediation_workbook_bytes()
+        reviewed = approved_copy(pristine)
+
+        for name, baseline in (
+            ("same reviewed file", reviewed),
+            ("separately saved reviewed copy", edit_workbook(reviewed, lambda workbook: None)),
+        ):
+            with self.subTest(name=name), self.assertRaisesRegex(InvalidWorkbook, "原始整改表.*批准"):
+                self.preflight(baseline, reviewed)
+
+    def test_duplicate_detail_supplementary_cells_are_not_ignored(self):
+        pristine = remediation_workbook_bytes()
+
+        def add_supplementary_evidence(workbook):
+            sheet = workbook[DUPLICATE_SHEET]
+            sheet.cell(2, sheet.max_column + 1, "supplementary evidence")
+
+        result = self.preflight(pristine, edit_workbook(pristine, add_supplementary_evidence))
+
+        self.assertFalse(result.ready_for_import_preview)
+        self.assertTrue(any(issue.field_name == "重复冲突明细!列16" for issue in result.issues))
+
+    def test_summary_formula_and_lazy_summary_parse_error_are_rejected(self):
+        pristine = remediation_workbook_bytes()
+
+        def add_summary_formula(workbook):
+            workbook["说明与摘要"]["B1"] = "=1+1"
+
+        malformed_summary = replace_archive_part(
+            pristine,
+            "xl/worksheets/sheet1.xml",
+            lambda part: part.replace(b"</worksheet>", b"<broken>"),
+        )
+        for name, reviewed in (
+            ("formula", edit_workbook(pristine, add_summary_formula)),
+            ("external link", with_external_link(pristine)),
+            ("lazy parse error", malformed_summary),
+        ):
+            with self.subTest(name=name), self.assertRaises(InvalidWorkbook):
+                self.preflight(pristine, reviewed)
+
+    def test_serialized_projection_ids_remain_unique_and_within_model_limits(self):
+        pristine = remediation_workbook_bytes()
+        collision_rows = default_approval_rows()
+        collision_rows[0]["批准_Asset ID"] = "+Pump"
+        collision_rows[1]["批准_Asset ID"] = "'+Pump"
+        collision = self.preflight(pristine, approved_copy(pristine, collision_rows))
+
+        self.assertFalse(collision.ready_for_import_preview)
+        self.assertTrue(any("序列化" in issue.reason and issue.field_name == "批准_Asset ID" for issue in collision.issues))
+
+        long_rows = default_approval_rows()
+        long_rows[1]["批准_设备名称"] = "+" + "A" * 254
+        too_long = self.preflight(pristine, approved_copy(pristine, long_rows))
+        self.assertFalse(too_long.ready_for_import_preview)
+        self.assertTrue(any("序列化后" in issue.reason and issue.field_name == "批准_设备名称" for issue in too_long.issues))
+
+    def test_sparse_review_rows_do_not_expand_into_synthetic_approvals(self):
+        pristine = remediation_workbook_bytes()
+        sparse_reviewed = move_second_confirmation_row_far_down(approved_copy(pristine))
+
+        result = self.preflight(pristine, sparse_reviewed)
+
+        self.assertLessEqual(len(result.approvals), 2)
+        self.assertLess(len(result.issues), 20)
+        self.assertFalse(result.ready_for_import_preview)
+
+    def test_blocked_control_counts_come_from_pristine_and_accepted_exceptions(self):
+        pristine = remediation_workbook_bytes()
+
+        def drop_second_review_row(workbook):
+            workbook[CONFIRMATION_SHEET].delete_rows(3)
+
+        result = self.preflight(pristine, edit_workbook(pristine, drop_second_review_row))
+
+        self.assertFalse(result.ready_for_import_preview)
+        self.assertEqual(result.source_row_count, 2)
+        self.assertEqual(result.duplicate_group_count, 1)
+        self.assertEqual(result.blank_serial_count, 0)

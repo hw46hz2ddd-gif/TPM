@@ -88,10 +88,10 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 
 ## Verification
 
-- Real reviewed-asset preflight: PASS for the fixed input hashes `5038fe2810f2fd212e55f355d9a5d471f4313302d3f089162108024171fd9332` and `5a9ad198d4eeed63ca79cdef5aac7a1eb6f654551b5aba5b2552f36a86762d36`; output SHA-256 `916eb190f20811284270467c58da93da190e2f4f7bac95b415957e1205cfc9bd`.
+- Real reviewed-asset preflight after the final review fix pass: PASS for the fixed input hashes `5038fe2810f2fd212e55f355d9a5d471f4313302d3f089162108024171fd9332` and `5a9ad198d4eeed63ca79cdef5aac7a1eb6f654551b5aba5b2552f36a86762d36`; output SHA-256 `d56ecbc313ff754a07a72a5b0ab65ebea1e2a7781b9afd695805b8026eebb7e5`.
 - Real preview controls: PASS (70 preview rows, 70 full approved rows, 22 resolved duplicate groups, A/B/C `31/39/0`, 70 blank parents, two accepted blank-serial exceptions, zero blockers, zero formulas, ignored output path `artifacts/generated/TE_TPM_Database-import-preview.xlsx`).
 - Database boundary: the real command completed under `config.test_settings` without a database schema; command tests assert zero queries and unchanged asset/import counts. The local PostgreSQL service at `127.0.0.1:5432` was unavailable, so a persistent development-database before/after count could not be read. No database import was executed.
-- Reviewed-preflight completion verification: PASS (243 Django tests; system check `0 silenced`; migration drift `No changes detected`; `git diff --check`; `./scripts/codex-check`).
+- Reviewed-preflight completion verification after the final review fix pass: PASS (252 Django tests; system check `0 silenced`; migration drift `No changes detected`; `git diff --check`; `./scripts/codex-check`).
 - The corrected Task 12 implementation was verified at `2e81b78` in the implementation clone. The 16 catalog/shared-reader tests, 55 asset regressions and all 215 Django tests passed. System check reported zero issues and migration drift check reported no changes. The Task 12 handoff records the commands and output.
 
 - TDD evidence for the Task 9 preflight: the focused test first failed because `preflight_source_asset_workbook` did not exist, then passed after the minimal implementation.

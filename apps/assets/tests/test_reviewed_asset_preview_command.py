@@ -66,13 +66,14 @@ class ReviewedAssetPreviewCommandTests(TestCase):
             AssetImportIssue.objects.count(),
         )
 
-        call_command(
-            "build_reviewed_asset_import_preview",
-            str(self.pristine),
-            str(self.reviewed),
-            str(self.output),
-            stdout=stdout,
-        )
+        with self.assertNumQueries(0):
+            call_command(
+                "build_reviewed_asset_import_preview",
+                str(self.pristine),
+                str(self.reviewed),
+                str(self.output),
+                stdout=stdout,
+            )
 
         self.assertIn(f"Created import preview: {self.output.resolve()}", stdout.getvalue())
         with self.output.open("rb") as stream:
@@ -96,7 +97,7 @@ class ReviewedAssetPreviewCommandTests(TestCase):
         pristine = self.pristine.read_bytes()
         self.reviewed.write_bytes(reviewed_copy(pristine))
 
-        with self.assertRaisesRegex(
+        with self.assertNumQueries(0), self.assertRaisesRegex(
             CommandError,
             f"Preflight blocked; report created: {self.output.resolve()}",
         ):
