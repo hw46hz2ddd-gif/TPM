@@ -119,3 +119,107 @@ class AssetApprovalSnapshotValidationTests(TestCase):
 
         with self.assertRaises(ProtectedError):
             self.asset.delete()
+
+
+class AssetApprovalSnapshotImmutabilityTests(TestCase):
+    def setUp(self):
+        self.asset = create_asset("Immutable-Pump")
+        values = [None] * len(APPROVAL_HEADERS_V1)
+        values[0] = self.asset.asset_code
+        values[14] = "Original note"
+        self.payload = serialize_approved_values(tuple(values))
+
+    def build_snapshot(self, asset=None):
+        target = asset or self.asset
+        payload = deepcopy(self.payload)
+        payload["values"][0] = {"type": "string", "value": target.asset_code}
+        return AssetApprovalSnapshot(
+            asset=target,
+            schema_version=1,
+            pristine_sha256="a" * 64,
+            reviewed_sha256="b" * 64,
+            review_row_number=2,
+            source_row_numbers=[2],
+            was_duplicate=False,
+            approved_values=payload,
+            review_note="Original note",
+        )
+
+    def create_snapshot(self, asset=None):
+        snapshot = self.build_snapshot(asset)
+        snapshot.save()
+        return snapshot
+
+    def test_snapshot_instance_update_is_rejected_and_preserves_row(self):
+        snapshot = self.create_snapshot()
+        original_payload = deepcopy(snapshot.approved_values)
+        snapshot.approved_values["values"][14] = {
+            "type": "string",
+            "value": "Changed note",
+        }
+        snapshot.review_note = "Changed note"
+
+        with self.assertRaises(ValidationError):
+            snapshot.save(update_fields={"approved_values", "review_note"})
+
+        snapshot.refresh_from_db()
+        self.assertEqual(snapshot.approved_values, original_payload)
+        self.assertEqual(snapshot.review_note, "Original note")
+
+    def test_snapshot_instance_delete_is_rejected_and_preserves_row(self):
+        snapshot = self.create_snapshot()
+
+        with self.assertRaises(ValidationError):
+            snapshot.delete()
+
+        self.assertTrue(
+            AssetApprovalSnapshot.objects.filter(pk=snapshot.pk).exists()
+        )
+
+    def test_snapshot_queryset_and_bulk_mutation_paths_are_rejected(self):
+        snapshot = self.create_snapshot()
+
+        with self.assertRaises(ValidationError):
+            AssetApprovalSnapshot.objects.filter(pk=snapshot.pk).update(
+                review_note="Changed note"
+            )
+        with self.assertRaises(ValidationError):
+            AssetApprovalSnapshot.objects.filter(pk=snapshot.pk).delete()
+
+        snapshot.review_note = "Changed note"
+        with self.assertRaises(ValidationError):
+            AssetApprovalSnapshot.objects.bulk_update([snapshot], ["review_note"])
+        with self.assertRaises(ValidationError):
+            AssetApprovalSnapshot.objects.update_or_create(
+                asset=self.asset,
+                defaults={"review_note": "Changed note"},
+            )
+
+        conflict_asset = create_asset("Conflict-Pump")
+        conflict_snapshot = self.build_snapshot(conflict_asset)
+        with self.assertRaises(ValidationError):
+            AssetApprovalSnapshot.objects.bulk_create(
+                [conflict_snapshot], ignore_conflicts=True
+            )
+        with self.assertRaises(ValidationError):
+            AssetApprovalSnapshot.objects.bulk_create(
+                [self.build_snapshot(self.asset)],
+                update_conflicts=True,
+                update_fields=["review_note"],
+                unique_fields=["asset"],
+            )
+
+        existing, created = AssetApprovalSnapshot.objects.get_or_create(
+            asset=self.asset,
+            defaults={"review_note": "Changed note"},
+        )
+        self.assertFalse(created)
+        self.assertEqual(existing.pk, snapshot.pk)
+
+        bulk_asset = create_asset("Bulk-Pump")
+        AssetApprovalSnapshot.objects.bulk_create(
+            [self.build_snapshot(bulk_asset)]
+        )
+        self.assertTrue(
+            AssetApprovalSnapshot.objects.filter(pk=bulk_asset.pk).exists()
+        )

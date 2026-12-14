@@ -105,6 +105,47 @@ class Asset(models.Model):
         super().save(*args, **kwargs)
 
 
+class AssetApprovalSnapshotQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("批准证据快照不可批量修改。")
+
+    def delete(self):
+        raise ValidationError("批准证据快照不可批量删除。")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("批准证据快照不可批量修改。")
+
+    def update_or_create(self, defaults=None, create_defaults=None, **kwargs):
+        raise ValidationError("批准证据快照不支持 update_or_create。")
+
+    def bulk_create(
+        self,
+        objs,
+        batch_size=None,
+        ignore_conflicts=False,
+        update_conflicts=False,
+        update_fields=None,
+        unique_fields=None,
+    ):
+        if ignore_conflicts or update_conflicts:
+            raise ValidationError("批准证据快照不允许冲突忽略或冲突更新。")
+        # Plain bulk creation is reserved for a future fully validating import service.
+        return super().bulk_create(
+            objs,
+            batch_size=batch_size,
+            ignore_conflicts=ignore_conflicts,
+            update_conflicts=update_conflicts,
+            update_fields=update_fields,
+            unique_fields=unique_fields,
+        )
+
+
+class AssetApprovalSnapshotManager(
+    models.Manager.from_queryset(AssetApprovalSnapshotQuerySet)
+):
+    pass
+
+
 class AssetApprovalSnapshot(models.Model):
     asset = models.OneToOneField(
         Asset,
@@ -121,6 +162,7 @@ class AssetApprovalSnapshot(models.Model):
     approved_values = models.JSONField()
     review_note = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
+    objects = AssetApprovalSnapshotManager()
 
     class Meta:
         constraints = [
@@ -189,13 +231,17 @@ class AssetApprovalSnapshot(models.Model):
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
-        if self._state.adding:
-            database = kwargs.get("using") or self._state.db
-            existing = type(self).objects.using(database).filter(pk=self.pk).exists()
-            if existing:
-                raise ValidationError({"asset": "该资产已存在批准证据快照。"})
+        if not self._state.adding:
+            raise ValidationError("批准证据快照创建后不可修改。")
+        database = kwargs.get("using") or self._state.db
+        existing = type(self).objects.using(database).filter(pk=self.pk).exists()
+        if existing:
+            raise ValidationError({"asset": "该资产已存在批准证据快照。"})
         self.full_clean()
         return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("批准证据快照不可删除。")
 
 
 
