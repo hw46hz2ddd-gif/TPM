@@ -53,6 +53,16 @@ def _serialize_approved_literal(value: object) -> dict[str, object]:
     raise ValidationError("批准值类型不受支持。")
 
 
+def approved_literal_text(entry: dict[str, object]) -> str:
+    if entry["type"] == "blank":
+        return ""
+    return str(entry["value"]).strip()
+
+
+def normalize_approved_text(value: object) -> str:
+    return approved_literal_text(_serialize_approved_literal(value))
+
+
 def serialize_approved_values(values: tuple[object, ...]) -> dict[str, object]:
     if len(values) != len(APPROVAL_HEADERS_V1):
         raise ValidationError("批准值数量与 Version 1 表头不一致。")

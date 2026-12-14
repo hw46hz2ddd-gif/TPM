@@ -3,6 +3,9 @@ import io
 from dataclasses import dataclass
 from typing import BinaryIO
 
+from django.core.exceptions import ValidationError
+
+from apps.assets.services.asset_approval_evidence import normalize_approved_text
 from apps.assets.services.imports import InvalidWorkbook, parse_commissioning_year
 from apps.assets.services.source_remediation import (
     APPROVAL_HEADERS,
@@ -175,7 +178,30 @@ def _literal_cell_value(cell) -> object:
     return f"[公式对象: {type(value).__name__}]"
 
 
-def _approval_from_row(row_number: int, cells_by_header: dict[str, object]) -> ReviewedAssetApproval:
+def _approval_text(
+    value: object,
+    *,
+    row_number: int,
+    asset_id: str,
+    field_name: str,
+) -> tuple[str, ReviewedAssetIssue | None]:
+    try:
+        return normalize_approved_text(value), None
+    except ValidationError:
+        fallback = _text(value)
+        return fallback, ReviewedAssetIssue(
+            row_number=row_number,
+            asset_id=asset_id or fallback,
+            field_name=field_name,
+            original_value=fallback,
+            reason="批准值类型不受支持，无法生成 Version 1 批准证据。",
+        )
+
+
+def _approval_from_row(
+    row_number: int,
+    cells_by_header: dict[str, object],
+) -> tuple[ReviewedAssetApproval, tuple[ReviewedAssetIssue, ...]]:
     raw_values = tuple(
         _literal_cell_value(cells_by_header.get(header))
         for header in APPROVAL_HEADERS
@@ -188,13 +214,32 @@ def _approval_from_row(row_number: int, cells_by_header: dict[str, object]) -> R
         target: values.get(header)
         for header, target in _APPROVAL_FIELDS.items()
     }
-    return ReviewedAssetApproval(
+    fallback_asset_id = _text(fields["asset_code"])
+    asset_code, asset_code_issue = _approval_text(
+        fields["asset_code"],
+        row_number=row_number,
+        asset_id=fallback_asset_id,
+        field_name="批准_Asset ID",
+    )
+    parent_asset_code, parent_issue = _approval_text(
+        fields["parent_asset_code"],
+        row_number=row_number,
+        asset_id=asset_code,
+        field_name="批准_父资产 ID",
+    )
+    review_note, review_note_issue = _approval_text(
+        fields["review_note"],
+        row_number=row_number,
+        asset_id=asset_code,
+        field_name="审核备注",
+    )
+    approval = ReviewedAssetApproval(
         row_number=row_number,
         normalized_id=_text(values.get("规范化 ID")),
         source_row_numbers=_source_rows(values.get("源行号")),
         is_duplicate=_text(values.get("是否重复")) == "是",
-        asset_code=_text(fields["asset_code"]),
-        parent_asset_code=_text(fields["parent_asset_code"]),
+        asset_code=asset_code,
+        parent_asset_code=parent_asset_code,
         name=_text(fields["name"]),
         model=_text(fields["model"]),
         manufacturer=_text(fields["manufacturer"]),
@@ -208,9 +253,15 @@ def _approval_from_row(row_number: int, cells_by_header: dict[str, object]) -> R
         model_mark=_text(fields["model_mark"]),
         production_line=_text(fields["production_line"]),
         process=_text(fields["process"]),
-        review_note=_text(fields["review_note"]),
+        review_note=review_note,
         raw_approval_values=raw_values,
     )
+    projection_issues = tuple(
+        issue
+        for issue in (asset_code_issue, parent_issue, review_note_issue)
+        if issue is not None
+    )
+    return approval, projection_issues
 
 
 def _cell_signature(cell) -> tuple[type, object, str]:
@@ -357,7 +408,7 @@ def _approval_issues(
                         approval.asset_code,
                         "批准_Asset ID",
                         approval.asset_code,
-                        "批准 Asset ID 按去除首尾空白及 Unicode casefold 后必须唯一。",
+                        "批准 Asset ID 按批准证据文本投影、去除首尾空白及 Unicode casefold 后必须唯一。",
                     )
                 )
             seen_ids.add(normalized_asset_id)
@@ -653,13 +704,19 @@ def preflight_reviewed_asset_workbook(
                 raise InvalidWorkbook("整改工作簿表头不正确。", original_value=filename)
 
         headers = tuple(cell.value for cell in reviewed_confirmation[0])
-        approvals = tuple(
+        approval_rows = tuple(
             _approval_from_row(
                 _row_number(row, fallback_row_number),
                 dict(zip(headers, row)),
             )
             for fallback_row_number, row in enumerate(reviewed_confirmation[1:], start=2)
         )
+        approvals = tuple(approval for approval, _issues in approval_rows)
+        projection_issues = [
+            issue
+            for _approval, row_issues in approval_rows
+            for issue in row_issues
+        ]
         duplicate_column_count = max(
             [len(DUPLICATE_HEADERS)]
             + [len(row) for row in pristine_duplicates]
@@ -683,7 +740,9 @@ def preflight_reviewed_asset_workbook(
         ]
         formula_issues, formula_fields = _formula_issues(reviewed_confirmation)
         approval_issues, accepted_exceptions = _approval_issues(approvals, formula_fields)
-        issues = tuple(evidence_issues + formula_issues + approval_issues)
+        issues = tuple(
+            evidence_issues + formula_issues + projection_issues + approval_issues
+        )
         criticality_counts = tuple(
             (criticality, sum(approval.criticality == criticality for approval in approvals))
             for criticality in ("A", "B", "C")

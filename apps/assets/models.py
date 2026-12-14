@@ -7,6 +7,7 @@ from django.db import models
 
 from apps.assets.services.asset_approval_evidence import (
     APPROVAL_SCHEMA_VERSION,
+    approved_literal_text,
     validate_approved_values,
 )
 
@@ -240,7 +241,7 @@ class AssetApprovalSnapshot(models.Model):
             errors["approved_values"] = exc.messages
         else:
             approved_asset_id = self.approved_values["values"][0]
-            approved_asset_text = self._approved_text(approved_asset_id)
+            approved_asset_text = approved_literal_text(approved_asset_id)
             if not approved_asset_text:
                 errors["approved_values"] = "批准 Asset ID 不能为空。"
             elif self.asset_id is not None:
@@ -254,18 +255,12 @@ class AssetApprovalSnapshot(models.Model):
                     errors["approved_values"] = "批准 Asset ID 与资产不一致。"
 
             approved_review_note = self.approved_values["values"][14]
-            normalized_review_note = self._approved_text(approved_review_note)
+            normalized_review_note = approved_literal_text(approved_review_note)
             if normalized_review_note != self.review_note:
                 errors["review_note"] = "审核备注与批准证据不一致。"
 
         if errors:
             raise ValidationError(errors)
-
-    @staticmethod
-    def _approved_text(entry):
-        if entry["type"] == "blank":
-            return ""
-        return str(entry["value"]).strip()
 
     def save(self, *args, **kwargs):
         if not self._state.adding:
