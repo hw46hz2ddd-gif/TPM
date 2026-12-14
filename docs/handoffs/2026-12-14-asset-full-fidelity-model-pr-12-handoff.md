@@ -5,19 +5,25 @@
 - **Worktree:** `/Users/louiswang/.codex/worktrees/task9-approved-preflight/TPM`
 - **Branch:** `codex/task9-approved-remediation-preflight`
 - **Base:** `main@451838f`
-- **Implementation head:** `35a4dd68b252d3f3ff5d10363d76dd1b3d66a614`
+- **Implementation head:** `5ac6f6f4315fa015d930200434a597d8e11d5976`
 - **Pull request:** [#12 — feat: add full-fidelity asset approval model](https://github.com/hw46hz2ddd-gif/TPM/pull/12)
 
 ## Current state
 
-The implementation is pushed and PR #12 is open. GitHub reports that the branch can be automatically merged. Keep this worktree and branch available until review feedback is resolved and the PR is merged.
+PR #12 is open and GitHub reports that it can be automatically merged. Its remote head is still `834a519`; the continuation-review fix `5ac6f6f` is committed locally but is not pushed because the configured GitHub connection is read-only. Keep this worktree and branch available until the fix is pushed, review/check evidence is complete and the PR is merged.
 
 The model slice adds the complete approved asset storage shape, the schema-only `assets.0003_asset_full_fidelity` migration, Version 1 `AssetApprovalSnapshot` evidence, semantic validation and application-level append-only ORM guards. A fresh whole-branch review reported two Critical and four Important findings; all were fixed together in commit `35a4dd6` and reverified.
+
+A continuation review found that reviewed-workbook preflight and snapshot evidence used different text projections for scientific-notation numbers and datetimes. Commit `5ac6f6f` now shares the evidence projection for approved Asset IDs, parent IDs and review notes; collisions are blocked before import, while unsupported time/duration literals become row-level blockers without aborting the remaining preflight. Two scoped re-reviews found no remaining Critical or Important issue in this fix.
 
 The detailed model contract, deployment drain requirement, changed files and original verification narrative remain in [the implementation handoff](2026-12-13-asset-full-fidelity-model-handoff.md).
 
 ## Verification at handoff
 
+- Continuation fix: **46/46 focused asset evidence/preflight tests passed** and **296/296 full SQLite tests passed**.
+- Continuation fix: Django system check reported no issues; migration drift reported `No changes detected`; `git diff --check` and `./scripts/codex-check` passed.
+- GitHub read-only inspection on 2026-12-14: PR #12 remained open and mergeable at remote head `834a519`, with no review submissions, review threads, comments, commit statuses or Actions runs.
+- No PostgreSQL rerun was required for `5ac6f6f` because it changes no model, migration or database constraint.
 - SQLite: **293/293 tests passed**; the final post-commit run completed in 1.794s.
 - PostgreSQL 16.15: **293/293 tests passed in 2.550s** against a disposable local server.
 - Django system check: no issues.
@@ -41,12 +47,12 @@ No real workbook was opened during this model implementation. No preview or impo
 
 ## Deferred minor coverage
 
-The implementation behavior was reviewed as correct, but future maintenance may add redundant regression assertions for protected parent deletion, model-level invalid criticality, persisted independence of commissioning value and year, and post-migration asset count.
+The implementation behavior was reviewed as correct, but future maintenance may add redundant regression assertions for protected parent deletion, model-level invalid criticality, persisted independence of commissioning value and year, and post-migration asset count. The continuation reviewer also deferred a combined-invalid-input fallback for self-parent cycle messages, updating stale wording in the generated preview summary, and removing Markdown hard-break whitespace that makes the full branch-range `git diff --check 451838f...HEAD` report historical documentation lines.
 
 ## Continuation procedure
 
-1. Open PR #12 and inspect review comments and required checks.
-2. Address feedback in this existing worktree; do not create a replacement branch unless explicitly requested.
+1. Push local commit `5ac6f6f` and the accompanying handoff/status commit to the existing PR #12 branch using an authorized connection.
+2. Reinspect PR #12 review comments and required checks; address any new feedback in this existing worktree and do not create a replacement branch unless explicitly requested.
 3. Rerun the most relevant focused tests, then the full SQLite suite and, for database-constraint changes, the disposable PostgreSQL suite.
 4. Push review fixes to `codex/task9-approved-remediation-preflight` and update this handoff if the contract or risk boundary changes.
 5. Merge only after review and required checks pass. After merge, update repository status documentation and prepare a new merged-state handoff before removing the worktree.

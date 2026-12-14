@@ -1,10 +1,11 @@
 # Project Status
 
-Task 12's read-only checklist catalog preflight is merged and remains partial pending an authoritative static catalog. Task 9's read-only reviewed-workbook preflight is merged through PR #11; the full-fidelity asset model and append-only approval-evidence shape are implemented locally, while the generated preview remains git-ignored and none of the 70 reviewed rows has been imported. Task 5 inputs remain deferred. Tasks 7 and 19 and production readiness remain open.
-Last updated: 2026-12-13
+Task 12's read-only checklist catalog preflight is merged and remains partial pending an authoritative static catalog. Task 9's read-only reviewed-workbook preflight is merged through PR #11; PR #12 for the full-fidelity asset model remains open, with continuation-review fix `5ac6f6f` committed locally and awaiting an authorized push. The generated preview remains git-ignored and none of the 70 reviewed rows has been imported. Task 5 inputs remain deferred. Tasks 7 and 19 and production readiness remain open.
+Last updated: 2026-12-14
 
 ## Current baseline
 
+- [PR #12 continuation handoff](docs/handoffs/2026-12-14-asset-full-fidelity-model-pr-12-handoff.md) records the remote review/check state, local evidence-projection fix, fresh SQLite verification, deferred minors and authorized-push requirement.
 - [Full-fidelity asset model handoff](docs/handoffs/2026-12-13-asset-full-fidelity-model-handoff.md) records the expanded asset schema, Version 1 approval evidence, application-level append-only boundary, SQLite/PostgreSQL verification, migration no-backfill proof, and continuing controlled-import design gate.
 - [Reviewed asset import preflight handoff](docs/handoffs/2026-12-11-reviewed-asset-import-preflight-handoff.md) records the implemented paired-workbook validator, four-sheet preview, atomic command, real input/output hashes and controls, zero-ORM evidence, local PostgreSQL limitation, and the continuing separate model/import authorization gate.
 - [Reviewed asset import preflight planning handoff](docs/handoffs/2026-12-11-reviewed-asset-import-preflight-planning-handoff.md) records the approved read-only design, committed five-task TDD plan, worktree and commits, real-workbook hashes/controls, verification, open execution-method decision, and continuing no-import boundary.
@@ -37,12 +38,15 @@ Last updated: 2026-12-13
 - Completed business review of a separate git-ignored Task 9 workbook copy on 2026-12-11. It contains 70 approved assets, explicit resolutions for all 22 duplicate-ID groups, criticality counts A=31/B=39/C=0, named owner and production line/process mappings, 70 intentionally blank parent IDs, and two blank serial numbers with review notes. Its SHA-256 is `5a9ad198d4eeed63ca79cdef5aac7a1eb6f654551b5aba5b2552f36a86762d36`; the pristine remediation workbook remains unchanged at `5038fe2810f2fd212e55f355d9a5d471f4313302d3f089162108024171fd9332`. The user selected a read-only preflight/normalized-preview approach; no database import is authorized.
 - Merged [PR #11](https://github.com/hw46hz2ddd-gif/TPM/pull/11) into `main` at `451838f`. It contains the paired-workbook provenance validator, approved-field validation, four-sheet preview/report renderer, atomic exclusive-output command, final whole-branch hardening fixes, and the verified 70-asset handoff.
 - Added `assets.0003_asset_full_fidelity`: optional protected parent relation, serial number, A/B/C criticality, full commissioning value, description and independent model mark; existing rows receive only empty/`NULL` structural defaults, with no inferred commissioning value and no business-row backfill. Added one Version 1 `AssetApprovalSnapshot` per asset with workbook hashes, source/review rows, exact tagged approved literals and review note. Model and manager guards reject ORM update/delete/upsert/conflict paths; this is not protection against privileged SQL.
+- Fixed the reviewed-preflight/snapshot text boundary so approved Asset IDs, parent IDs and review notes share the Version 1 evidence projection. Scientific-notation/datetime collisions are blocked; unsupported time/duration literals produce row-level issues while later rows remain evaluated. The fix is committed locally at `5ac6f6f`; PR #12's remote head remains `834a519` pending an authorized push.
 - [Task 5 身份输入确认表](docs/handoffs/2026-12-02-task-5-identity-input-request.md)已准备并按用户决定标记为暂定/延后。It collects identity-provider, stable-directory-identifier, role/scope, action-matrix, lifecycle, separation-of-duties, and audit inputs without selecting any production values; 实际填写与批准仍是生产身份和授权切片的前置。
 - [Task 5 平台与运维输入确认表](docs/handoffs/2026-12-04-task-5-platform-operations-input-request.md)已准备并按用户决定标记为暂定/延后。It covers production runtime support, dependency sourcing, upload/attachment security, deployment/network/TLS, capacity/performance, monitoring/support, retention/backup/recovery, and acceptance evidence without selecting production values; 实际填写与批准仍是生产部署和运维验收的前置。
 - [当前续接交接](docs/handoffs/2026-12-03-work-order-core-continuation-handoff.md)汇总已发布分支、PR、验证、阻塞和下一步决策；新会话从该文档开始。
 - Symphony v0.0.3 的首次 Issue #2 试跑暴露出 `max_turns: 1` 只限制单次 run：issue 保持可派发时，正常结束会在约一秒后触发 continuation retry。已发布的防护把常规轮询改为一小时，并要求首次 claim 后先移除并确认 `codex-ready` 缺失，再添加 `codex-running`。P2 产品修复已通过 PR #3 合并到 `main`；Symphony 当前已停止，Issue #2 保持 open 且仅有 `blocked`，端到端试跑仍未完成。
 
 ## Next task
+
+Finish PR #12 before starting a new slice: push the local continuation commits through an authorized GitHub connection, obtain review/required-check evidence, merge, then update merged-state status and handoff documentation. The current read-only connection must not be used to mutate remote history.
 
 Design and approve a separate controlled conversion/import slice that maps the reviewed 70-row preview into the expanded model and creates matching approval snapshots atomically. The model shape does not itself authorize import: do not run the preview command against a business database or create/change asset rows until that design and execution are explicitly approved.
 
@@ -91,6 +95,7 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 
 ## Verification
 
+- PR #12 continuation fix at `5ac6f6f`: PASS (46 focused asset evidence/preflight tests; 296 full SQLite tests; system check with 0 issues; migration drift `No changes detected`; `git diff --check`; `./scripts/codex-check`). Two scoped re-reviews found no remaining Critical or Important issue in the fix.
 - Full-fidelity model SQLite suite after the whole-branch review fix pass: PASS (293 tests in 1.679s); system check reported no issues, migration drift reported `No changes detected`, `git diff --check` passed, and `./scripts/codex-check` passed.
 - Disposable PostgreSQL 16.15 on `127.0.0.1:55442` after the fix pass: production-settings suite PASS (293 tests in 2.550s), including named constraint tests. Django destroyed the test database; only the empty `tpm_test` base database remained. The server was stopped, the port was released, and `/private/tmp/tpm-asset-fix-pg.PIZe9U` was removed.
 - Data boundary: verification did not open either real workbook, run the preview/import command, or create any business `Asset` or `AssetApprovalSnapshot`. None of the 70 reviewed rows has been imported; controlled import still requires a separate approved design.
