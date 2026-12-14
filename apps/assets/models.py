@@ -10,6 +10,12 @@ def normalize_asset_code(value: str) -> str:
 
 
 class Asset(models.Model):
+    class Criticality(models.TextChoices):
+        UNRECORDED = "", "未记录"
+        A = "A", "A"
+        B = "B", "B"
+        C = "C", "C"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     asset_code = models.CharField(max_length=255)
     asset_code_key = models.TextField(unique=True, editable=False)
@@ -21,6 +27,23 @@ class Asset(models.Model):
     production_line = models.CharField(max_length=255, blank=True)
     process = models.CharField(max_length=255, blank=True)
     manufacturer = models.CharField(max_length=255, blank=True)
+    parent = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="children",
+    )
+    serial_number = models.CharField(max_length=255, blank=True, default="")
+    criticality = models.CharField(
+        max_length=1,
+        choices=Criticality.choices,
+        blank=True,
+        default=Criticality.UNRECORDED,
+    )
+    commissioning_value = models.CharField(max_length=255, blank=True, default="")
+    description = models.TextField(blank=True, default="")
+    model_mark = models.CharField(max_length=255, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -30,7 +53,15 @@ class Asset(models.Model):
             models.CheckConstraint(
                 condition=models.Q(commissioning_year__gt=0),
                 name="assets_commissioning_year_positive",
-            )
+            ),
+            models.CheckConstraint(
+                condition=models.Q(criticality__in=("", "A", "B", "C")),
+                name="assets_criticality_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(parent__isnull=True) | ~models.Q(parent=models.F("id")),
+                name="assets_parent_not_self",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -48,6 +79,37 @@ class Asset(models.Model):
             self.asset_code_key = normalize_asset_code(self.asset_code)
 
         super().save(*args, **kwargs)
+
+
+class AssetApprovalSnapshot(models.Model):
+    asset = models.OneToOneField(
+        Asset,
+        primary_key=True,
+        on_delete=models.PROTECT,
+        related_name="approval_snapshot",
+    )
+    schema_version = models.PositiveSmallIntegerField(default=1)
+    pristine_sha256 = models.CharField(max_length=64)
+    reviewed_sha256 = models.CharField(max_length=64)
+    review_row_number = models.PositiveIntegerField()
+    source_row_numbers = models.JSONField()
+    was_duplicate = models.BooleanField()
+    approved_values = models.JSONField()
+    review_note = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(schema_version=1),
+                name="assets_approval_schema_v1",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(review_row_number__gt=0),
+                name="assets_approval_review_row_positive",
+            ),
+        ]
+
 
 
 class AssetImportBatch(models.Model):
