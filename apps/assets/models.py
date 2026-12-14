@@ -71,22 +71,43 @@ class Asset(models.Model):
             ),
         ]
 
+    def full_clean(self, exclude=None, validate_unique=True, validate_constraints=True):
+        self._full_clean_exclude = set(exclude or ())
+        try:
+            return super().full_clean(
+                exclude=exclude,
+                validate_unique=validate_unique,
+                validate_constraints=validate_constraints,
+            )
+        finally:
+            del self._full_clean_exclude
+
     def clean(self):
         super().clean()
         if self.parent_id is None:
             return
 
-        seen = {self.pk}
+        seen = {self.pk: 0}
+        path_codes = [self.asset_code]
         parent_id = self.parent_id
         while parent_id is not None:
             if parent_id in seen:
-                raise ValidationError({"parent": "父资产关系不能形成循环。"})
-            seen.add(parent_id)
-            parent_id = (
+                cycle_start = seen[parent_id]
+                cycle_codes = path_codes[cycle_start:] + [path_codes[cycle_start]]
+                message = f"父资产关系不能形成循环：{' -> '.join(cycle_codes)}。"
+                if "parent" in getattr(self, "_full_clean_exclude", set()):
+                    raise ValidationError(message)
+                raise ValidationError({"parent": message})
+            parent_row = (
                 type(self).objects.filter(pk=parent_id)
-                .values_list("parent_id", flat=True)
+                .values_list("parent_id", "asset_code")
                 .first()
             )
+            if parent_row is None:
+                return
+            seen[parent_id] = len(path_codes)
+            parent_id, parent_code = parent_row
+            path_codes.append(parent_code)
 
     def save(self, *args, **kwargs):
         update_fields = kwargs.get("update_fields")
@@ -165,6 +186,7 @@ class AssetApprovalSnapshot(models.Model):
     objects = AssetApprovalSnapshotManager()
 
     class Meta:
+        base_manager_name = "objects"
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(schema_version=1),
@@ -175,6 +197,20 @@ class AssetApprovalSnapshot(models.Model):
                 name="assets_approval_review_row_positive",
             ),
         ]
+
+    def full_clean(self, exclude=None, validate_unique=True, validate_constraints=True):
+        errors = {}
+        for field_name in ("schema_version", "review_row_number"):
+            value = getattr(self, field_name)
+            if not isinstance(value, int) or isinstance(value, bool):
+                errors[field_name] = "必须是非布尔整数。"
+        if errors:
+            raise ValidationError(errors)
+        return super().full_clean(
+            exclude=exclude,
+            validate_unique=validate_unique,
+            validate_constraints=validate_constraints,
+        )
 
     def clean(self):
         super().clean()
@@ -204,10 +240,11 @@ class AssetApprovalSnapshot(models.Model):
             errors["approved_values"] = exc.messages
         else:
             approved_asset_id = self.approved_values["values"][0]
-            if approved_asset_id["type"] != "string" or not approved_asset_id["value"].strip():
-                errors["approved_values"] = "批准 Asset ID 必须是非空字符串。"
+            approved_asset_text = self._approved_text(approved_asset_id)
+            if not approved_asset_text:
+                errors["approved_values"] = "批准 Asset ID 不能为空。"
             elif self.asset_id is not None:
-                approved_key = normalize_asset_code(approved_asset_id["value"])
+                approved_key = normalize_asset_code(approved_asset_text)
                 asset_key = (
                     Asset.objects.filter(pk=self.asset_id)
                     .values_list("asset_code_key", flat=True)
@@ -217,27 +254,30 @@ class AssetApprovalSnapshot(models.Model):
                     errors["approved_values"] = "批准 Asset ID 与资产不一致。"
 
             approved_review_note = self.approved_values["values"][14]
-            if approved_review_note["type"] == "blank":
-                normalized_review_note = ""
-            elif approved_review_note["type"] == "string":
-                normalized_review_note = approved_review_note["value"].strip()
-            else:
-                normalized_review_note = None
-                errors["approved_values"] = "审核备注必须是空值或字符串。"
-            if normalized_review_note is not None and normalized_review_note != self.review_note:
+            normalized_review_note = self._approved_text(approved_review_note)
+            if normalized_review_note != self.review_note:
                 errors["review_note"] = "审核备注与批准证据不一致。"
 
         if errors:
             raise ValidationError(errors)
 
+    @staticmethod
+    def _approved_text(entry):
+        if entry["type"] == "blank":
+            return ""
+        return str(entry["value"]).strip()
+
     def save(self, *args, **kwargs):
         if not self._state.adding:
             raise ValidationError("批准证据快照创建后不可修改。")
+        if kwargs.get("force_update") or kwargs.get("update_fields") is not None:
+            raise ValidationError("批准证据快照首次保存不接受更新选项。")
         database = kwargs.get("using") or self._state.db
         existing = type(self).objects.using(database).filter(pk=self.pk).exists()
         if existing:
             raise ValidationError({"asset": "该资产已存在批准证据快照。"})
         self.full_clean()
+        kwargs["force_insert"] = True
         return super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):

@@ -25,6 +25,9 @@ class Migration(migrations.Migration):
                 ('review_note', models.TextField(blank=True, default='')),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
             ],
+            options={
+                'base_manager_name': 'objects',
+            },
         ),
         migrations.AddField(
             model_name='asset',

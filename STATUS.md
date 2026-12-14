@@ -91,8 +91,8 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 
 ## Verification
 
-- Full-fidelity model SQLite suite: PASS (286 tests in 1.561s); system check reported no issues, migration drift reported `No changes detected`, `git diff --check` passed, and `./scripts/codex-check` passed.
-- Disposable PostgreSQL 16.15 on `127.0.0.1:55440`: production-settings suite PASS (286 tests in 2.242s), including named constraint tests. Django destroyed the test database; only the empty `tpm_test` base database remained. The server was stopped, the port was released, and `/private/tmp/tpm-asset-model-pg.MrP1Xe` was removed.
+- Full-fidelity model SQLite suite after the whole-branch review fix pass: PASS (293 tests in 1.679s); system check reported no issues, migration drift reported `No changes detected`, `git diff --check` passed, and `./scripts/codex-check` passed.
+- Disposable PostgreSQL 16.15 on `127.0.0.1:55442` after the fix pass: production-settings suite PASS (293 tests in 2.550s), including named constraint tests. Django destroyed the test database; only the empty `tpm_test` base database remained. The server was stopped, the port was released, and `/private/tmp/tpm-asset-fix-pg.PIZe9U` was removed.
 - Data boundary: verification did not open either real workbook, run the preview/import command, or create any business `Asset` or `AssetApprovalSnapshot`. None of the 70 reviewed rows has been imported; controlled import still requires a separate approved design.
 - Real reviewed-asset preflight after the final review fix pass: PASS for the fixed input hashes `5038fe2810f2fd212e55f355d9a5d471f4313302d3f089162108024171fd9332` and `5a9ad198d4eeed63ca79cdef5aac7a1eb6f654551b5aba5b2552f36a86762d36`; output SHA-256 `d56ecbc313ff754a07a72a5b0ab65ebea1e2a7781b9afd695805b8026eebb7e5`.
 - Real preview controls: PASS (70 preview rows, 70 full approved rows, 22 resolved duplicate groups, A/B/C `31/39/0`, 70 blank parents, two accepted blank-serial exceptions, zero blockers, zero formulas, ignored output path `artifacts/generated/TE_TPM_Database-import-preview.xlsx`).

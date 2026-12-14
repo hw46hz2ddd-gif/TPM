@@ -1,4 +1,4 @@
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
 
@@ -19,6 +19,7 @@ class AssetFullFidelityMigrationTests(TransactionTestCase):
         executor = MigrationExecutor(connection)
         executor.migrate(self.migrate_from)
         old_apps = executor.loader.project_state(self.migrate_from).apps
+        self.old_apps = old_apps
 
         Asset = old_apps.get_model("assets", "Asset")
         WorkOrder = old_apps.get_model("workorders", "WorkOrder")
@@ -77,3 +78,21 @@ class AssetFullFidelityMigrationTests(TransactionTestCase):
             WorkOrder.objects.get(pk=self.order_id).asset_id,
             self.asset_id,
         )
+
+    def test_old_asset_writer_must_be_drained_before_schema_migration(self):
+        OldAsset = self.old_apps.get_model("assets", "Asset")
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                OldAsset.objects.create(
+                    asset_code="Old-Writer",
+                    asset_code_key="old-writer",
+                    name="Old writer pump",
+                    model="OW-1",
+                    location="Migration lab",
+                    commissioning_year=2024,
+                    owner_name="Li Wei",
+                    production_line="Line A",
+                    process="Cooling",
+                    manufacturer="Factory Works",
+                )

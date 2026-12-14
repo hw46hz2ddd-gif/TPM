@@ -347,7 +347,7 @@ Version 1 固定列依次为 `批准_Asset ID`、`批准_父资产 ID`、`批准
 |---|---|---|
 | `assets.0001_initial` | 建立 `Asset`、编号唯一键和投用年份约束 | 初始迁移，无历史回填 |
 | `assets.0002_asset_import_batch` | 建立 `AssetImportBatch` 和 `AssetImportIssue` | 新表，无历史回填 |
-| `assets.0003_asset_full_fidelity` | 扩展 `Asset` 完整字段和父资产关系，建立 `AssetApprovalSnapshot` 及命名约束 | 纯结构迁移；已有资产的新字段保持空字符串/`NULL`，不从投用年份推断完整投用值，不创建任何批准快照或业务资产 |
+| `assets.0003_asset_full_fidelity` | 扩展 `Asset` 完整字段和父资产关系，建立 `AssetApprovalSnapshot` 及命名约束 | 纯结构迁移；已有资产的新字段保持空字符串/`NULL`，不从投用年份推断完整投用值，不创建任何批准快照或业务资产。迁移前必须排空并停止旧写入进程，迁移和新代码部署完成后才能恢复资产写入；新非空列不保留数据库默认值，旧模型不能继续插入资产 |
 | `workorders.0001_initial` | 建立 `WorkOrder`、`WorkOrderStateEvent` 和基础约束 | 初始迁移，依赖资产导入迁移与可替换用户模型 |
 | `workorders.0002_workorder_state_version` | 增加 `state_version` | 默认 `0` 兼容已有工单 |
 | `workorders.0003_repairdetails` | 建立 `RepairDetails` 及9项约束 | `RunPython(backfill_repair_details, noop)` 使用 `bulk_create` 为当时所有 `order_type=repair` 工单建立默认详情；反向函数为 `noop`，不单独恢复回填前语义 |

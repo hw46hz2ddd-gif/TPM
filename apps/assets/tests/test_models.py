@@ -165,8 +165,12 @@ class AssetModelTests(TestCase):
         second.save(update_fields={"parent"})
         third.parent = first
 
-        with self.assertRaisesMessage(ValidationError, "父资产"):
+        with self.assertRaises(ValidationError) as caught:
             third.full_clean()
+
+        message = str(caught.exception)
+        for asset_code in ("Cycle-A", "Cycle-B", "Cycle-C"):
+            self.assertIn(asset_code, message)
 
     def test_parent_validation_terminates_when_legacy_cycle_already_exists(self):
         first = Asset.objects.create(**asset_values(asset_code="Legacy-Cycle-A"))
@@ -175,8 +179,12 @@ class AssetModelTests(TestCase):
         Asset.objects.filter(pk=second.pk).update(parent_id=first.pk)
         first.refresh_from_db()
 
-        with self.assertRaisesMessage(ValidationError, "父资产"):
+        with self.assertRaises(ValidationError) as caught:
             first.full_clean()
+
+        message = str(caught.exception)
+        self.assertIn("Legacy-Cycle-A", message)
+        self.assertIn("Legacy-Cycle-B", message)
 
     def test_database_rejects_snapshot_schema_version_other_than_one(self):
         asset = Asset.objects.create(**asset_values(asset_code="Schema-Version"))

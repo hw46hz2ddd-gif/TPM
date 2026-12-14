@@ -22,6 +22,7 @@ Application ORM paths enforce append-only evidence: instance and QuerySet update
 - Snapshot hashes must be exactly 64 lowercase hexadecimal characters; source rows must be a non-empty, strictly increasing list of positive non-boolean integers.
 - Approved Asset ID must match `asset_code_key` after `strip().casefold()`. The stored review note must match the trimmed approved review-note literal.
 - Database constraints pin snapshot schema version 1 and a positive review row number.
+- Deployment is not mixed-writer compatible: drain and stop all `assets.0002` writers before applying `assets.0003`, then deploy/restart all processes with the new code before resuming asset writes. The five new non-null scalar columns deliberately retain no database defaults, so an old process cannot insert a post-migration asset.
 
 ## Commits and files
 
@@ -36,13 +37,13 @@ Implementation changes are in `apps/assets/models.py`, `apps/assets/migrations/0
 
 ## Verification evidence
 
-- SQLite: `env DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1` — **286 tests passed in 1.561s**.
-- PostgreSQL 16.15: production settings against disposable `127.0.0.1:55440` — **286 tests passed in 2.242s**, including named database-constraint tests.
+- SQLite after the whole-branch review fix pass: `env DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1` — **293 tests passed in 1.679s**.
+- PostgreSQL 16.15 after the fix pass: production settings against disposable `127.0.0.1:55442` — **293 tests passed in 2.550s**, including named database-constraint tests.
 - `env DEBUG=true uv run python manage.py check --settings=config.test_settings` — no issues.
 - `env DEBUG=true uv run python manage.py makemigrations --check --dry-run --settings=config.test_settings` — `No changes detected`.
 - `git diff --check` — passed.
 - `./scripts/codex-check` — passed.
-- The PostgreSQL test database was destroyed; the server was stopped, port `55440` was released, and `/private/tmp/tpm-asset-model-pg.MrP1Xe` was removed.
+- The PostgreSQL test database was destroyed; the server was stopped, port `55442` was released, and `/private/tmp/tpm-asset-fix-pg.PIZe9U` was removed.
 
 ## Explicit no-import boundary
 

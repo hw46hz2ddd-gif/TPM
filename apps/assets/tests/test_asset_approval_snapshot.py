@@ -1,8 +1,11 @@
 from copy import deepcopy
 
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError
+from django.db.models.signals import pre_save
 from django.db.models.deletion import ProtectedError
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
+from django.utils import timezone
 
 from apps.assets.models import Asset, AssetApprovalSnapshot
 from apps.assets.services.asset_approval_evidence import (
@@ -97,6 +100,17 @@ class AssetApprovalSnapshotValidationTests(TestCase):
                 with self.assertRaises(ValidationError):
                     snapshot.full_clean()
 
+    def test_rejects_non_integer_schema_and_review_row_metadata_before_coercion(self):
+        for field_name, value in (
+            ("schema_version", 1.7),
+            ("schema_version", True),
+            ("review_row_number", 4.9),
+            ("review_row_number", True),
+        ):
+            with self.subTest(field=field_name, value=value):
+                with self.assertRaises(ValidationError):
+                    self.snapshot(**{field_name: value}).full_clean()
+
     def test_rejects_review_note_mismatch_after_trimmed_text_normalization(self):
         with self.assertRaises(ValidationError):
             self.snapshot(review_note="Different note").full_clean()
@@ -107,6 +121,19 @@ class AssetApprovalSnapshotValidationTests(TestCase):
 
         with self.assertRaises(ValidationError):
             self.snapshot(approved_values=payload).full_clean()
+
+    def test_numeric_approved_text_matches_preflight_normalization(self):
+        asset = create_asset("123")
+        values = [None] * len(APPROVAL_HEADERS_V1)
+        values[0] = 123
+        values[14] = 456
+        payload = serialize_approved_values(tuple(values))
+
+        self.snapshot(
+            asset=asset,
+            approved_values=payload,
+            review_note="456",
+        ).full_clean()
 
     def test_initial_save_rejects_duplicate_one_to_one_snapshot(self):
         self.snapshot().save()
@@ -121,7 +148,7 @@ class AssetApprovalSnapshotValidationTests(TestCase):
             self.asset.delete()
 
 
-class AssetApprovalSnapshotImmutabilityTests(TestCase):
+class AssetApprovalSnapshotImmutabilityTests(TransactionTestCase):
     def setUp(self):
         self.asset = create_asset("Immutable-Pump")
         values = [None] * len(APPROVAL_HEADERS_V1)
@@ -223,3 +250,61 @@ class AssetApprovalSnapshotImmutabilityTests(TestCase):
         self.assertTrue(
             AssetApprovalSnapshot.objects.filter(pk=bulk_asset.pk).exists()
         )
+
+    def test_snapshot_base_manager_mutation_paths_are_rejected(self):
+        snapshot = self.create_snapshot()
+        base_manager = AssetApprovalSnapshot._base_manager
+
+        with self.assertRaises(ValidationError):
+            base_manager.filter(pk=snapshot.pk).update(review_note="Changed")
+        with self.assertRaises(ValidationError):
+            base_manager.filter(pk=snapshot.pk).delete()
+        with self.assertRaises(ValidationError):
+            base_manager.bulk_create(
+                [self.build_snapshot(self.asset)],
+                update_conflicts=True,
+                update_fields=["review_note"],
+                unique_fields=["asset"],
+            )
+
+    def test_racing_initial_save_cannot_overwrite_competing_snapshot(self):
+        candidate = self.build_snapshot()
+        candidate.created_at = timezone.now()
+        competitor = self.build_snapshot()
+        competitor.review_note = "Competing note"
+        competitor.approved_values["values"][14] = {
+            "type": "string",
+            "value": "Competing note",
+        }
+
+        def insert_competitor(sender, instance, **kwargs):
+            if instance is candidate:
+                AssetApprovalSnapshot.objects.bulk_create([competitor])
+
+        pre_save.connect(
+            insert_competitor,
+            sender=AssetApprovalSnapshot,
+            dispatch_uid="snapshot-race-regression",
+        )
+        try:
+            with self.assertRaises(IntegrityError):
+                candidate.save()
+        finally:
+            pre_save.disconnect(
+                sender=AssetApprovalSnapshot,
+                dispatch_uid="snapshot-race-regression",
+            )
+
+        saved = AssetApprovalSnapshot.objects.get(pk=self.asset.pk)
+        self.assertEqual(saved.review_note, "Competing note")
+        self.assertEqual(saved.approved_values, competitor.approved_values)
+        self.assertEqual(saved.pristine_sha256, competitor.pristine_sha256)
+
+    def test_initial_save_rejects_update_options(self):
+        for kwargs in (
+            {"force_update": True},
+            {"update_fields": {"review_note"}},
+        ):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValidationError):
+                    self.build_snapshot().save(**kwargs)

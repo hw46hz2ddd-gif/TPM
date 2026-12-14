@@ -218,7 +218,7 @@ Rollback removes the empty snapshot table, constraints, relation, and fields. On
 
 ### Mixed-version deployment risk
 
-This is an on-premises modular monolith, so schema and application deployment should be coordinated. The additions are backward-compatible with the old application because existing columns and constraints are unchanged. An old application can continue reading/writing existing fields while the new columns retain empty values. No new code may require the snapshot until the later controlled import slice is deployed.
+This is an on-premises modular monolith, so schema and application deployment must be coordinated. Before applying `assets.0003`, drain and stop every old application writer. The new non-null columns intentionally have no retained database defaults; an `assets.0002` process can still read after migration but cannot insert an `Asset` because it does not supply those columns. Apply the migration, deploy/restart every process with the new code, and only then resume writes. No new code may require the snapshot until the later controlled import slice is deployed.
 
 ## Compatibility behavior
 
