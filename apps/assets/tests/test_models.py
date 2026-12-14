@@ -135,6 +135,49 @@ class AssetModelTests(TestCase):
 
         self.assertEqual(child.parent, parent)
 
+    def test_asset_full_clean_accepts_blank_parent_and_acyclic_chain(self):
+        root = Asset.objects.create(**asset_values(asset_code="Root"))
+        child = Asset.objects.create(
+            **asset_values(asset_code="Chain-Child", parent=root)
+        )
+        grandchild = Asset(
+            **asset_values(asset_code="Grandchild", parent=child)
+        )
+
+        root.full_clean()
+        child.full_clean()
+        grandchild.full_clean()
+
+    def test_asset_full_clean_rejects_direct_parent_reference(self):
+        asset = Asset.objects.create(**asset_values(asset_code="Direct-Cycle"))
+        asset.parent = asset
+
+        with self.assertRaisesMessage(ValidationError, "父资产"):
+            asset.full_clean()
+
+    def test_asset_full_clean_rejects_indirect_parent_cycle(self):
+        first = Asset.objects.create(**asset_values(asset_code="Cycle-A"))
+        second = Asset.objects.create(**asset_values(asset_code="Cycle-B"))
+        third = Asset.objects.create(**asset_values(asset_code="Cycle-C"))
+        first.parent = second
+        first.save(update_fields={"parent"})
+        second.parent = third
+        second.save(update_fields={"parent"})
+        third.parent = first
+
+        with self.assertRaisesMessage(ValidationError, "父资产"):
+            third.full_clean()
+
+    def test_parent_validation_terminates_when_legacy_cycle_already_exists(self):
+        first = Asset.objects.create(**asset_values(asset_code="Legacy-Cycle-A"))
+        second = Asset.objects.create(**asset_values(asset_code="Legacy-Cycle-B"))
+        Asset.objects.filter(pk=first.pk).update(parent_id=second.pk)
+        Asset.objects.filter(pk=second.pk).update(parent_id=first.pk)
+        first.refresh_from_db()
+
+        with self.assertRaisesMessage(ValidationError, "父资产"):
+            first.full_clean()
+
     def test_database_rejects_snapshot_schema_version_other_than_one(self):
         asset = Asset.objects.create(**asset_values(asset_code="Schema-Version"))
 

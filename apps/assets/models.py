@@ -1,5 +1,6 @@
 import uuid
 
+from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 
@@ -63,6 +64,23 @@ class Asset(models.Model):
                 name="assets_parent_not_self",
             ),
         ]
+
+    def clean(self):
+        super().clean()
+        if self.parent_id is None:
+            return
+
+        seen = {self.pk}
+        parent_id = self.parent_id
+        while parent_id is not None:
+            if parent_id in seen:
+                raise ValidationError({"parent": "父资产关系不能形成循环。"})
+            seen.add(parent_id)
+            parent_id = (
+                type(self).objects.filter(pk=parent_id)
+                .values_list("parent_id", flat=True)
+                .first()
+            )
 
     def save(self, *args, **kwargs):
         update_fields = kwargs.get("update_fields")
