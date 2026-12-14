@@ -1,8 +1,14 @@
+import re
 import uuid
 
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
+
+from apps.assets.services.asset_approval_evidence import (
+    APPROVAL_SCHEMA_VERSION,
+    validate_approved_values,
+)
 
 
 def normalize_asset_code(value: str) -> str:
@@ -127,6 +133,69 @@ class AssetApprovalSnapshot(models.Model):
                 name="assets_approval_review_row_positive",
             ),
         ]
+
+    def clean(self):
+        super().clean()
+        errors = {}
+
+        for field_name in ("pristine_sha256", "reviewed_sha256"):
+            value = getattr(self, field_name)
+            if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None:
+                errors[field_name] = "必须是 64 位小写十六进制 SHA-256。"
+
+        rows = self.source_row_numbers
+        rows_are_valid = (
+            isinstance(rows, list)
+            and bool(rows)
+            and all(isinstance(row, int) and not isinstance(row, bool) and row > 0 for row in rows)
+            and all(previous < current for previous, current in zip(rows, rows[1:]))
+        )
+        if not rows_are_valid:
+            errors["source_row_numbers"] = "必须是严格递增的正整数列表。"
+
+        if self.schema_version != APPROVAL_SCHEMA_VERSION:
+            errors["schema_version"] = "只支持批准证据 schema version 1。"
+
+        try:
+            validate_approved_values(self.approved_values)
+        except ValidationError as exc:
+            errors["approved_values"] = exc.messages
+        else:
+            approved_asset_id = self.approved_values["values"][0]
+            if approved_asset_id["type"] != "string" or not approved_asset_id["value"].strip():
+                errors["approved_values"] = "批准 Asset ID 必须是非空字符串。"
+            elif self.asset_id is not None:
+                approved_key = normalize_asset_code(approved_asset_id["value"])
+                asset_key = (
+                    Asset.objects.filter(pk=self.asset_id)
+                    .values_list("asset_code_key", flat=True)
+                    .first()
+                )
+                if asset_key is not None and approved_key != asset_key:
+                    errors["approved_values"] = "批准 Asset ID 与资产不一致。"
+
+            approved_review_note = self.approved_values["values"][14]
+            if approved_review_note["type"] == "blank":
+                normalized_review_note = ""
+            elif approved_review_note["type"] == "string":
+                normalized_review_note = approved_review_note["value"].strip()
+            else:
+                normalized_review_note = None
+                errors["approved_values"] = "审核备注必须是空值或字符串。"
+            if normalized_review_note is not None and normalized_review_note != self.review_note:
+                errors["review_note"] = "审核备注与批准证据不一致。"
+
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if self._state.adding:
+            database = kwargs.get("using") or self._state.db
+            existing = type(self).objects.using(database).filter(pk=self.pk).exists()
+            if existing:
+                raise ValidationError({"asset": "该资产已存在批准证据快照。"})
+        self.full_clean()
+        return super().save(*args, **kwargs)
 
 
 

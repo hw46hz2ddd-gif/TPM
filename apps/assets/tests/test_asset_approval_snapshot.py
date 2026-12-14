@@ -1,0 +1,121 @@
+from copy import deepcopy
+
+from django.core.exceptions import ValidationError
+from django.db.models.deletion import ProtectedError
+from django.test import TestCase
+
+from apps.assets.models import Asset, AssetApprovalSnapshot
+from apps.assets.services.asset_approval_evidence import (
+    APPROVAL_HEADERS_V1,
+    serialize_approved_values,
+)
+
+
+def create_asset(asset_code="Pump-A"):
+    return Asset.objects.create(
+        asset_code=asset_code,
+        name="Cooling pump",
+        model="CP-100",
+        location="Room 1",
+        commissioning_year=2024,
+        owner_name="Li Wei",
+    )
+
+
+class AssetApprovalSnapshotValidationTests(TestCase):
+    def setUp(self):
+        self.asset = create_asset()
+        values = [None] * len(APPROVAL_HEADERS_V1)
+        values[0] = " Pump-A "
+        values[14] = "  Reviewed note  "
+        self.payload = serialize_approved_values(tuple(values))
+
+    def snapshot(self, **overrides):
+        values = {
+            "asset": self.asset,
+            "schema_version": 1,
+            "pristine_sha256": "a" * 64,
+            "reviewed_sha256": "b" * 64,
+            "review_row_number": 2,
+            "source_row_numbers": [2, 3],
+            "was_duplicate": True,
+            "approved_values": deepcopy(self.payload),
+            "review_note": "Reviewed note",
+        }
+        values.update(overrides)
+        return AssetApprovalSnapshot(**values)
+
+    def test_valid_snapshot_full_clean_and_initial_save(self):
+        snapshot = self.snapshot()
+
+        snapshot.full_clean()
+        snapshot.save()
+
+        saved = AssetApprovalSnapshot.objects.get(asset=self.asset)
+        self.assertEqual(saved.source_row_numbers, [2, 3])
+        self.assertEqual(saved.review_note, "Reviewed note")
+
+    def test_rejects_invalid_hashes(self):
+        for field_name in ("pristine_sha256", "reviewed_sha256"):
+            for value in ("A" * 64, "a" * 63, "g" * 64):
+                with self.subTest(field=field_name, value=value):
+                    snapshot = self.snapshot(**{field_name: value})
+                    with self.assertRaises(ValidationError):
+                        snapshot.full_clean()
+
+    def test_rejects_invalid_source_row_sequences(self):
+        invalid_values = (
+            [],
+            [2, 2],
+            [3, 2],
+            [0],
+            [-1],
+            [True],
+            ["2"],
+        )
+        for value in invalid_values:
+            with self.subTest(value=value):
+                with self.assertRaises(ValidationError):
+                    self.snapshot(source_row_numbers=value).full_clean()
+
+    def test_rejects_wrong_schema_headers_tags_and_lengths(self):
+        wrong_header = deepcopy(self.payload)
+        wrong_header["headers"][0] = "changed"
+        wrong_tag = deepcopy(self.payload)
+        wrong_tag["values"][0] = {"type": "unknown", "value": None}
+        wrong_length = deepcopy(self.payload)
+        wrong_length["values"].pop()
+
+        cases = (
+            self.snapshot(schema_version=2),
+            self.snapshot(approved_values=wrong_header),
+            self.snapshot(approved_values=wrong_tag),
+            self.snapshot(approved_values=wrong_length),
+        )
+        for snapshot in cases:
+            with self.subTest(snapshot=snapshot):
+                with self.assertRaises(ValidationError):
+                    snapshot.full_clean()
+
+    def test_rejects_review_note_mismatch_after_trimmed_text_normalization(self):
+        with self.assertRaises(ValidationError):
+            self.snapshot(review_note="Different note").full_clean()
+
+    def test_rejects_approved_asset_id_mismatch_after_normalization(self):
+        payload = deepcopy(self.payload)
+        payload["values"][0] = {"type": "string", "value": "Pump-B"}
+
+        with self.assertRaises(ValidationError):
+            self.snapshot(approved_values=payload).full_clean()
+
+    def test_initial_save_rejects_duplicate_one_to_one_snapshot(self):
+        self.snapshot().save()
+
+        with self.assertRaises(ValidationError):
+            self.snapshot().save()
+
+    def test_snapshot_protects_approved_asset_from_deletion(self):
+        self.snapshot().save()
+
+        with self.assertRaises(ProtectedError):
+            self.asset.delete()

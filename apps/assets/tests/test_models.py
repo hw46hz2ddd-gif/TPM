@@ -183,15 +183,19 @@ class AssetModelTests(TestCase):
 
         with self.assertRaises(IntegrityError):
             with transaction.atomic():
-                asset_models.AssetApprovalSnapshot.objects.create(
-                    asset=asset,
-                    schema_version=2,
-                    pristine_sha256="a" * 64,
-                    reviewed_sha256="b" * 64,
-                    review_row_number=2,
-                    source_row_numbers=[2],
-                    was_duplicate=False,
-                    approved_values={},
+                asset_models.AssetApprovalSnapshot.objects.bulk_create(
+                    [
+                        asset_models.AssetApprovalSnapshot(
+                            asset=asset,
+                            schema_version=2,
+                            pristine_sha256="a" * 64,
+                            reviewed_sha256="b" * 64,
+                            review_row_number=2,
+                            source_row_numbers=[2],
+                            was_duplicate=False,
+                            approved_values={},
+                        )
+                    ]
                 )
 
     def test_database_rejects_snapshot_review_row_zero(self):
@@ -199,15 +203,19 @@ class AssetModelTests(TestCase):
 
         with self.assertRaises(IntegrityError):
             with transaction.atomic():
-                asset_models.AssetApprovalSnapshot.objects.create(
-                    asset=asset,
-                    schema_version=1,
-                    pristine_sha256="a" * 64,
-                    reviewed_sha256="b" * 64,
-                    review_row_number=0,
-                    source_row_numbers=[2],
-                    was_duplicate=False,
-                    approved_values={},
+                asset_models.AssetApprovalSnapshot.objects.bulk_create(
+                    [
+                        asset_models.AssetApprovalSnapshot(
+                            asset=asset,
+                            schema_version=1,
+                            pristine_sha256="a" * 64,
+                            reviewed_sha256="b" * 64,
+                            review_row_number=0,
+                            source_row_numbers=[2],
+                            was_duplicate=False,
+                            approved_values={},
+                        )
+                    ]
                 )
 
     def test_asset_has_stable_uuid_and_timestamps(self):
