@@ -96,3 +96,70 @@ class AssetFullFidelityMigrationTests(TransactionTestCase):
                     process="Cooling",
                     manufacturer="Factory Works",
                 )
+
+
+class ControlledAssetImportMigrationTests(TransactionTestCase):
+    migrate_from = [
+        ("assets", "0003_asset_full_fidelity"),
+        ("workorders", "0004_workorderclassification"),
+    ]
+    migrate_to = [
+        ("assets", "0004_controlled_asset_import"),
+        ("workorders", "0004_workorderclassification"),
+    ]
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(self._restore_latest_migrations)
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.migrate_from)
+        old_apps = executor.loader.project_state(self.migrate_from).apps
+
+        Asset = old_apps.get_model("assets", "Asset")
+        AssetApprovalSnapshot = old_apps.get_model(
+            "assets", "AssetApprovalSnapshot"
+        )
+        asset = Asset.objects.create(
+            asset_code="Migration-Approved-Pump",
+            asset_code_key="migration-approved-pump",
+            name="Migration approved pump",
+            model="MAP-1",
+            location="Migration lab",
+            commissioning_year=2024,
+            owner_name="Li Wei",
+        )
+        AssetApprovalSnapshot.objects.create(
+            asset=asset,
+            schema_version=1,
+            pristine_sha256="a" * 64,
+            reviewed_sha256="b" * 64,
+            review_row_number=2,
+            source_row_numbers=[2],
+            was_duplicate=False,
+            approved_values={"headers": [], "values": []},
+            review_note="",
+        )
+        self.asset_id = asset.pk
+
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.migrate_to)
+        self.apps = executor.loader.project_state(self.migrate_to).apps
+
+    def _restore_latest_migrations(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def test_forward_migration_preserves_rows_without_import_run_backfill(self):
+        Asset = self.apps.get_model("assets", "Asset")
+        AssetApprovalSnapshot = self.apps.get_model(
+            "assets", "AssetApprovalSnapshot"
+        )
+        AssetApprovalImportRun = self.apps.get_model(
+            "assets", "AssetApprovalImportRun"
+        )
+
+        asset = Asset.objects.get(pk=self.asset_id)
+        snapshot = AssetApprovalSnapshot.objects.get(asset_id=self.asset_id)
+        self.assertEqual(asset.asset_code, "Migration-Approved-Pump")
+        self.assertIsNone(snapshot.import_run_id)
+        self.assertEqual(AssetApprovalImportRun.objects.count(), 0)
