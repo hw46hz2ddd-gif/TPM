@@ -10,7 +10,7 @@
 
 ## Current state
 
-PR #12 is open and GitHub reports that it can be automatically merged. Its remote head is still `834a519`; the continuation-review fix `5ac6f6f` is committed locally but is not pushed because the configured GitHub connection is read-only. Keep this worktree and branch available until the fix is pushed, review/check evidence is complete and the PR is merged.
+PR #12 is open and GitHub reports that it can be automatically merged. The continuation-review fix `5ac6f6f` and its status/checklist documentation are pushed to the existing PR branch. Keep this worktree and branch available until review/check evidence is complete and the PR is merged.
 
 The model slice adds the complete approved asset storage shape, the schema-only `assets.0003_asset_full_fidelity` migration, Version 1 `AssetApprovalSnapshot` evidence, semantic validation and application-level append-only ORM guards. A fresh whole-branch review reported two Critical and four Important findings; all were fixed together in commit `35a4dd6` and reverified.
 
@@ -51,11 +51,11 @@ The implementation behavior was reviewed as correct, but future maintenance may 
 
 ## Continuation procedure
 
-1. Push local commit `5ac6f6f` and the accompanying handoff/status commit to the existing PR #12 branch using an authorized connection.
-2. Reinspect PR #12 review comments and required checks; address any new feedback in this existing worktree and do not create a replacement branch unless explicitly requested.
-3. Rerun the most relevant focused tests, then the full SQLite suite and, for database-constraint changes, the disposable PostgreSQL suite.
-4. Push review fixes to `codex/task9-approved-remediation-preflight` and update this handoff if the contract or risk boundary changes.
-5. Merge only after review and required checks pass. After merge, update repository status documentation and prepare a new merged-state handoff before removing the worktree.
+1. Reinspect PR #12 review comments and required checks; address any new feedback in this existing worktree and do not create a replacement branch unless explicitly requested.
+2. Rerun the most relevant focused tests, then the full SQLite suite and, for database-constraint changes, the disposable PostgreSQL suite.
+3. Merge only after review and required checks pass.
+4. Push any later review fixes to `codex/task9-approved-remediation-preflight` and update this handoff if the contract or risk boundary changes.
+5. After merge, update repository status documentation and prepare a new merged-state handoff before removing the worktree.
 6. Do not begin or execute controlled import from this handoff; that remains a separate design and approval decision.
 
 ## Preserved user-owned file
