@@ -1,5 +1,7 @@
 # Asset Full-Fidelity Model PR #12 Handoff
 
+> Superseded by the [merged-state handoff](2026-12-14-asset-full-fidelity-model-pr-12-merged-handoff.md). PR #12 merged into `main` at `7c5937707e34eae741b1ba882f0920ae159be379` on 2026-12-14.
+
 - **Date:** 2026-12-14
 - **Repository:** `hw46hz2ddd-gif/TPM`
 - **Worktree:** `/Users/louiswang/.codex/worktrees/task9-approved-preflight/TPM`
