@@ -9,7 +9,7 @@
 
 ## Outcome
 
-PR #12 is merged and closed. `origin/main` resolves to `7c59377`. The merged tree adds the full approved asset storage shape, schema-only `assets.0003_asset_full_fidelity` migration, Version 1 append-only `AssetApprovalSnapshot` evidence, semantic validation and supported ORM mutation guards.
+PR #12 is merged and closed at merge commit `7c59377`; merged-state documentation follows it on `main`. The merged tree adds the full approved asset storage shape, schema-only `assets.0003_asset_full_fidelity` migration, Version 1 append-only `AssetApprovalSnapshot` evidence, semantic validation and supported ORM mutation guards.
 
 The continuation fix shares one evidence text projection for approved Asset IDs, parent IDs and review notes. Scientific-notation and datetime collisions are blocked before import. Unsupported time/duration literals produce row-level blocking issues without aborting later-row evaluation. The merge commit also removes the three historical Markdown hard-break spaces that previously failed the full branch-range `git diff --check`.
 
@@ -18,7 +18,7 @@ The continuation fix shares one evidence text projection for approved Asset IDs,
 - Final merged tree: **296/296 SQLite tests passed** in 1.704s.
 - Django system check: no issues.
 - Migration drift: `No changes detected`.
-- `git diff --check origin/main@451838f...7c59377`: passed.
+- `git diff --check 451838f...7c59377`: passed.
 - `./scripts/codex-check`: passed.
 - Earlier PostgreSQL 16.15 model/migration/constraint verification: **293/293 tests passed**. The continuation fix and merged-state documentation changed no model, migration or database constraint, so PostgreSQL was not rerun.
 - Two scoped continuation re-reviews found no remaining Critical or Important issue.
