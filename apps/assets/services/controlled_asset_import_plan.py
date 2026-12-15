@@ -6,9 +6,17 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.db import connections
+from django.db.migrations.recorder import MigrationRecorder
 
-from apps.assets.models import normalize_asset_code
+from apps.assets.models import (
+    Asset,
+    AssetApprovalImportRun,
+    AssetApprovalSnapshot,
+    normalize_asset_code,
+)
 from apps.assets.services.asset_approval_evidence import (
     APPROVAL_SCHEMA_VERSION,
     approved_literal_text,
@@ -447,9 +455,11 @@ def _row_from_object(
     asset_code_key = _require_string(value["asset_code_key"], "asset_code_key")
     if not asset_code_key or asset_code_key != normalize_asset_code(asset_code):
         raise _invalid("计划行 Asset ID 规范键不一致。")
+    pristine_sha256 = _require_sha256(value["pristine_sha256"], "pristine_sha256")
+    reviewed_sha256 = _require_sha256(value["reviewed_sha256"], "reviewed_sha256")
     expected_id = uuid.uuid5(
         CONTROLLED_ASSET_IMPORT_NAMESPACE,
-        f"v1:{manifest.reviewed_sha256}:{asset_code_key}",
+        f"v1:{reviewed_sha256}:{asset_code_key}",
     )
     if asset_id != expected_id:
         raise _invalid("计划行资产 UUID 不是确定性 UUID。")
@@ -489,13 +499,6 @@ def _row_from_object(
     criticality = _require_string(value["criticality"], "criticality")
     if criticality not in {"A", "B", "C"}:
         raise _invalid("criticality 必须是 A、B 或 C。")
-    pristine_sha256 = _require_sha256(value["pristine_sha256"], "pristine_sha256")
-    reviewed_sha256 = _require_sha256(value["reviewed_sha256"], "reviewed_sha256")
-    if (
-        pristine_sha256 != manifest.pristine_sha256
-        or reviewed_sha256 != manifest.reviewed_sha256
-    ):
-        raise _invalid("计划行工作簿哈希与执行清单不一致。")
     approved_values = deepcopy(value["approved_values"])
     validate_approved_values(approved_values)
     approved_key = normalize_asset_code(
@@ -612,6 +615,109 @@ def assemble_controlled_asset_import_plan(
         ordered_asset_id_digest=ordered_digest,
         canonical_plan_digest=hashlib.sha256(canonical_json_bytes(payload)).hexdigest(),
         executable=not conflicts,
+    )
+
+
+def plan_controlled_asset_import(
+    preflight: ReviewedAssetPreflight,
+    manifest: ControlledAssetImportManifest,
+    *,
+    using: str = "default",
+) -> ControlledAssetImportPlan:
+    conflicts = []
+
+    def add(code: str, message: str) -> None:
+        conflicts.append(ControlledAssetImportConflict(code=code, message=message))
+
+    if preflight.issues:
+        add("preflight_blocked", f"预检包含 {len(preflight.issues)} 个阻塞项。")
+
+    expected_controls = {
+        "pristine_sha256": preflight.pristine_sha256,
+        "reviewed_sha256": preflight.reviewed_sha256,
+        "approval_count": len(preflight.approvals),
+        "duplicate_group_count": preflight.duplicate_group_count,
+        "criticality_counts": preflight.criticality_counts,
+        "blank_parent_count": preflight.blank_parent_count,
+        "blank_serial_count": preflight.blank_serial_count,
+    }
+    for field_name, expected in expected_controls.items():
+        if getattr(manifest, field_name) != expected:
+            add("manifest_mismatch", f"执行清单控制项 {field_name} 与预检不一致。")
+
+    configured_environment = getattr(settings, "TPM_ENVIRONMENT_ID", "")
+    if configured_environment != manifest.environment_id:
+        add("environment_mismatch", "部署环境标识与执行清单不一致。")
+
+    try:
+        rows = build_controlled_asset_import_payload(preflight, manifest)
+    except ValidationError:
+        rows = ()
+        if not any(conflict.code == "preflight_blocked" for conflict in conflicts):
+            add("preflight_blocked", "批准行不能组成有效的导入计划。")
+
+    connection = connections[using]
+    migration_applied = MigrationRecorder(connection).migration_qs.filter(
+        app="assets",
+        name="0004_controlled_asset_import",
+    ).exists()
+    if not migration_applied:
+        add("migration_missing", "受控资产导入迁移尚未应用。")
+    if connection.vendor != "postgresql":
+        add("database_vendor", "受控资产导入只能在 PostgreSQL 上标记为可执行。")
+    else:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT current_database()")
+            current_database = cursor.fetchone()[0]
+        if current_database != manifest.database_name:
+            add("database_name_mismatch", "当前 PostgreSQL 数据库与执行清单不一致。")
+
+    asset_manager = Asset.objects.using(using)
+    snapshot_manager = AssetApprovalSnapshot.objects.using(using)
+    asset_count_before = asset_manager.count()
+    snapshot_count_before = snapshot_manager.count()
+    planned_keys = [row.asset_code_key for row in rows]
+    planned_ids = [row.asset_id for row in rows]
+
+    overlapping_keys = sorted(
+        asset_manager.filter(asset_code_key__in=planned_keys).values_list(
+            "asset_code_key", flat=True
+        )
+    )
+    for asset_key in overlapping_keys:
+        add("asset_id_overlap", f"批准 Asset ID 已存在：{asset_key}")
+    overlapping_ids = sorted(
+        str(value)
+        for value in asset_manager.filter(pk__in=planned_ids).values_list("pk", flat=True)
+    )
+    for asset_id in overlapping_ids:
+        add("asset_uuid_overlap", f"计划资产 UUID 已存在：{asset_id}")
+
+    provisional = assemble_controlled_asset_import_plan(
+        manifest,
+        rows,
+        asset_count_before=asset_count_before,
+        snapshot_count_before=snapshot_count_before,
+    )
+    if migration_applied:
+        run_manager = AssetApprovalImportRun.objects.using(using)
+        if run_manager.filter(plan_digest=provisional.canonical_plan_digest).exists():
+            add("prior_plan", "该规范计划摘要已有成功导入运行。")
+        if run_manager.filter(
+            pristine_sha256=manifest.pristine_sha256,
+            reviewed_sha256=manifest.reviewed_sha256,
+        ).exists():
+            add("prior_hash_pair", "该工作簿哈希对已有成功导入运行。")
+
+    if snapshot_manager.filter(reviewed_sha256=manifest.reviewed_sha256).exists():
+        add("prior_snapshot", "已有批准快照使用同一审核工作簿哈希。")
+
+    return assemble_controlled_asset_import_plan(
+        manifest,
+        rows,
+        asset_count_before=asset_count_before,
+        snapshot_count_before=snapshot_count_before,
+        conflicts=tuple(conflicts),
     )
 
 

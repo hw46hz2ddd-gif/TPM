@@ -7,8 +7,15 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
-from django.test import SimpleTestCase
+from django.db import connection
+from django.test import SimpleTestCase, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 
+from apps.assets.models import Asset, AssetApprovalImportRun, AssetApprovalSnapshot
+from apps.assets.services.asset_approval_evidence import (
+    APPROVAL_HEADERS_V1,
+    serialize_approved_values,
+)
 from apps.assets.services.controlled_asset_import_plan import (
     CONTROLLED_ASSET_IMPORT_NAMESPACE,
     ControlledAssetImportManifest,
@@ -16,10 +23,12 @@ from apps.assets.services.controlled_asset_import_plan import (
     build_controlled_asset_import_payload,
     parse_controlled_asset_import_manifest,
     parse_controlled_asset_import_plan,
+    plan_controlled_asset_import,
     serialize_controlled_asset_import_plan,
 )
 from apps.assets.services.reviewed_asset_preflight import (
     ReviewedAssetApproval,
+    ReviewedAssetIssue,
     ReviewedAssetPreflight,
 )
 
@@ -405,3 +414,200 @@ class ControlledAssetImportPlanDigestTests(SimpleTestCase):
 
         with self.assertRaises(ValidationError):
             parse_controlled_asset_import_plan(canonical_bytes(value))
+
+
+def create_asset(asset_code, *, asset_id=None):
+    values = {
+        "asset_code": asset_code,
+        "name": f"{asset_code} name",
+        "model": "Model-1",
+        "location": "Room 1",
+        "commissioning_year": 2020,
+        "owner_name": "Li Wei",
+    }
+    if asset_id is not None:
+        values["id"] = asset_id
+    return Asset.objects.create(**values)
+
+
+def create_snapshot(asset, *, pristine="e" * 64, reviewed="f" * 64):
+    values = [None] * len(APPROVAL_HEADERS_V1)
+    values[0] = asset.asset_code
+    return AssetApprovalSnapshot.objects.create(
+        asset=asset,
+        schema_version=1,
+        pristine_sha256=pristine,
+        reviewed_sha256=reviewed,
+        review_row_number=2,
+        source_row_numbers=[2],
+        was_duplicate=False,
+        approved_values=serialize_approved_values(tuple(values)),
+        review_note="",
+    )
+
+
+def create_import_run(plan, **overrides):
+    values = {
+        "schema_version": 1,
+        "plan_digest": plan.canonical_plan_digest,
+        "pristine_sha256": plan.manifest.pristine_sha256,
+        "reviewed_sha256": plan.manifest.reviewed_sha256,
+        "approval_schema_version": 1,
+        "authorization_reference": "CHG-1",
+        "backup_reference": "BACKUP-1",
+        "software_revision": "revision-1",
+        "environment_id": plan.manifest.environment_id,
+        "database_name": plan.manifest.database_name,
+        "asset_count_before": 0,
+        "asset_count_after": plan.manifest.approval_count,
+        "snapshot_count_before": 0,
+        "snapshot_count_after": plan.manifest.approval_count,
+        "created_asset_count": plan.manifest.approval_count,
+        "created_snapshot_count": plan.manifest.approval_count,
+        "approval_count": plan.manifest.approval_count,
+        "duplicate_group_count": plan.manifest.duplicate_group_count,
+        "criticality_a_count": dict(plan.manifest.criticality_counts)["A"],
+        "criticality_b_count": dict(plan.manifest.criticality_counts)["B"],
+        "criticality_c_count": dict(plan.manifest.criticality_counts)["C"],
+        "blank_parent_count": plan.manifest.blank_parent_count,
+        "blank_serial_count": plan.manifest.blank_serial_count,
+        "ordered_asset_id_digest": plan.ordered_asset_id_digest,
+    }
+    values.update(overrides)
+    return AssetApprovalImportRun.objects.create(**values)
+
+
+@override_settings(TPM_ENVIRONMENT_ID="factory-production")
+class ControlledAssetImportDatabasePlanTests(TestCase):
+    def test_planner_collects_all_preflight_manifest_and_environment_mismatches(self):
+        result = preflight(approval("Secret-Pump"))
+        result = replace(
+            result,
+            issues=(
+                ReviewedAssetIssue(
+                    row_number=2,
+                    asset_id="Secret-Pump",
+                    field_name="批准_设备名称",
+                    original_value="Sensitive Name",
+                    reason="需要审核。",
+                ),
+            ),
+        )
+        manifest = replace(
+            manifest_for(result),
+            pristine_sha256="c" * 64,
+            reviewed_sha256="d" * 64,
+            approval_count=2,
+            duplicate_group_count=1,
+            criticality_counts=(("A", 0), ("B", 2), ("C", 0)),
+            blank_parent_count=0,
+            blank_serial_count=1,
+            environment_id="wrong-environment",
+        )
+
+        plan = plan_controlled_asset_import(result, manifest)
+
+        codes = [conflict.code for conflict in plan.conflicts]
+        messages = " ".join(conflict.message for conflict in plan.conflicts)
+        self.assertIn("preflight_blocked", codes)
+        self.assertGreaterEqual(codes.count("manifest_mismatch"), 7)
+        self.assertIn("database_vendor", codes)
+        self.assertIn("environment_mismatch", codes)
+        self.assertNotIn("Secret-Pump", messages)
+        self.assertNotIn("Sensitive Name", messages)
+        self.assertFalse(plan.executable)
+
+        restored = parse_controlled_asset_import_plan(
+            serialize_controlled_asset_import_plan(plan)
+        )
+        self.assertFalse(restored.executable)
+        self.assertEqual(restored.conflicts, plan.conflicts)
+
+    def test_planner_finds_all_database_conflicts_and_allows_unrelated_rows(self):
+        result = preflight(approval("Pump"))
+        manifest = manifest_for(result)
+        unrelated = create_asset("Unrelated")
+        create_snapshot(unrelated)
+
+        clean = plan_controlled_asset_import(result, manifest)
+        clean_codes = {conflict.code for conflict in clean.conflicts}
+        self.assertNotIn("asset_id_overlap", clean_codes)
+        self.assertNotIn("asset_uuid_overlap", clean_codes)
+        self.assertNotIn("prior_snapshot", clean_codes)
+        self.assertEqual(clean.asset_count_before, 1)
+        self.assertEqual(clean.snapshot_count_before, 1)
+
+        create_asset(" pump ")
+        planned_id = clean.rows[0].asset_id
+        create_asset("Different-Code", asset_id=planned_id)
+        matching_snapshot_asset = create_asset("Matching-Snapshot")
+        create_snapshot(
+            matching_snapshot_asset,
+            pristine=manifest.pristine_sha256,
+            reviewed=manifest.reviewed_sha256,
+        )
+        create_import_run(clean)
+
+        blocked = plan_controlled_asset_import(result, manifest)
+        codes = [conflict.code for conflict in blocked.conflicts]
+        self.assertIn("asset_id_overlap", codes)
+        self.assertIn("asset_uuid_overlap", codes)
+        self.assertIn("prior_plan", codes)
+        self.assertIn("prior_hash_pair", codes)
+        self.assertIn("prior_snapshot", codes)
+        self.assertFalse(blocked.executable)
+
+    def test_planner_performs_reads_without_mutating_database(self):
+        result = preflight(approval("Pump"))
+        manifest = manifest_for(result)
+        before = (
+            Asset.objects.count(),
+            AssetApprovalSnapshot.objects.count(),
+            AssetApprovalImportRun.objects.count(),
+        )
+
+        with CaptureQueriesContext(connection) as queries:
+            plan_controlled_asset_import(result, manifest)
+
+        self.assertTrue(queries.captured_queries)
+        self.assertTrue(
+            all(
+                item["sql"].lstrip().upper().startswith("SELECT")
+                for item in queries.captured_queries
+            )
+        )
+        self.assertEqual(
+            (
+                Asset.objects.count(),
+                AssetApprovalSnapshot.objects.count(),
+                AssetApprovalImportRun.objects.count(),
+            ),
+            before,
+        )
+
+    def test_planner_blocks_stale_tampered_blocked_and_wrong_target_artifacts(self):
+        result = preflight(approval("Pump"))
+        manifest = manifest_for(result)
+        first = plan_controlled_asset_import(result, manifest)
+        serialized = json.loads(serialize_controlled_asset_import_plan(first))
+        serialized["rows"][0]["name"] = "Tampered"
+        with self.assertRaises(ValidationError):
+            parse_controlled_asset_import_plan(canonical_bytes(serialized))
+
+        overlap = create_asset("PUMP")
+        blocked = plan_controlled_asset_import(result, manifest)
+        self.assertIn("asset_id_overlap", {item.code for item in blocked.conflicts})
+        blocked_artifact = serialize_controlled_asset_import_plan(blocked)
+        overlap.delete()
+        fresh = plan_controlled_asset_import(result, manifest)
+        self.assertNotIn("asset_id_overlap", {item.code for item in fresh.conflicts})
+        self.assertFalse(parse_controlled_asset_import_plan(blocked_artifact).executable)
+
+        wrong_target = plan_controlled_asset_import(
+            result,
+            replace(manifest, environment_id="factory-dr"),
+        )
+        self.assertIn(
+            "environment_mismatch",
+            {item.code for item in wrong_target.conflicts},
+        )
