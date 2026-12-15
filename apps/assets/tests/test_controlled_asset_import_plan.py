@@ -1,0 +1,407 @@
+import copy
+import hashlib
+import json
+import uuid
+from dataclasses import replace
+from decimal import Decimal
+from unittest.mock import patch
+
+from django.core.exceptions import ValidationError
+from django.test import SimpleTestCase
+
+from apps.assets.services.controlled_asset_import_plan import (
+    CONTROLLED_ASSET_IMPORT_NAMESPACE,
+    ControlledAssetImportManifest,
+    assemble_controlled_asset_import_plan,
+    build_controlled_asset_import_payload,
+    parse_controlled_asset_import_manifest,
+    parse_controlled_asset_import_plan,
+    serialize_controlled_asset_import_plan,
+)
+from apps.assets.services.reviewed_asset_preflight import (
+    ReviewedAssetApproval,
+    ReviewedAssetPreflight,
+)
+
+
+def manifest_dict(**overrides):
+    value = {
+        "schema_version": 1,
+        "pristine_sha256": "a" * 64,
+        "reviewed_sha256": "b" * 64,
+        "approval_count": 2,
+        "duplicate_group_count": 1,
+        "criticality_counts": {"A": 1, "B": 1, "C": 0},
+        "blank_parent_count": 2,
+        "blank_serial_count": 1,
+        "environment_id": "factory-production",
+        "database_name": "tpm",
+    }
+    value.update(overrides)
+    return value
+
+
+def canonical_bytes(value):
+    return json.dumps(
+        value,
+        sort_keys=True,
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+
+def plan_dict(**overrides):
+    ordered_id_digest = hashlib.sha256(b"[]").hexdigest()
+    payload = {
+        "schema_version": 1,
+        "manifest": manifest_dict(),
+        "rows": [],
+        "ordered_asset_id_digest": ordered_id_digest,
+    }
+    value = {
+        **payload,
+        "asset_count_before": 0,
+        "snapshot_count_before": 0,
+        "conflicts": [],
+        "canonical_plan_digest": hashlib.sha256(canonical_bytes(payload)).hexdigest(),
+        "executable": True,
+    }
+    value.update(overrides)
+    return value
+
+
+def approval(asset_code, **overrides):
+    values = {
+        "row_number": 2,
+        "normalized_id": asset_code.strip().casefold(),
+        "source_row_numbers": (2,),
+        "is_duplicate": False,
+        "asset_code": asset_code,
+        "parent_asset_code": "",
+        "name": f"{asset_code.strip()} name",
+        "model": "Model-1",
+        "manufacturer": "Factory Works",
+        "serial_number": "SN-1",
+        "commissioning_value": Decimal("2020.500"),
+        "commissioning_year": 2020,
+        "criticality": "A",
+        "owner_name": "Li Wei",
+        "location": "Room 1",
+        "description": "Cooling pump",
+        "model_mark": "Mark-1",
+        "production_line": "Line A",
+        "process": "Cooling",
+        "review_note": "Reviewed",
+    }
+    values.update(overrides)
+    values["raw_approval_values"] = (
+        values["asset_code"],
+        values["parent_asset_code"],
+        values["name"],
+        values["model"],
+        values["manufacturer"],
+        values["serial_number"],
+        values["commissioning_value"],
+        values["criticality"],
+        values["owner_name"],
+        values["location"],
+        values["description"],
+        values["model_mark"],
+        values["production_line"],
+        values["process"],
+        values["review_note"],
+    )
+    return ReviewedAssetApproval(**values)
+
+
+def preflight(*approvals):
+    return ReviewedAssetPreflight(
+        pristine_sha256="a" * 64,
+        reviewed_sha256="b" * 64,
+        approvals=tuple(approvals),
+        issues=(),
+        accepted_exceptions=(),
+        source_row_count=len(approvals),
+        duplicate_group_count=sum(item.is_duplicate for item in approvals),
+        criticality_counts=tuple(
+            (key, sum(item.criticality == key for item in approvals))
+            for key in ("A", "B", "C")
+        ),
+        blank_parent_count=sum(not item.parent_asset_code for item in approvals),
+        blank_serial_count=sum(not item.serial_number for item in approvals),
+    )
+
+
+def manifest_for(result):
+    return ControlledAssetImportManifest(
+        schema_version=1,
+        pristine_sha256=result.pristine_sha256,
+        reviewed_sha256=result.reviewed_sha256,
+        approval_count=len(result.approvals),
+        duplicate_group_count=result.duplicate_group_count,
+        criticality_counts=result.criticality_counts,
+        blank_parent_count=result.blank_parent_count,
+        blank_serial_count=result.blank_serial_count,
+        environment_id="factory-production",
+        database_name="tpm",
+    )
+
+
+class ControlledAssetImportArtifactTests(SimpleTestCase):
+    def test_manifest_parser_accepts_only_exact_version_one_shape(self):
+        manifest = parse_controlled_asset_import_manifest(
+            canonical_bytes(manifest_dict())
+        )
+
+        self.assertEqual(manifest.schema_version, 1)
+        self.assertEqual(manifest.pristine_sha256, "a" * 64)
+        self.assertEqual(manifest.reviewed_sha256, "b" * 64)
+        self.assertEqual(manifest.approval_count, 2)
+        self.assertEqual(manifest.criticality_counts, (("A", 1), ("B", 1), ("C", 0)))
+        self.assertEqual(manifest.environment_id, "factory-production")
+        self.assertEqual(manifest.database_name, "tpm")
+
+    def test_manifest_and_plan_parsers_reject_noncanonical_shapes(self):
+        manifest_cases = []
+
+        missing = manifest_dict()
+        missing.pop("database_name")
+        manifest_cases.append(canonical_bytes(missing))
+
+        extra = manifest_dict(unexpected=True)
+        manifest_cases.append(canonical_bytes(extra))
+        manifest_cases.extend(
+            (
+                canonical_bytes(manifest_dict(schema_version=True)),
+                canonical_bytes(manifest_dict(approval_count=-1)),
+                canonical_bytes(manifest_dict(pristine_sha256="A" * 64)),
+                canonical_bytes(manifest_dict(reviewed_sha256="b" * 63)),
+                canonical_bytes(manifest_dict(environment_id="  ")),
+                canonical_bytes(manifest_dict(database_name=" tpm")),
+                b'{"schema_version":1,"schema_version":1}',
+                b"\xff",
+                canonical_bytes(manifest_dict()) + b" trailing",
+                canonical_bytes(manifest_dict())[:-1]
+                + b',"blank_serial_count":NaN}',
+            )
+        )
+
+        for content in manifest_cases:
+            with self.subTest(kind="manifest", content=content[:80]):
+                with self.assertRaises(ValidationError):
+                    parse_controlled_asset_import_manifest(content)
+
+        plan_cases = []
+        extra_plan = plan_dict()
+        extra_plan["unexpected"] = True
+        plan_cases.append(extra_plan)
+        plan_cases.append(plan_dict(asset_count_before=True))
+        plan_cases.append(plan_dict(canonical_plan_digest="A" * 64))
+        plan_cases.append(plan_dict(executable=1))
+        plan_cases.append(plan_dict(rows={}))
+        bad_conflict = plan_dict(conflicts=[{"code": "blocked", "message": "x", "extra": 1}])
+        plan_cases.append(bad_conflict)
+        tampered = plan_dict()
+        tampered["manifest"] = copy.deepcopy(tampered["manifest"])
+        tampered["manifest"]["database_name"] = "other"
+        plan_cases.append(tampered)
+
+        for value in plan_cases:
+            with self.subTest(kind="plan", keys=tuple(value)):
+                with self.assertRaises(ValidationError):
+                    parse_controlled_asset_import_plan(canonical_bytes(value))
+
+
+class ControlledAssetImportPayloadTests(SimpleTestCase):
+    def test_payload_maps_every_asset_and_snapshot_value(self):
+        parent = approval(" Parent ", source_row_numbers=(2, 3), is_duplicate=True)
+        child = approval(
+            "Child",
+            row_number=4,
+            source_row_numbers=(4,),
+            parent_asset_code="PARENT",
+            name="Child pump",
+            model="C-2",
+            manufacturer="Child Works",
+            serial_number="",
+            commissioning_value=Decimal("2024.250"),
+            commissioning_year=2024,
+            criticality="B",
+            owner_name="Wang",
+            location="Room 2",
+            description="Child description",
+            model_mark="Child mark",
+            production_line="Line B",
+            process="Assembly",
+            review_note="Child reviewed",
+        )
+        result = preflight(child, parent)
+
+        rows = build_controlled_asset_import_payload(result, manifest_for(result))
+
+        self.assertEqual([row.asset_code_key for row in rows], ["parent", "child"])
+        parent_row, child_row = rows
+        expected_parent_id = uuid.uuid5(
+            CONTROLLED_ASSET_IMPORT_NAMESPACE,
+            f"v1:{'b' * 64}:parent",
+        )
+        expected_child_id = uuid.uuid5(
+            CONTROLLED_ASSET_IMPORT_NAMESPACE,
+            f"v1:{'b' * 64}:child",
+        )
+        self.assertEqual(parent_row.asset_id, expected_parent_id)
+        self.assertEqual(child_row.asset_id, expected_child_id)
+        self.assertEqual(child_row.parent_id, expected_parent_id)
+        self.assertEqual(child_row.asset_code, "Child")
+        self.assertEqual(child_row.name, "Child pump")
+        self.assertEqual(child_row.model, "C-2")
+        self.assertEqual(child_row.manufacturer, "Child Works")
+        self.assertEqual(child_row.serial_number, "")
+        self.assertEqual(child_row.commissioning_value, "2024.25")
+        self.assertEqual(child_row.commissioning_year, 2024)
+        self.assertEqual(child_row.criticality, "B")
+        self.assertEqual(child_row.owner_name, "Wang")
+        self.assertEqual(child_row.location, "Room 2")
+        self.assertEqual(child_row.description, "Child description")
+        self.assertEqual(child_row.model_mark, "Child mark")
+        self.assertEqual(child_row.production_line, "Line B")
+        self.assertEqual(child_row.process, "Assembly")
+        self.assertEqual(child_row.snapshot_schema_version, 1)
+        self.assertEqual(child_row.review_row_number, 4)
+        self.assertEqual(child_row.source_row_numbers, (4,))
+        self.assertFalse(child_row.was_duplicate)
+        self.assertEqual(child_row.review_note, "Child reviewed")
+        self.assertEqual(
+            child_row.approved_values["values"][6],
+            {"type": "decimal", "value": "2024.250"},
+        )
+        self.assertEqual(
+            child_row.approved_values["values"][14],
+            {"type": "string", "value": "Child reviewed"},
+        )
+
+    def test_payload_is_stable_across_input_order_and_rejects_bad_parent_graphs(self):
+        parent = approval("Parent")
+        child = approval("Child", parent_asset_code="parent", row_number=3)
+        first = preflight(child, parent)
+        second = preflight(parent, child)
+
+        self.assertEqual(
+            build_controlled_asset_import_payload(first, manifest_for(first)),
+            build_controlled_asset_import_payload(second, manifest_for(second)),
+        )
+
+        invalid_sets = (
+            (approval("Pump"), approval(" PUMP ", row_number=3)),
+            (approval("Child", parent_asset_code="missing"),),
+            (approval("Self", parent_asset_code="self"),),
+            (
+                approval("A", parent_asset_code="b"),
+                approval("B", parent_asset_code="c", row_number=3),
+                approval("C", parent_asset_code="a", row_number=4),
+            ),
+        )
+        for approvals in invalid_sets:
+            result = preflight(*approvals)
+            with self.subTest(ids=[item.asset_code for item in approvals]):
+                with self.assertRaises(ValidationError):
+                    build_controlled_asset_import_payload(result, manifest_for(result))
+
+        collision = preflight(approval("One"), approval("Two", row_number=3))
+        with patch(
+            "apps.assets.services.controlled_asset_import_plan.uuid.uuid5",
+            return_value=uuid.UUID("11111111-1111-5111-8111-111111111111"),
+        ), self.assertRaises(ValidationError):
+            build_controlled_asset_import_payload(collision, manifest_for(collision))
+
+    def test_payload_rejects_inconsistent_preflight_identity(self):
+        item = replace(approval("Pump"), normalized_id="different")
+        result = preflight(item)
+
+        with self.assertRaises(ValidationError):
+            build_controlled_asset_import_payload(result, manifest_for(result))
+
+
+class ControlledAssetImportPlanDigestTests(SimpleTestCase):
+    def test_plan_digest_is_stable_and_pins_every_content_field(self):
+        parent = approval("Parent")
+        child = approval("Child", parent_asset_code="parent", row_number=3)
+        first = preflight(child, parent)
+        second = preflight(parent, child)
+        first_manifest = manifest_for(first)
+        second_manifest = manifest_for(second)
+        first_rows = build_controlled_asset_import_payload(first, first_manifest)
+        second_rows = build_controlled_asset_import_payload(second, second_manifest)
+
+        first_plan = assemble_controlled_asset_import_plan(
+            first_manifest,
+            first_rows,
+            asset_count_before=4,
+            snapshot_count_before=2,
+        )
+        second_plan = assemble_controlled_asset_import_plan(
+            second_manifest,
+            second_rows,
+            asset_count_before=99,
+            snapshot_count_before=88,
+        )
+
+        self.assertEqual(first_plan.canonical_plan_digest, second_plan.canonical_plan_digest)
+        self.assertEqual(first_plan.ordered_asset_id_digest, second_plan.ordered_asset_id_digest)
+        self.assertEqual(parse_controlled_asset_import_plan(
+            serialize_controlled_asset_import_plan(first_plan)
+        ), first_plan)
+
+        changed_evidence = copy.deepcopy(first_rows[0].approved_values)
+        changed_evidence["values"][2] = {"type": "string", "value": "Changed"}
+        changed_rows = (
+            (replace(first_rows[0], name="Changed"), first_rows[1]),
+            (replace(first_rows[0], approved_values=changed_evidence), first_rows[1]),
+            (replace(first_rows[0], reviewed_sha256="c" * 64), first_rows[1]),
+        )
+        for rows in changed_rows:
+            with self.subTest(rows=rows):
+                changed = assemble_controlled_asset_import_plan(
+                    first_manifest,
+                    rows,
+                    asset_count_before=4,
+                    snapshot_count_before=2,
+                )
+                self.assertNotEqual(
+                    changed.canonical_plan_digest,
+                    first_plan.canonical_plan_digest,
+                )
+
+        for manifest_change in (
+            replace(first_manifest, approval_count=3),
+            replace(first_manifest, reviewed_sha256="c" * 64),
+            replace(first_manifest, environment_id="factory-dr"),
+            replace(first_manifest, database_name="tpm_other"),
+        ):
+            with self.subTest(manifest=manifest_change):
+                changed = assemble_controlled_asset_import_plan(
+                    manifest_change,
+                    first_rows,
+                    asset_count_before=4,
+                    snapshot_count_before=2,
+                )
+                self.assertNotEqual(
+                    changed.canonical_plan_digest,
+                    first_plan.canonical_plan_digest,
+                )
+
+    def test_plan_parser_rejects_tampered_nonempty_rows(self):
+        result = preflight(approval("Pump"))
+        manifest = manifest_for(result)
+        plan = assemble_controlled_asset_import_plan(
+            manifest,
+            build_controlled_asset_import_payload(result, manifest),
+            asset_count_before=0,
+            snapshot_count_before=0,
+        )
+        value = json.loads(serialize_controlled_asset_import_plan(plan))
+        value["rows"][0]["name"] = "Tampered"
+
+        with self.assertRaises(ValidationError):
+            parse_controlled_asset_import_plan(canonical_bytes(value))
