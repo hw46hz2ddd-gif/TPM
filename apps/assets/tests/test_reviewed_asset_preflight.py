@@ -3,6 +3,7 @@ import io
 import re
 import zipfile
 from dataclasses import FrozenInstanceError
+from datetime import datetime, time, timedelta
 
 from django.test import TestCase
 from openpyxl import load_workbook
@@ -379,6 +380,76 @@ class ReviewedAssetPreflightTests(TestCase):
         self.assertTrue(
             {"批准_设备名称", "批准_关键度", "批准_投用日期", "批准_型号", "批准_Asset ID"}
             <= fields
+        )
+
+    def test_asset_ids_must_be_unique_after_approval_text_projection(self):
+        pristine = remediation_workbook_bytes()
+        cases = (
+            (1e-7, "0.0000001"),
+            (datetime(2024, 1, 2), "2024-01-02T00:00:00"),
+        )
+
+        for first_id, second_id in cases:
+            rows = default_approval_rows()
+            rows[0]["批准_Asset ID"] = first_id
+            rows[1]["批准_Asset ID"] = second_id
+
+            with self.subTest(first_id=first_id, second_id=second_id):
+                result = self.preflight(pristine, approved_copy(pristine, rows))
+
+                self.assertFalse(result.ready_for_import_preview)
+                self.assertTrue(
+                    any(
+                        issue.field_name == "批准_Asset ID"
+                        and "文本投影" in issue.reason
+                        for issue in result.issues
+                    )
+                )
+
+    def test_preflight_text_projection_matches_serialized_evidence(self):
+        pristine = remediation_workbook_bytes()
+        rows = default_approval_rows()
+        rows[0]["批准_Asset ID"] = 1e-7
+        rows[0]["审核备注"] = datetime(2024, 1, 2)
+
+        result = self.preflight(pristine, approved_copy(pristine, rows))
+
+        self.assertTrue(result.ready_for_import_preview)
+        self.assertEqual(result.approvals[0].asset_code, "0.0000001")
+        self.assertEqual(result.approvals[0].review_note, "2024-01-02T00:00:00")
+
+    def test_unsupported_approval_text_types_are_row_issues_not_preflight_errors(self):
+        pristine = remediation_workbook_bytes()
+        rows = default_approval_rows()
+        rows[0]["批准_Asset ID"] = time(12, 30)
+        rows[0]["审核备注"] = timedelta(hours=1)
+        rows[1]["批准_关键度"] = "D"
+
+        result = self.preflight(pristine, approved_copy(pristine, rows))
+
+        self.assertEqual(len(result.approvals), 2)
+        self.assertFalse(result.ready_for_import_preview)
+        self.assertTrue(
+            any(
+                issue.row_number == 2
+                and issue.field_name == "批准_Asset ID"
+                and "类型不受支持" in issue.reason
+                for issue in result.issues
+            )
+        )
+        self.assertTrue(
+            any(
+                issue.row_number == 2
+                and issue.field_name == "审核备注"
+                and "类型不受支持" in issue.reason
+                for issue in result.issues
+            )
+        )
+        self.assertTrue(
+            any(
+                issue.row_number == 3 and issue.field_name == "批准_关键度"
+                for issue in result.issues
+            )
         )
 
     def test_duplicate_source_group_requires_review_note(self):

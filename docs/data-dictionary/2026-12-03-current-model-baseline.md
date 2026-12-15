@@ -1,16 +1,16 @@
 # 当前模型数据字典基线
 
-**基线日期：** 2026-12-03
+**基线日期：** 2026-12-13
 
-**基线分支：** `codex/work-order-core`
+**基线分支：** `codex/task9-approved-remediation-preflight`
 
-**任务起点：** `5585cdc`
+**本次扩展起点：** `451838f`
 
-**覆盖迁移：** `assets.0001`–`0002`、`workorders.0001`–`0004`
+**覆盖迁移：** `assets.0001`–`0003`、`workorders.0001`–`0004`
 
 ## 1. 范围与阅读规则
 
-本文只描述当前分支已经存在的设备台账、导入记录和工单核心数据结构，不承诺未来迁移保持相同结构。事实冲突时依次以已应用迁移、当前模型、当前服务/测试、既有设计与交接文档为准。
+本文只描述当前分支已经存在的设备台账、批准证据、导入记录和工单核心数据结构，不承诺未来迁移保持相同结构。事实冲突时依次以已应用迁移、当前模型、当前服务/测试、既有设计与交接文档为准。
 
 字段表中的约定：
 
@@ -28,6 +28,8 @@
 
 | 源模型 | 关系 | 目标模型 | 删除行为 | 反向关系 | 当前语义 |
 |---|---|---|---|---|---|
+| `Asset` | 多对一、可空、自引用 | `Asset` | `PROTECT` | `children` | 父资产可空；模型校验拒绝直接或多级循环 |
+| `AssetApprovalSnapshot` | 一对一、共享主键 | `Asset` | `PROTECT` | `approval_snapshot` | 每台资产最多一份 Version 1 批准证据；应用 ORM 路径追加式保护 |
 | `AssetImportIssue` | 多对一 | `AssetImportBatch` | `CASCADE` | `issues` | 批次删除时删除其问题明细 |
 | `WorkOrder` | 多对一 | `Asset` | `PROTECT` | `work_orders` | 有工单的设备不能被删除 |
 | `WorkOrder` | 多对一、可空 | 当前用户 | `PROTECT` | `accepted_work_orders` | 保存验收人；不代表角色授权 |
@@ -60,12 +62,39 @@
 | `production_line` | `CharField(255)` | 非空；`blank=True`；无显式默认 | — | 可留空字符串的产线文本 |
 | `process` | `CharField(255)` | 非空；`blank=True`；无显式默认 | — | 可留空字符串的工序文本 |
 | `manufacturer` | `CharField(255)` | 非空；`blank=True`；无显式默认 | — | 可留空字符串的制造商文本 |
+| `parent` | 自引用 `ForeignKey` | `NULL`；`blank=True`；默认 `None` | `PROTECT`，反向 `children` | 可选父资产；数据库拒绝自指，`full_clean()` 有界遍历拒绝多级循环 |
+| `serial_number` | `CharField(255)` | 非空；`blank=True`；默认 `""` | 不唯一 | 允许空、重复和大小写变体，不推断设备身份 |
+| `criticality` | `CharField(1)` | 非空；`blank=True`；默认 `""` | `Criticality` 枚举 | `""` 表示尚未记录；其余只允许 `A`、`B`、`C` |
+| `commissioning_value` | `CharField(255)` | 非空；`blank=True`；默认 `""` | — | 保留审核来源中的完整投用值文本；不从 `commissioning_year` 回填 |
+| `description` | `TextField` | 非空；`blank=True`；默认 `""` | — | 可选设备描述 |
+| `model_mark` | `CharField(255)` | 非空；`blank=True`；默认 `""` | — | 来源中的型号标记，独立于必填 `model` |
 | `created_at` | `DateTimeField` | 非空 | `auto_now_add` | 创建时间 |
 | `updated_at` | `DateTimeField` | 非空 | `auto_now`；`save(update_fields=...)` 时强制加入 | 最近一次模型保存时间 |
 
 默认排序：`asset_code_key` 升序。
 
-### 3.2 `AssetImportBatch`
+### 3.2 `AssetApprovalSnapshot`
+
+首次引入：`assets.0003_asset_full_fidelity`
+
+| 字段 | 类型 | NULL / blank / 默认 | 关系或自动行为 | 当前语义与约束 |
+|---|---|---|---|---|
+| `asset` | `OneToOneField` | 非空；无显式默认 | 主键；→ `Asset`，`PROTECT`，反向 `approval_snapshot` | 被批准资产；一台资产最多一份快照 |
+| `schema_version` | `PositiveSmallIntegerField` | 非空；默认 `1` | 数据库只允许 `1` | 证据载荷版本 |
+| `pristine_sha256` | `CharField(64)` | 非空；无显式默认 | 模型校验 | 原始整改工作簿的 64 位小写十六进制 SHA-256 |
+| `reviewed_sha256` | `CharField(64)` | 非空；无显式默认 | 模型校验 | 审核工作簿的 64 位小写十六进制 SHA-256 |
+| `review_row_number` | `PositiveIntegerField` | 非空；无显式默认 | 数据库要求 `> 0` | 审核件中的批准行号 |
+| `source_row_numbers` | `JSONField` | 非空；无显式默认 | 模型校验 | 非空、严格递增的正整数源行列表；布尔值不算整数 |
+| `was_duplicate` | `BooleanField` | 非空；无显式默认 | — | 批准资产是否来自重复 Asset ID 组 |
+| `approved_values` | `JSONField` | 非空；无显式默认 | 固定 Version 1 结构 | 15 列固定表头及保真类型标签值 |
+| `review_note` | `TextField` | 非空；`blank=True`；默认 `""` | 模型校验 | 必须等于证据中经首尾空白规范化的审核备注 |
+| `created_at` | `DateTimeField` | 非空 | `auto_now_add` | 快照创建时间 |
+
+Version 1 固定列依次为 `批准_Asset ID`、`批准_父资产 ID`、`批准_设备名称`、`批准_型号`、`批准_制造商`、`批准_序列号`、`批准_投用日期`、`批准_关键度`、`批准_个人责任人`、`批准_位置`、`批准_描述`、`批准_型号标记`、`批准_生产线`、`批准_工序`、`审核备注`。每个值使用 `blank`、`string`、`integer`、`boolean`、`decimal`、`date` 或 `datetime` 标签；未知或非有限值被拒绝，十进制不得使用指数形式。批准 Asset ID 经 `strip().casefold()` 后必须匹配资产键。
+
+实例更新/删除、QuerySet 更新/删除、`bulk_update`、`update_or_create` 和冲突忽略/更新批量写入均抛出 `ValidationError`。已有记录的 `get_or_create` 是只读安全路径；普通 `bulk_create` 仅为未来完整校验的导入服务保留。该边界是应用 ORM 级追加式保护，不抵御特权 SQL。
+
+### 3.3 `AssetImportBatch`
 
 首次引入：`assets.0002_asset_import_batch`
 
@@ -80,7 +109,7 @@
 
 默认排序：`created_at` 降序。
 
-### 3.3 `AssetImportIssue`
+### 3.4 `AssetImportIssue`
 
 首次引入：`assets.0002_asset_import_batch`
 
@@ -93,7 +122,7 @@
 | `original_value` | `TextField` | 非空；`blank=True`；无显式默认 | — | 原始值文本；不可用时为空字符串 |
 | `reason` | `TextField` | 非空；无显式默认 | — | 问题原因 |
 
-### 3.4 `WorkOrder`
+### 3.5 `WorkOrder`
 
 首次引入：`workorders.0001_initial`；`state_version` 由 `workorders.0002_workorder_state_version` 增加。
 
@@ -112,7 +141,7 @@
 
 默认排序：`created_at` 降序，再按 `id` 升序。
 
-### 3.5 `RepairDetails`
+### 3.6 `RepairDetails`
 
 首次引入：`workorders.0003_repairdetails`
 
@@ -134,7 +163,7 @@
 | `created_at` | `DateTimeField` | 非空 | `auto_now_add` | 详情创建时间 |
 | `updated_at` | `DateTimeField` | 非空 | `auto_now` | 详情最近更新时间 |
 
-### 3.6 `WorkOrderClassification`
+### 3.7 `WorkOrderClassification`
 
 首次引入：`workorders.0004_workorderclassification`
 
@@ -155,7 +184,7 @@
 | `created_at` | `DateTimeField` | 非空 | `auto_now_add` | 分类记录创建时间 |
 | `updated_at` | `DateTimeField` | 非空 | `auto_now` | 分类记录最近更新时间 |
 
-### 3.7 `WorkOrderStateEvent`
+### 3.8 `WorkOrderStateEvent`
 
 首次引入：`workorders.0001_initial`
 
@@ -178,6 +207,10 @@
 
 | 模型/枚举 | 存储值 | 中文标签 | 空值语义 |
 |---|---|---|---|
+| `Asset.Criticality` | `""` (`unrecorded`) | 未记录 | 尚未记录审核关键度 |
+|  | `A` | A | 已批准 A 级 |
+|  | `B` | B | 已批准 B 级 |
+|  | `C` | C | 已批准 C 级 |
 | `AssetImportBatch.Status` | `pending` | 处理中 | 不允许空值 |
 |  | `success` | 成功 | — |
 |  | `failed` | 失败 | — |
@@ -253,8 +286,17 @@
 | 约束名 | 效果 |
 |---|---|
 | `assets_commissioning_year_positive` | `commissioning_year > 0` |
+| `assets_criticality_valid` | `criticality` 只允许空字符串、`A`、`B`、`C` |
+| `assets_parent_not_self` | 父资产为空或不等于自身；多级循环由模型校验拒绝 |
 
-### 6.2 `WorkOrder`
+### 6.2 `AssetApprovalSnapshot`
+
+| 约束名 | 效果 |
+|---|---|
+| `assets_approval_schema_v1` | `schema_version = 1` |
+| `assets_approval_review_row_positive` | `review_row_number > 0` |
+
+### 6.3 `WorkOrder`
 
 | 约束名 | 效果 |
 |---|---|
@@ -263,7 +305,7 @@
 | `workorders_execution_completion_required` | 待验收和已关闭状态必须有执行完成时间 |
 | `workorders_acceptance_matches_closed` | 已关闭必须同时有验收人和验收时间；非关闭状态二者必须同时为空 |
 
-### 6.3 `RepairDetails`
+### 6.4 `RepairDetails`
 
 | 约束名 | 效果 |
 |---|---|
@@ -277,7 +319,7 @@
 | `workorders_repair_cause_matches_status` | 已查明要求原因文本；尚未记录/待分析要求原因文本为空 |
 | `workorders_repair_equipment_status_valid` | 设备状态仅允许空字符串、`restored`、`not_restored` |
 
-### 6.4 `WorkOrderClassification`
+### 6.5 `WorkOrderClassification`
 
 | 约束名 | 效果 |
 |---|---|
@@ -291,7 +333,7 @@
 
 同设备、主工单报告完整、主工单未被排除和禁止重复链等规则由分类服务在事务中校验，不是上述数据库约束。
 
-### 6.5 `WorkOrderStateEvent`
+### 6.6 `WorkOrderStateEvent`
 
 | 约束名 | 效果 |
 |---|---|
@@ -305,6 +347,7 @@
 |---|---|---|
 | `assets.0001_initial` | 建立 `Asset`、编号唯一键和投用年份约束 | 初始迁移，无历史回填 |
 | `assets.0002_asset_import_batch` | 建立 `AssetImportBatch` 和 `AssetImportIssue` | 新表，无历史回填 |
+| `assets.0003_asset_full_fidelity` | 扩展 `Asset` 完整字段和父资产关系，建立 `AssetApprovalSnapshot` 及命名约束 | 纯结构迁移；已有资产的新字段保持空字符串/`NULL`，不从投用年份推断完整投用值，不创建任何批准快照或业务资产。迁移前必须排空并停止旧写入进程，迁移和新代码部署完成后才能恢复资产写入；新非空列不保留数据库默认值，旧模型不能继续插入资产 |
 | `workorders.0001_initial` | 建立 `WorkOrder`、`WorkOrderStateEvent` 和基础约束 | 初始迁移，依赖资产导入迁移与可替换用户模型 |
 | `workorders.0002_workorder_state_version` | 增加 `state_version` | 默认 `0` 兼容已有工单 |
 | `workorders.0003_repairdetails` | 建立 `RepairDetails` 及9项约束 | `RunPython(backfill_repair_details, noop)` 使用 `bulk_create` 为当时所有 `order_type=repair` 工单建立默认详情；反向函数为 `noop`，不单独恢复回填前语义 |
@@ -322,8 +365,8 @@
 - MES 设备映射、运行小时/次数读数和时效状态。
 - 操作点检记录、检查项实例及点检来源外键。
 - 通知、提醒、接收人和送达记录。
-- 设备、评分、计划、责任人和其他关键字段的通用变更审计。
+- 除批准证据快照外，设备、评分、计划、责任人和其他关键字段的通用变更审计。
 - 未查明原因的原因分析后续事项及其10工作日目标。
 - 工单/统计页面、API、导出以及生产权限边界；设备列表/编辑、导入结果和异常 CSV 等既有资产功能不属于此未实现项。
 
-这份基线不表示 Task 5、Task 7 整体、Task 8、Task 18 整体或 Task 19 整体已经完成。后续任何模型设计都必须作为新的、明确批准的独立切片处理。
+本次只交付完整资产存储形状和批准证据边界；70 条审核资产仍未导入，受控转换/导入服务仍需单独设计和批准。这份基线不表示 Task 5、Task 7 整体、Task 8、Task 18 整体或 Task 19 整体已经完成。后续任何模型设计都必须作为新的、明确批准的独立切片处理。

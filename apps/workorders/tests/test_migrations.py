@@ -7,8 +7,14 @@ from django.test import TransactionTestCase
 
 
 class RepairDetailsMigrationTests(TransactionTestCase):
-    migrate_from = [("workorders", "0002_workorder_state_version")]
-    migrate_to = [("workorders", "0003_repairdetails")]
+    migrate_from = [
+        ("assets", "0003_asset_full_fidelity"),
+        ("workorders", "0002_workorder_state_version"),
+    ]
+    migrate_to = [
+        ("assets", "0003_asset_full_fidelity"),
+        ("workorders", "0003_repairdetails"),
+    ]
 
     def setUp(self):
         super().setUp()
@@ -54,8 +60,14 @@ class RepairDetailsMigrationTests(TransactionTestCase):
 
 
 class WorkOrderClassificationMigrationTests(TransactionTestCase):
-    migrate_from = [("workorders", "0003_repairdetails")]
-    migrate_to = [("workorders", "0004_workorderclassification")]
+    migrate_from = [
+        ("assets", "0003_asset_full_fidelity"),
+        ("workorders", "0003_repairdetails"),
+    ]
+    migrate_to = [
+        ("assets", "0003_asset_full_fidelity"),
+        ("workorders", "0004_workorderclassification"),
+    ]
 
     def setUp(self):
         super().setUp()
