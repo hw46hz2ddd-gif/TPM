@@ -510,6 +510,35 @@ def create_import_run(plan, **overrides):
 
 @override_settings(TPM_ENVIRONMENT_ID="factory-production")
 class ControlledAssetImportDatabasePlanTests(TestCase):
+    def test_manifest_hash_mismatch_still_reports_actual_workbook_replay_conflicts(self):
+        result = preflight(approval("Pump"))
+        actual_manifest = manifest_for(result)
+        actual_plan = assemble_controlled_asset_import_plan(
+            actual_manifest,
+            build_controlled_asset_import_payload(result, actual_manifest),
+            asset_count_before=0,
+            snapshot_count_before=0,
+        )
+        create_import_run(actual_plan)
+        snapshot_asset = create_asset("Snapshot-Pump")
+        create_snapshot(
+            snapshot_asset,
+            pristine=result.pristine_sha256,
+            reviewed=result.reviewed_sha256,
+        )
+        mismatched_manifest = replace(
+            actual_manifest,
+            pristine_sha256="c" * 64,
+            reviewed_sha256="d" * 64,
+        )
+
+        plan = plan_controlled_asset_import(result, mismatched_manifest)
+
+        codes = [conflict.code for conflict in plan.conflicts]
+        self.assertIn("manifest_mismatch", codes)
+        self.assertIn("prior_hash_pair", codes)
+        self.assertIn("prior_snapshot", codes)
+
     def test_invalid_payload_still_reports_independent_asset_conflicts(self):
         invalid = approval("Invalid", criticality="X")
         valid = approval("Pump", row_number=3)

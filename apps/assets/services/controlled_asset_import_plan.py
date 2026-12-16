@@ -12,6 +12,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import connections
 from django.db.migrations.recorder import MigrationRecorder
+from django.db.models import Q
 
 from apps.assets.models import (
     Asset,
@@ -885,13 +886,18 @@ def plan_controlled_asset_import(
                 plan_digest=provisional.canonical_plan_digest
             ).exists():
                 add("prior_plan", "该规范计划摘要已有成功导入运行。")
-        if run_manager.filter(
+        hash_pairs = Q(
+            pristine_sha256=preflight.pristine_sha256,
+            reviewed_sha256=preflight.reviewed_sha256,
+        ) | Q(
             pristine_sha256=manifest.pristine_sha256,
             reviewed_sha256=manifest.reviewed_sha256,
-        ).exists():
+        )
+        if run_manager.filter(hash_pairs).exists():
             add("prior_hash_pair", "该工作簿哈希对已有成功导入运行。")
 
-    if snapshot_manager.filter(reviewed_sha256=manifest.reviewed_sha256).exists():
+    reviewed_hashes = {preflight.reviewed_sha256, manifest.reviewed_sha256}
+    if snapshot_manager.filter(reviewed_sha256__in=reviewed_hashes).exists():
         add("prior_snapshot", "已有批准快照使用同一审核工作簿哈希。")
 
     return assemble_controlled_asset_import_plan(

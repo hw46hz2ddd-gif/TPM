@@ -308,7 +308,7 @@ Expected: guard tests PASS; PostgreSQL-only transaction tests are skipped.
 
 PostgreSQL command after starting a disposable PostgreSQL 16 cluster:
 
-`env DEBUG=false SECRET_KEY=test-only-secret ALLOWED_HOSTS=testserver ASSET_PUBLIC_ORIGIN=https://example.test TPM_ENVIRONMENT_ID=test DB_NAME=tpm_test DB_USER=tpm_test DB_PASSWORD=test DB_HOST=127.0.0.1 DB_PORT=<temporary-port> uv run python manage.py test apps.assets.tests.test_controlled_asset_import_apply --settings=config.settings --verbosity 1`
+`env DEBUG=false SECRET_KEY=test-only-secret ALLOWED_HOSTS=testserver,example.test ASSET_PUBLIC_ORIGIN=https://example.test TPM_ENVIRONMENT_ID=test DB_NAME=tpm_test DB_USER=tpm_test DB_PASSWORD=test DB_HOST=127.0.0.1 DB_PORT=<temporary-port> uv run python manage.py test apps.assets.tests.test_controlled_asset_import_apply --settings=config.settings --verbosity 1`
 
 Expected: all gate, success and rollback tests PASS.
 
@@ -402,7 +402,7 @@ Using separate database connections/threads and transaction timeouts, add `test_
 
 Start a disposable PostgreSQL 16 cluster on an unused loopback port and run:
 
-`env DEBUG=false SECRET_KEY=test-only-secret ALLOWED_HOSTS=testserver ASSET_PUBLIC_ORIGIN=https://example.test TPM_ENVIRONMENT_ID=test DB_NAME=tpm_test DB_USER=tpm_test DB_PASSWORD=test DB_HOST=127.0.0.1 DB_PORT=<temporary-port> uv run python manage.py test apps.assets.tests.test_controlled_asset_import_apply apps.assets.tests.test_controlled_asset_import_postgresql apps.assets.tests.test_apply_reviewed_asset_import_command --settings=config.settings --verbosity 2`
+`env DEBUG=false SECRET_KEY=test-only-secret ALLOWED_HOSTS=testserver,example.test ASSET_PUBLIC_ORIGIN=https://example.test TPM_ENVIRONMENT_ID=test DB_NAME=tpm_test DB_USER=tpm_test DB_PASSWORD=test DB_HOST=127.0.0.1 DB_PORT=<temporary-port> uv run python manage.py test apps.assets.tests.test_controlled_asset_import_apply apps.assets.tests.test_controlled_asset_import_postgresql apps.assets.tests.test_apply_reviewed_asset_import_command --settings=config.settings --verbosity 2`
 
 Expected: PASS with no deadlock, exactly one controlled run, and deterministic replay failure.
 
@@ -420,7 +420,7 @@ Expected: all tests PASS, system check reports zero issues, and migration drift 
 
 Against the same disposable cluster, run:
 
-`env DEBUG=false SECRET_KEY=test-only-secret ALLOWED_HOSTS=testserver ASSET_PUBLIC_ORIGIN=https://example.test TPM_ENVIRONMENT_ID=test DB_NAME=tpm_test DB_USER=tpm_test DB_PASSWORD=test DB_HOST=127.0.0.1 DB_PORT=<temporary-port> uv run python manage.py test --settings=config.settings --verbosity 1`
+`env DEBUG=false SECRET_KEY=test-only-secret ALLOWED_HOSTS=testserver,example.test ASSET_PUBLIC_ORIGIN=https://example.test TPM_ENVIRONMENT_ID=test DB_NAME=tpm_test DB_USER=tpm_test DB_PASSWORD=test DB_HOST=127.0.0.1 DB_PORT=<temporary-port> uv run python manage.py test --settings=config.settings --verbosity 1`
 
 Expected: all tests PASS, including database constraints and concurrency. Destroy the Django test database, stop the server, confirm the port is released, and remove only the recorded disposable cluster directory.
 
