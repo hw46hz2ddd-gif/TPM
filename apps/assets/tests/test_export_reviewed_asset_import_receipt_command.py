@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import DatabaseError
 from django.test import TestCase
 
 from apps.assets.management.commands import (
@@ -75,10 +76,25 @@ class ExportReviewedAssetImportReceiptCommandTests(TestCase):
             command_module,
             "write_exclusive_private_output",
             side_effect=OSError("disk denied"),
-        ), self.assertRaisesRegex(CommandError, "disk denied"):
+        ), self.assertRaisesRegex(CommandError, "Cannot write"):
             call_command(
                 "export_reviewed_asset_import_receipt",
                 str(self.run.pk),
                 str(self.output),
             )
         self.assertFalse(self.output.exists())
+
+    def test_errors_do_not_disclose_database_or_output_details(self):
+        secret_output = self.directory / "SECRET-receipt.json"
+        with patch.object(
+            command_module,
+            "build_controlled_asset_import_receipt",
+            side_effect=DatabaseError("SECRET database detail"),
+        ), self.assertRaises(CommandError) as caught:
+            call_command(
+                "export_reviewed_asset_import_receipt",
+                str(self.run.pk),
+                str(secret_output),
+            )
+        self.assertNotIn("SECRET", str(caught.exception))
+        self.assertNotIn(str(self.directory), str(caught.exception))

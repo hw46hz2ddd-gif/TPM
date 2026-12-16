@@ -20,6 +20,7 @@
 - 表中的“默认 `None`”表示可空字段在新实例上的有效初始值，相关模型字段没有声明 `default=None`；迁移兼容判断仍以“无显式 `default`”为准。
 - Django 会把主键以及 `auto_now` / `auto_now_add` 管理的时间字段视为系统管理字段，其中自动时间字段隐含 `blank=True`、`editable=False`；字段表不把这种隐含行为误写为用户可输入空值。
 - `auto_now_add` 在创建时写入时间，`auto_now` 在通过模型保存时更新时间。
+- `AssetApprovalImportRun.created_at` 例外地使用数据库 `Now()` 默认值，由插入数据库生成，而不是应用服务器时钟。
 - `PROTECT` 阻止删除仍被引用的对象；`CASCADE` 随父对象删除关联记录。
 - `state_version`、`details_version` 和 `classification_version` 是三个相互独立的乐观并发令牌，不能互换。
 - 当前用户外键指向 `settings.AUTH_USER_MODEL`，只保存参与者引用，不表达生产身份来源、角色或授权范围。
@@ -89,7 +90,7 @@
 | 四个 before/after/count 字段组 | `PositiveIntegerField` | 非空 | 资产与快照提交前后数量及本次创建数；数据库约束要求数量守恒且创建数等于批准数 |
 | `approval_count` / `duplicate_group_count` / `criticality_*_count` / `blank_*_count` | `PositiveIntegerField` | 非空 | 提交摘要；A/B/C 数量之和必须等于批准数 |
 | `ordered_asset_id_digest` | `CharField(64)` | 非空 | 排序后规范资产 ID 列表的摘要，不暴露业务字段 |
-| `created_at` | `DateTimeField` | 非空；`auto_now_add` | 运行记录创建时间 |
+| `created_at` | `DateTimeField` | 非空；不可编辑；数据库默认 `Now()` | 运行记录插入时的数据库时间，不是精确提交时间 |
 
 实例保存强制首次插入；实例/QuerySet 更新、删除、批量创建、批量更新和 upsert 路径均被应用 ORM 守卫拒绝。该边界不抵御特权 SQL。
 
@@ -404,4 +405,4 @@ Version 1 固定列依次为 `批准_Asset ID`、`批准_父资产 ID`、`批准
 - 未查明原因的原因分析后续事项及其10工作日目标。
 - 工单/统计页面、API、导出以及生产权限边界；设备列表/编辑、导入结果和异常 CSV 等既有资产功能不属于此未实现项。
 
-本次已交付受控转换/导入实现，但 70 条真实审核资产仍未导入。真实只读计划生成需要一次明确授权；任何写入还需要另一份明确批准，且必须点名可执行计划摘要、目标环境、授权与备份引用。这份基线不表示 Task 5、Task 7 整体、Task 8、Task 18 整体或 Task 19 整体已经完成。后续任何模型设计或真实数据执行都必须作为新的、明确批准的独立切片处理。
+本次已交付受控转换/导入实现，但 70 条真实审核资产仍未导入。真实只读计划生成需要一次明确授权；任何写入还需要另一份明确批准，且必须点名可执行计划摘要、工件认证标签、目标环境、授权与备份引用。这份基线不表示 Task 5、Task 7 整体、Task 8、Task 18 整体或 Task 19 整体已经完成。后续任何模型设计或真实数据执行都必须作为新的、明确批准的独立切片处理。

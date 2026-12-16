@@ -2,7 +2,7 @@ from dataclasses import replace
 from unittest import skipUnless
 from unittest.mock import patch
 
-from django.db import connection
+from django.db import connection, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 
 from apps.assets.models import Asset, AssetApprovalImportRun, AssetApprovalSnapshot
@@ -48,6 +48,7 @@ def apply_ready(result, manifest, plan, **overrides):
         "manifest": manifest,
         "supplied_plan": plan,
         "confirmed_plan_digest": plan.canonical_plan_digest,
+        "confirmed_artifact_authentication_tag": plan.artifact_authentication_tag,
         "authorization_reference": "CHG-1",
         "backup_reference": "BACKUP-1",
         "software_revision": "revision-1",
@@ -117,6 +118,13 @@ class ControlledAssetImportGateTests(TestCase):
                 manifest,
                 plan,
                 confirmed_plan_digest="0" * 64,
+            )
+            self.assert_error(
+                "artifact_tag_mismatch",
+                result,
+                manifest,
+                plan,
+                confirmed_artifact_authentication_tag="0" * 64,
             )
 
     def test_apply_rejects_blocked_or_changed_plan(self):
@@ -292,3 +300,18 @@ class ControlledAssetImportTransactionTests(TransactionTestCase):
             self.assertEqual(Asset.objects.count(), 0)
             self.assertEqual(AssetApprovalSnapshot.objects.count(), 0)
             self.assertEqual(AssetApprovalImportRun.objects.count(), 0)
+
+    def test_apply_rejects_an_outer_transaction(self):
+        result, manifest, plan = postgres_inputs()
+
+        with transaction.atomic(), self.assertRaises(ControlledAssetImportError) as caught:
+            apply_ready(result, manifest, plan)
+
+        self.assertEqual(caught.exception.code, "transaction_nested")
+        self.assertEqual(Asset.objects.count(), 0)
+
+    def test_object_preparation_does_not_query_the_default_alias(self):
+        _result, _manifest, plan = postgres_inputs()
+
+        with self.assertNumQueries(0):
+            apply_module._prepare_objects(plan)

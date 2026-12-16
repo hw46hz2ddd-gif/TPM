@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import DatabaseError
 from django.test import TestCase, override_settings
 
 from apps.assets.management.commands import plan_reviewed_asset_import as command_module
@@ -108,6 +109,7 @@ class PlanReviewedAssetImportCommandTests(TestCase):
         self.assertTrue(plan.executable)
         self.assertEqual(stat.S_IMODE(self.output.stat().st_mode), 0o600)
         self.assertIn(plan.canonical_plan_digest, stdout.getvalue())
+        self.assertIn(plan.artifact_authentication_tag, stdout.getvalue())
         self.assertIn("executable", stdout.getvalue())
         self.assertNotIn(plan.rows[0].name, stdout.getvalue())
         self.assertNotIn(plan.rows[0].review_note, stdout.getvalue())
@@ -159,6 +161,27 @@ class PlanReviewedAssetImportCommandTests(TestCase):
             command_module,
             "write_exclusive_private_output",
             side_effect=OSError("disk denied"),
-        ), self.assertRaisesRegex(CommandError, "disk denied"):
+        ), self.assertRaisesRegex(CommandError, "Cannot write"):
             self.call()
         self.assertFalse(self.output.exists())
+
+    def test_errors_do_not_disclose_paths_or_database_details(self):
+        missing = self.directory / "SECRET-missing.xlsx"
+        with self.assertRaises(CommandError) as caught:
+            call_command(
+                "plan_reviewed_asset_import",
+                str(missing),
+                str(self.reviewed),
+                str(self.manifest),
+                str(self.output),
+            )
+        self.assertNotIn("SECRET", str(caught.exception))
+        self.assertNotIn(str(self.directory), str(caught.exception))
+
+        with patch.object(
+            command_module,
+            "plan_controlled_asset_import",
+            side_effect=DatabaseError("SECRET database detail"),
+        ), self.assertRaises(CommandError) as caught:
+            self.call()
+        self.assertNotIn("SECRET", str(caught.exception))

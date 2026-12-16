@@ -1,5 +1,6 @@
 import copy
 import hashlib
+import hmac
 import json
 import uuid
 from dataclasses import replace
@@ -7,6 +8,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
+from django.conf import settings
 from django.db import connection
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
@@ -76,6 +78,11 @@ def plan_dict(**overrides):
         "canonical_plan_digest": hashlib.sha256(canonical_bytes(payload)).hexdigest(),
         "executable": True,
     }
+    value["artifact_authentication_tag"] = hmac.new(
+        settings.SECRET_KEY.encode("utf-8"),
+        canonical_bytes(value),
+        hashlib.sha256,
+    ).hexdigest()
     value.update(overrides)
     return value
 
@@ -324,8 +331,23 @@ class ControlledAssetImportPayloadTests(SimpleTestCase):
         ), self.assertRaises(ValidationError):
             build_controlled_asset_import_payload(collision, manifest_for(collision))
 
-    def test_payload_rejects_inconsistent_preflight_identity(self):
-        item = replace(approval("Pump"), normalized_id="different")
+    def test_payload_uses_reviewed_identity_and_rejects_inconsistent_evidence(self):
+        item = replace(approval("Pump"), normalized_id="source-id")
+        result = preflight(item)
+
+        rows = build_controlled_asset_import_payload(result, manifest_for(result))
+        self.assertEqual(rows[0].asset_code_key, "pump")
+
+        raw_values = list(item.raw_approval_values)
+        raw_values[0] = "Different"
+        inconsistent = replace(item, raw_approval_values=tuple(raw_values))
+        with self.assertRaises(ValidationError):
+            build_controlled_asset_import_payload(
+                preflight(inconsistent), manifest_for(preflight(inconsistent))
+            )
+
+    def test_payload_rejects_fields_that_cannot_be_saved(self):
+        item = approval("Pump", serial_number="S" * 256, model_mark="M" * 256)
         result = preflight(item)
 
         with self.assertRaises(ValidationError):
@@ -600,6 +622,11 @@ class ControlledAssetImportDatabasePlanTests(TestCase):
         blocked = plan_controlled_asset_import(result, manifest)
         self.assertIn("asset_id_overlap", {item.code for item in blocked.conflicts})
         blocked_artifact = serialize_controlled_asset_import_plan(blocked)
+        promoted = json.loads(blocked_artifact)
+        promoted["conflicts"] = []
+        promoted["executable"] = True
+        with self.assertRaises(ValidationError):
+            parse_controlled_asset_import_plan(canonical_bytes(promoted))
         overlap.delete()
         fresh = plan_controlled_asset_import(result, manifest)
         self.assertNotIn("asset_id_overlap", {item.code for item in fresh.conflicts})
@@ -613,3 +640,12 @@ class ControlledAssetImportDatabasePlanTests(TestCase):
             "environment_mismatch",
             {item.code for item in wrong_target.conflicts},
         )
+
+    @override_settings(DEBUG=True)
+    def test_planner_blocks_debug_mode(self):
+        result = preflight(approval("Pump"))
+
+        plan = plan_controlled_asset_import(result, manifest_for(result))
+
+        self.assertIn("debug_enabled", {item.code for item in plan.conflicts})
+        self.assertFalse(plan.executable)

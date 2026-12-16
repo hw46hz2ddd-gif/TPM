@@ -2,8 +2,12 @@ from pathlib import Path
 
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
+from django.db import DatabaseError
 
-from apps.assets.management.private_outputs import write_exclusive_private_output
+from apps.assets.management.private_outputs import (
+    prepare_private_output_path,
+    write_exclusive_private_output,
+)
 from apps.assets.services.controlled_asset_import_plan import (
     parse_controlled_asset_import_manifest,
     plan_controlled_asset_import,
@@ -28,7 +32,10 @@ class Command(BaseCommand):
         pristine = Path(options["pristine"]).resolve()
         reviewed = Path(options["reviewed"]).resolve()
         manifest_path = Path(options["manifest"]).resolve()
-        output = Path(options["plan"]).resolve()
+        try:
+            output = prepare_private_output_path(options["plan"])
+        except (OSError, ValueError) as error:
+            raise CommandError("Plan output location is not allowed.") from error
 
         for label, path in (
             ("Pristine", pristine),
@@ -36,7 +43,7 @@ class Command(BaseCommand):
             ("Manifest", manifest_path),
         ):
             if not path.is_file():
-                raise CommandError(f"{label} input must be a readable regular file: {path}")
+                raise CommandError(f"{label} input must be a readable regular file.")
 
         try:
             manifest = parse_controlled_asset_import_manifest(manifest_path.read_bytes())
@@ -49,23 +56,24 @@ class Command(BaseCommand):
                 )
             plan = plan_controlled_asset_import(preflight, manifest, using="default")
             content = serialize_controlled_asset_import_plan(plan)
-        except (OSError, InvalidWorkbook, ValidationError) as error:
-            raise CommandError(f"Cannot build controlled import plan: {error}") from error
+        except (OSError, InvalidWorkbook, ValidationError, DatabaseError) as error:
+            raise CommandError("Cannot build controlled import plan.") from error
 
         try:
             write_exclusive_private_output(output, content)
         except FileExistsError as error:
-            raise CommandError(f"Plan output already exists: {output}") from error
+            raise CommandError("Plan output already exists.") from error
         except OSError as error:
-            raise CommandError(f"Cannot write plan output {output}: {error}") from error
+            raise CommandError("Cannot write plan output.") from error
 
         state = "executable" if plan.executable else "blocked"
         self.stdout.write(f"Created controlled asset import plan: {output}")
         self.stdout.write(f"State: {state}")
         self.stdout.write(f"Digest: {plan.canonical_plan_digest}")
+        self.stdout.write(f"Artifact tag: {plan.artifact_authentication_tag}")
         self.stdout.write(f"Approvals: {len(plan.rows)}")
         if plan.conflicts:
             self.stdout.write(
                 "Conflicts: " + ",".join(conflict.code for conflict in plan.conflicts)
             )
-            raise CommandError(f"Controlled import plan blocked; artifact created: {output}")
+            raise CommandError("Controlled import plan blocked; artifact created.")

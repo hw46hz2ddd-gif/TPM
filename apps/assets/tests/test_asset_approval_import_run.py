@@ -1,10 +1,13 @@
 import os
 import uuid
+from unittest import skipUnless
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models.deletion import PROTECT
+from django.db.models.fields import NOT_PROVIDED
+from django.db.models.functions import Now
 from django.test import SimpleTestCase, TestCase, TransactionTestCase
 
 from apps.assets.models import Asset, AssetApprovalImportRun, AssetApprovalSnapshot
@@ -65,6 +68,11 @@ class AssetApprovalImportRunShapeTests(TestCase):
         self.assertEqual(run.asset_count_after, 5)
         self.assertEqual(run.snapshot_count_after, 3)
         self.assertIsNotNone(run.created_at)
+
+        created_at = AssetApprovalImportRun._meta.get_field("created_at")
+        self.assertIsNot(created_at.db_default, NOT_PROVIDED)
+        self.assertIsInstance(created_at.db_default, Now)
+        self.assertFalse(created_at.editable)
 
     def test_run_digest_uniqueness_and_snapshot_relation_shape(self):
         plan_field = AssetApprovalImportRun._meta.get_field("plan_digest")
@@ -216,3 +224,16 @@ class AssetApprovalImportRunImmutabilityTests(TransactionTestCase):
         with self.assertRaises(IntegrityError):
             with transaction.atomic():
                 duplicate_pair.save_base(raw=True, force_insert=True)
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL constraint identity")
+    def test_raw_inserts_hit_the_named_constraints_not_a_missing_timestamp(self):
+        invalid_counts = AssetApprovalImportRun(
+            **valid_run_values(asset_count_after=6)
+        )
+        with self.assertRaises(IntegrityError) as caught:
+            with transaction.atomic():
+                invalid_counts.save_base(raw=True, force_insert=True)
+        self.assertEqual(
+            caught.exception.__cause__.diag.constraint_name,
+            "assets_import_run_asset_counts_match",
+        )

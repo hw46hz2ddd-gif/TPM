@@ -72,11 +72,6 @@ def _prepare_objects(plan: ControlledAssetImportPlan):
             description=row.description,
             model_mark=row.model_mark,
         )
-        asset.full_clean(
-            exclude={"parent"},
-            validate_unique=False,
-            validate_constraints=False,
-        )
         snapshot = AssetApprovalSnapshot(
             asset_id=row.asset_id,
             schema_version=row.snapshot_schema_version,
@@ -87,11 +82,6 @@ def _prepare_objects(plan: ControlledAssetImportPlan):
             was_duplicate=row.was_duplicate,
             approved_values=row.approved_values,
             review_note=row.review_note,
-        )
-        snapshot.full_clean(
-            exclude={"asset", "import_run"},
-            validate_unique=False,
-            validate_constraints=False,
         )
         assets.append(asset)
         snapshots.append(snapshot)
@@ -218,6 +208,7 @@ def apply_controlled_asset_import(
     manifest: ControlledAssetImportManifest,
     supplied_plan: ControlledAssetImportPlan,
     confirmed_plan_digest: str,
+    confirmed_artifact_authentication_tag: str,
     authorization_reference: str,
     backup_reference: str,
     software_revision: str,
@@ -242,6 +233,16 @@ def apply_controlled_asset_import(
         _fail("digest_invalid", "确认摘要必须是 64 位小写十六进制 SHA-256。")
     if confirmed_plan_digest != supplied_plan.canonical_plan_digest:
         _fail("digest_mismatch", "确认摘要与计划摘要不一致。")
+    if (
+        not isinstance(confirmed_artifact_authentication_tag, str)
+        or _SHA256_PATTERN.fullmatch(confirmed_artifact_authentication_tag) is None
+    ):
+        _fail("artifact_tag_invalid", "确认工件认证标签格式无效。")
+    if (
+        confirmed_artifact_authentication_tag
+        != supplied_plan.artifact_authentication_tag
+    ):
+        _fail("artifact_tag_mismatch", "确认工件认证标签与计划不一致。")
     if not supplied_plan.executable or supplied_plan.conflicts:
         _fail("plan_blocked", "阻塞计划不可执行。")
     try:
@@ -269,10 +270,17 @@ def apply_controlled_asset_import(
     if _current_database_name(using) != manifest.database_name:
         _fail("database_name_mismatch", "当前 PostgreSQL 数据库与执行清单不一致。")
 
+    connection = connections[using]
+    if connection.in_atomic_block or not connection.get_autocommit():
+        _fail(
+            "transaction_nested",
+            "受控资产导入必须拥有最外层持久事务。",
+        )
+
     assets, snapshots = _prepare_objects(rebuilt)
     batch_size = 100
     try:
-        with transaction.atomic(using=using):
+        with transaction.atomic(using=using, durable=True):
             _lock_import_tables(using)
             live_plan = plan_controlled_asset_import(preflight, manifest, using=using)
             if live_plan.canonical_plan_digest != supplied_plan.canonical_plan_digest:

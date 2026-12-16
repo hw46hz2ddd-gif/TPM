@@ -1,7 +1,17 @@
 import hashlib
 from uuid import UUID
 
-from apps.assets.models import AssetApprovalImportRun, AssetApprovalSnapshot
+from django.core.exceptions import ValidationError
+
+from apps.assets.models import (
+    AssetApprovalImportRun,
+    AssetApprovalSnapshot,
+    normalize_asset_code,
+)
+from apps.assets.services.asset_approval_evidence import (
+    approved_literal_text,
+    validate_approved_values,
+)
 from apps.assets.services.controlled_asset_import_plan import canonical_json_bytes
 
 
@@ -41,9 +51,9 @@ def build_controlled_asset_import_receipt(
     snapshots = list(
         AssetApprovalSnapshot.objects.using(using)
         .filter(import_run=run)
-        .order_by("asset__asset_code_key")
         .values_list(
-            "asset__asset_code_key",
+            "asset_id",
+            "approved_values",
             "pristine_sha256",
             "reviewed_sha256",
         )
@@ -52,11 +62,49 @@ def build_controlled_asset_import_receipt(
         _fail("Linked snapshot count is inconsistent.")
     if any(
         pristine != run.pristine_sha256 or reviewed != run.reviewed_sha256
-        for _asset_key, pristine, reviewed in snapshots
+        for _asset_id, _approved_values, pristine, reviewed in snapshots
     ):
         _fail("Linked snapshot workbook hashes are inconsistent.")
+
+    parents = {}
+    for _asset_id, approved_values, _pristine, _reviewed in snapshots:
+        try:
+            validate_approved_values(approved_values)
+            asset_key = normalize_asset_code(
+                approved_literal_text(approved_values["values"][0])
+            )
+            parent_key = normalize_asset_code(
+                approved_literal_text(approved_values["values"][1])
+            )
+        except (KeyError, TypeError, ValidationError) as exc:
+            raise ControlledAssetImportReceiptError(
+                "Linked snapshot evidence is inconsistent."
+            ) from exc
+        if not asset_key or asset_key in parents:
+            _fail("Linked snapshot asset identities are inconsistent.")
+        parents[asset_key] = parent_key or None
+    if any(parent is not None and parent not in parents for parent in parents.values()):
+        _fail("Linked snapshot parent evidence is inconsistent.")
+
+    ordered_keys = []
+    state = {}
+
+    def visit(asset_key: str) -> None:
+        if state.get(asset_key) == 1:
+            _fail("Linked snapshot parent evidence is inconsistent.")
+        if state.get(asset_key) == 2:
+            return
+        state[asset_key] = 1
+        parent_key = parents[asset_key]
+        if parent_key is not None:
+            visit(parent_key)
+        state[asset_key] = 2
+        ordered_keys.append(asset_key)
+
+    for asset_key in sorted(parents):
+        visit(asset_key)
     ordered_digest = hashlib.sha256(
-        canonical_json_bytes([asset_key for asset_key, _pristine, _reviewed in snapshots])
+        canonical_json_bytes(ordered_keys)
     ).hexdigest()
     if ordered_digest != run.ordered_asset_id_digest:
         _fail("Linked snapshot asset digest is inconsistent.")

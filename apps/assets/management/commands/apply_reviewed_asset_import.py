@@ -2,6 +2,7 @@ from pathlib import Path
 
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
+from django.db import DatabaseError
 
 from apps.assets.services.controlled_asset_import_apply import (
     ControlledAssetImportError,
@@ -26,6 +27,7 @@ class Command(BaseCommand):
         parser.add_argument("manifest")
         parser.add_argument("plan")
         parser.add_argument("--confirm-plan-digest", required=True)
+        parser.add_argument("--confirm-artifact-tag", required=True)
         parser.add_argument("--authorization-reference", required=True)
         parser.add_argument("--backup-reference", required=True)
         parser.add_argument("--software-revision", required=True)
@@ -42,7 +44,7 @@ class Command(BaseCommand):
             ("Plan", plan_path),
         ):
             if not path.is_file():
-                raise CommandError(f"{label} input must be a readable regular file: {path}")
+                raise CommandError(f"{label} input must be a readable regular file.")
 
         for option_name in (
             "authorization_reference",
@@ -67,8 +69,8 @@ class Command(BaseCommand):
                 )
         except CommandError:
             raise
-        except (OSError, InvalidWorkbook, ValidationError) as error:
-            raise CommandError(f"Cannot validate controlled import inputs: {error}") from error
+        except (OSError, InvalidWorkbook, ValidationError, DatabaseError) as error:
+            raise CommandError("Cannot validate controlled import inputs.") from error
 
         try:
             run = apply_controlled_asset_import(
@@ -76,13 +78,18 @@ class Command(BaseCommand):
                 manifest=manifest,
                 supplied_plan=plan,
                 confirmed_plan_digest=options["confirm_plan_digest"],
+                confirmed_artifact_authentication_tag=options[
+                    "confirm_artifact_tag"
+                ],
                 authorization_reference=options["authorization_reference"],
                 backup_reference=options["backup_reference"],
                 software_revision=options["software_revision"],
                 using="default",
             )
         except ControlledAssetImportError as error:
-            raise CommandError(f"Controlled import failed [{error.code}]: {error}") from error
+            raise CommandError(f"Controlled import failed [{error.code}].") from error
+        except (DatabaseError, ValidationError) as error:
+            raise CommandError("Controlled import failed [database_error].") from error
 
         self.stdout.write(f"Committed controlled import run: {run.id}")
         self.stdout.write(f"Digest: {run.plan_digest}")

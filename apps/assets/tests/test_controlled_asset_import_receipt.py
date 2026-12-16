@@ -148,3 +148,49 @@ class ControlledAssetImportReceiptTests(TestCase):
             )
         with self.assertRaises(ControlledAssetImportReceiptError):
             build_controlled_asset_import_receipt(run.pk)
+
+    def test_receipt_uses_immutable_parent_first_evidence_after_code_change(self):
+        result = preflight(
+            approval("A-Child", parent_asset_code="z-parent", row_number=3),
+            approval("Z-Parent"),
+        )
+        manifest = manifest_for(result)
+        plan = assemble_controlled_asset_import_plan(
+            manifest,
+            build_controlled_asset_import_payload(result, manifest),
+            asset_count_before=0,
+            snapshot_count_before=0,
+        )
+        run = create_import_run(plan)
+        assets = {}
+        for row in plan.rows:
+            asset = Asset.objects.create(
+                id=row.asset_id,
+                asset_code=row.asset_code,
+                name=row.name,
+                model=row.model,
+                location=row.location,
+                commissioning_year=row.commissioning_year,
+                owner_name=row.owner_name,
+                parent_id=row.parent_id,
+            )
+            assets[row.asset_code_key] = asset
+            AssetApprovalSnapshot.objects.create(
+                asset=asset,
+                import_run=run,
+                schema_version=row.snapshot_schema_version,
+                pristine_sha256=row.pristine_sha256,
+                reviewed_sha256=row.reviewed_sha256,
+                review_row_number=row.review_row_number,
+                source_row_numbers=list(row.source_row_numbers),
+                was_duplicate=row.was_duplicate,
+                approved_values=row.approved_values,
+                review_note=row.review_note,
+            )
+        child = assets["a-child"]
+        child.asset_code = "Changed-Operational-Code"
+        child.save(update_fields={"asset_code"})
+
+        receipt = json.loads(build_controlled_asset_import_receipt(run.pk))
+
+        self.assertEqual(receipt["ordered_asset_id_digest"], plan.ordered_asset_id_digest)

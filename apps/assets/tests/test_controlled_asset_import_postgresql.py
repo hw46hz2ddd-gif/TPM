@@ -56,6 +56,7 @@ class ControlledAssetImportPostgreSQLTests(TransactionTestCase):
             reviewed_path = directory / "reviewed.xlsx"
             manifest_path = directory / "manifest.json"
             plan_path = directory / "plan.json"
+            receipt_path = directory / "receipt.json"
             pristine = remediation_workbook_bytes()
             reviewed = approved_copy(pristine)
             pristine_path.write_bytes(pristine)
@@ -107,13 +108,22 @@ class ControlledAssetImportPostgreSQLTests(TransactionTestCase):
                 str(manifest_path),
                 str(plan_path),
                 confirm_plan_digest=plan.canonical_plan_digest,
+                confirm_artifact_tag=plan.artifact_authentication_tag,
                 authorization_reference="CHG-SYNTHETIC",
                 backup_reference="BACKUP-SYNTHETIC",
                 software_revision="revision-synthetic",
                 stdout=stdout,
             )
 
-        run = AssetApprovalImportRun.objects.get()
+            run = AssetApprovalImportRun.objects.get()
+            call_command(
+                "export_reviewed_asset_import_receipt",
+                str(run.pk),
+                str(receipt_path),
+                stdout=io.StringIO(),
+            )
+            receipt = json.loads(receipt_path.read_bytes())
+
         self.assertEqual(run.plan_digest, plan.canonical_plan_digest)
         self.assertEqual(Asset.objects.count(), len(plan.rows))
         self.assertEqual(AssetApprovalSnapshot.objects.count(), len(plan.rows))
@@ -121,6 +131,11 @@ class ControlledAssetImportPostgreSQLTests(TransactionTestCase):
         self.assertIn(str(run.id), stdout.getvalue())
         self.assertNotIn(plan.rows[0].name, stdout.getvalue())
         self.assertNotIn(plan.rows[0].review_note, stdout.getvalue())
+        self.assertEqual(receipt["run_id"], str(run.pk))
+        self.assertEqual(
+            receipt["ordered_asset_id_digest"],
+            plan.ordered_asset_id_digest,
+        )
 
     def test_concurrent_same_plan_serializes_to_one_commit(self):
         result, manifest, plan = postgres_inputs()

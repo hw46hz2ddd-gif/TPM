@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import DatabaseError
 from django.test import TestCase
 
 from apps.assets.management.commands import apply_reviewed_asset_import as command_module
@@ -86,6 +87,7 @@ class ApplyReviewedAssetImportCommandTests(TestCase):
     def call(self, **kwargs):
         values = {
             "confirm_plan_digest": self.plan.canonical_plan_digest,
+            "confirm_artifact_tag": self.plan.artifact_authentication_tag,
             "authorization_reference": "CHG-1",
             "backup_reference": "BACKUP-1",
             "software_revision": "revision-1",
@@ -110,6 +112,10 @@ class ApplyReviewedAssetImportCommandTests(TestCase):
             self.assertEqual(kwargs["manifest"], self.manifest)
             self.assertEqual(kwargs["supplied_plan"], self.plan)
             self.assertEqual(kwargs["confirmed_plan_digest"], self.plan.canonical_plan_digest)
+            self.assertEqual(
+                kwargs["confirmed_artifact_authentication_tag"],
+                self.plan.artifact_authentication_tag,
+            )
             self.assertEqual(kwargs["authorization_reference"], "CHG-1")
             self.assertEqual(kwargs["backup_reference"], "BACKUP-1")
             self.assertEqual(kwargs["software_revision"], "revision-1")
@@ -141,10 +147,12 @@ class ApplyReviewedAssetImportCommandTests(TestCase):
         def must_not_apply(**_kwargs):
             raise AssertionError("apply service must not be called")
 
-        blocked = replace(
-            self.plan,
+        blocked = assemble_controlled_asset_import_plan(
+            self.manifest,
+            self.plan.rows,
+            asset_count_before=self.plan.asset_count_before,
+            snapshot_count_before=self.plan.snapshot_count_before,
             conflicts=(ControlledAssetImportConflict("blocked", "blocked"),),
-            executable=False,
         )
         self.plan_path.write_bytes(serialize_controlled_asset_import_plan(blocked))
         with patch.object(
@@ -188,6 +196,7 @@ class ApplyReviewedAssetImportCommandTests(TestCase):
                 str(self.manifest_path),
                 str(self.plan_path),
                 confirm_plan_digest=self.plan.canonical_plan_digest,
+                confirm_artifact_tag=self.plan.artifact_authentication_tag,
                 authorization_reference="CHG-1",
                 backup_reference="BACKUP-1",
                 software_revision="revision-1",
@@ -203,6 +212,7 @@ class ApplyReviewedAssetImportCommandTests(TestCase):
                 str(directory_input),
                 str(self.plan_path),
                 confirm_plan_digest=self.plan.canonical_plan_digest,
+                confirm_artifact_tag=self.plan.artifact_authentication_tag,
                 authorization_reference="CHG-1",
                 backup_reference="BACKUP-1",
                 software_revision="revision-1",
@@ -220,3 +230,29 @@ class ApplyReviewedAssetImportCommandTests(TestCase):
         self.assertNotIn(self.plan.rows[0].name, message)
         self.assertNotIn("CHG-1", message)
         self.assertNotIn("BACKUP-1", message)
+
+    def test_errors_do_not_disclose_paths_or_database_details(self):
+        missing = self.directory / "SECRET-missing.xlsx"
+        with self.assertRaises(CommandError) as caught:
+            call_command(
+                "apply_reviewed_asset_import",
+                str(missing),
+                str(self.reviewed),
+                str(self.manifest_path),
+                str(self.plan_path),
+                confirm_plan_digest=self.plan.canonical_plan_digest,
+                confirm_artifact_tag=self.plan.artifact_authentication_tag,
+                authorization_reference="CHG-1",
+                backup_reference="BACKUP-1",
+                software_revision="revision-1",
+            )
+        self.assertNotIn("SECRET", str(caught.exception))
+        self.assertNotIn(str(self.directory), str(caught.exception))
+
+        with patch.object(
+            command_module,
+            "apply_controlled_asset_import",
+            side_effect=DatabaseError("SECRET database detail"),
+        ), self.assertRaises(CommandError) as caught:
+            self.call()
+        self.assertNotIn("SECRET", str(caught.exception))

@@ -2,6 +2,23 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from django.conf import settings
+
+
+def prepare_private_output_path(value: str | Path) -> Path:
+    requested = Path(value).expanduser()
+    if not requested.name or requested.name in {".", ".."}:
+        raise ValueError("Private output requires a file name.")
+    parent = requested.parent.resolve(strict=True)
+    output = parent / requested.name
+    repository_root = Path(settings.BASE_DIR).resolve()
+    ignored_root = repository_root / "artifacts" / "generated"
+    if output.is_relative_to(repository_root) and not output.is_relative_to(
+        ignored_root
+    ):
+        raise ValueError("Private output inside the checkout must use artifacts/generated.")
+    return output
+
 
 def write_exclusive_private_output(path: Path, content: bytes) -> None:
     if not isinstance(content, bytes):

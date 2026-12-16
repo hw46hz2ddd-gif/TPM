@@ -5,9 +5,13 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from django.test import SimpleTestCase
+from django.conf import settings
 
 from apps.assets.management import private_outputs
-from apps.assets.management.private_outputs import write_exclusive_private_output
+from apps.assets.management.private_outputs import (
+    prepare_private_output_path,
+    write_exclusive_private_output,
+)
 
 
 class PrivateOutputTests(SimpleTestCase):
@@ -92,3 +96,17 @@ class PrivateOutputTests(SimpleTestCase):
         self.assertFalse(self.output.exists())
         self.assertEqual(unrelated.read_bytes(), b"preserve")
         self.assertEqual(list(self.directory.glob(".plan.json.*.tmp")), [])
+
+    def test_output_path_keeps_final_symlink_and_rejects_git_visible_checkout_path(self):
+        target = self.directory / "missing-target.json"
+        self.output.symlink_to(target)
+
+        prepared = prepare_private_output_path(self.output)
+
+        self.assertEqual(prepared, self.output.parent.resolve() / self.output.name)
+        with self.assertRaises(FileExistsError):
+            write_exclusive_private_output(prepared, b"payload")
+        self.assertFalse(target.exists())
+
+        with self.assertRaises(ValueError):
+            prepare_private_output_path(settings.BASE_DIR / "visible-plan.json")

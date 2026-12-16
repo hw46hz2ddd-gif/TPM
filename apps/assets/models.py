@@ -4,6 +4,7 @@ import uuid
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.db.models.functions import Now
 
 from apps.assets.services.asset_approval_evidence import (
     APPROVAL_SCHEMA_VERSION,
@@ -176,7 +177,7 @@ class AssetApprovalImportRun(models.Model):
     blank_parent_count = models.PositiveIntegerField()
     blank_serial_count = models.PositiveIntegerField()
     ordered_asset_id_digest = models.CharField(max_length=64)
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = models.DateTimeField(db_default=Now(), editable=False)
     objects = AssetApprovalImportRunManager()
 
     class Meta:
@@ -272,7 +273,7 @@ class AssetApprovalImportRun(models.Model):
         database = kwargs.get("using") or self._state.db
         if type(self).objects.using(database).filter(pk=self.pk).exists():
             raise ValidationError("批准资产导入运行已存在。")
-        self.full_clean()
+        self.full_clean(validate_unique=False, validate_constraints=False)
         kwargs["force_insert"] = True
         return super().save(*args, **kwargs)
 
