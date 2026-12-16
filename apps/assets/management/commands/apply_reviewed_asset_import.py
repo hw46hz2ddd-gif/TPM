@@ -87,7 +87,9 @@ class Command(BaseCommand):
                 using="default",
             )
         except ControlledAssetImportError as error:
-            raise CommandError(f"Controlled import failed [{error.code}].") from error
+            raise CommandError(
+                f"Controlled import failed [{error.code}]: {error}"
+            ) from error
         except (DatabaseError, ValidationError) as error:
             raise CommandError("Controlled import failed [database_error].") from error
 

@@ -330,7 +330,7 @@ git commit -m "feat: apply reviewed assets atomically"
 - Create: `apps/assets/tests/test_export_reviewed_asset_import_receipt_command.py`
 
 **Interfaces:**
-- Produces command `apply_reviewed_asset_import PRISTINE REVIEWED MANIFEST PLAN --confirm-plan-digest ... --authorization-reference ... --backup-reference ... --software-revision ...` with no permissive flags.
+- Produces command `apply_reviewed_asset_import PRISTINE REVIEWED MANIFEST PLAN --confirm-plan-digest ... --confirm-artifact-tag ... --authorization-reference ... --backup-reference ... --software-revision ...` with no permissive flags. The separately confirmed HMAC tag authenticates the complete artifact envelope, including its conflict and executable state.
 - Produces `build_controlled_asset_import_receipt(run_id: UUID, *, using: str = "default") -> bytes`.
 - Produces command `export_reviewed_asset_import_receipt RUN_UUID OUTPUT` using the private exclusive writer.
 

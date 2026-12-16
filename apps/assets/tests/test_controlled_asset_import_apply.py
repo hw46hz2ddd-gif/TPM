@@ -58,6 +58,30 @@ def apply_ready(result, manifest, plan, **overrides):
 
 
 class ControlledAssetImportGateTests(TestCase):
+    def test_live_conflict_reports_every_conflicting_identifier_and_rule(self):
+        _result, _manifest, plan = ready_inputs()
+        blocked = replace(
+            plan,
+            conflicts=(
+                ControlledAssetImportConflict(
+                    "asset_id_overlap", "批准 Asset ID 已存在：pump-a"
+                ),
+                ControlledAssetImportConflict(
+                    "asset_uuid_overlap",
+                    "计划资产 UUID 已存在：11111111-1111-4111-8111-111111111111",
+                ),
+            ),
+            executable=False,
+        )
+
+        with self.assertRaises(ControlledAssetImportError) as caught:
+            apply_module._raise_live_conflict(blocked)
+
+        self.assertEqual(caught.exception.code, "asset_id_overlap")
+        message = str(caught.exception)
+        self.assertIn("pump-a", message)
+        self.assertIn("11111111-1111-4111-8111-111111111111", message)
+
     def assert_error(self, code, result, manifest, plan, **overrides):
         before = (
             Asset.objects.count(),

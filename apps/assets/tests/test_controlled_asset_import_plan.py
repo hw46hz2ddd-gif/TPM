@@ -165,6 +165,15 @@ def manifest_for(result):
 
 
 class ControlledAssetImportArtifactTests(SimpleTestCase):
+    def test_plan_row_approval_evidence_is_deeply_immutable(self):
+        result = preflight(approval("Pump"))
+        manifest = manifest_for(result)
+
+        row = build_controlled_asset_import_payload(result, manifest)[0]
+
+        with self.assertRaises(TypeError):
+            row.approved_values["values"][0]["value"] = "Tampered"
+
     def test_manifest_parser_accepts_only_exact_version_one_shape(self):
         manifest = parse_controlled_asset_import_manifest(
             canonical_bytes(manifest_dict())
@@ -501,6 +510,25 @@ def create_import_run(plan, **overrides):
 
 @override_settings(TPM_ENVIRONMENT_ID="factory-production")
 class ControlledAssetImportDatabasePlanTests(TestCase):
+    def test_invalid_payload_still_reports_independent_asset_conflicts(self):
+        invalid = approval("Invalid", criticality="X")
+        valid = approval("Pump", row_number=3)
+        result = preflight(invalid, valid)
+        manifest = manifest_for(result)
+        create_asset("PUMP")
+        invalid_id = uuid.uuid5(
+            CONTROLLED_ASSET_IMPORT_NAMESPACE,
+            f"v1:{result.reviewed_sha256}:invalid",
+        )
+        create_asset("Different-Code", asset_id=invalid_id)
+
+        plan = plan_controlled_asset_import(result, manifest)
+
+        codes = [conflict.code for conflict in plan.conflicts]
+        self.assertIn("preflight_blocked", codes)
+        self.assertIn("asset_id_overlap", codes)
+        self.assertIn("asset_uuid_overlap", codes)
+
     def test_planner_collects_all_preflight_manifest_and_environment_mismatches(self):
         result = preflight(approval("Secret-Pump"))
         result = replace(

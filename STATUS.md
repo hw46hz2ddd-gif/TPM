@@ -1,10 +1,11 @@
 # Project Status
 
 Task 12's read-only checklist catalog preflight is merged and remains partial pending an authoritative static catalog. Task 9's controlled import implementation is complete on `codex/task9-controlled-import-design`: it can generate a deterministic read-only plan, atomically apply an explicitly confirmed executable plan on PostgreSQL, and export a metadata-only receipt. No real workbook or business database was opened, and none of the 70 reviewed rows has been imported. Task 5 inputs remain deferred. Tasks 7 and 19 and production readiness remain open.
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ## Current baseline
 
+- PR #13 review fixes now keep independently evaluable ID/UUID conflict scans active when mapped rows are invalid, report every live conflict through bounded operator diagnostics, document the required artifact-HMAC confirmation, and make nested plan evidence structurally immutable while retaining JSONField compatibility. The fresh SQLite suite found 354 tests and passed 346 with eight PostgreSQL-only skips; system check, migration drift, diff whitespace and `./scripts/codex-check` passed. No real workbook or persistent business database was accessed.
 - [Controlled asset import implementation handoff](docs/handoffs/2026-12-15-controlled-asset-import-implementation-handoff.md) records the deterministic plan/apply/receipt workflow, trust boundaries, full SQLite/PostgreSQL verification and the continuing separate authorization gates for real plan generation and execution.
 - [PR #12 merged-state handoff](docs/handoffs/2026-12-14-asset-full-fidelity-model-pr-12-merged-handoff.md) records the merge commit, final verification, no-import boundary, deferred minors, preserved user file and next controlled-import design gate.
 - [PR #12 continuation handoff](docs/handoffs/2026-12-14-asset-full-fidelity-model-pr-12-handoff.md) records the remote review/check state, pushed evidence-projection fix, fresh SQLite verification, deferred minors and remaining review/merge requirement.

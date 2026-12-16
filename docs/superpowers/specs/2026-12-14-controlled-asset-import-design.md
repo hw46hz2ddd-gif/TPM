@@ -196,7 +196,7 @@ The plan validates the entire parent graph and every asset/snapshot relationship
 
 ## Conflict policy
 
-Planning and apply both collect all conflicts before returning a blocked result. The following block the entire batch:
+Planning and apply both collect all independently evaluable conflicts before returning a blocked result. Invalid mapped rows do not suppress ID/UUID, manifest, environment, schema, prior-hash or snapshot conflict scans; a prior-plan digest is checked only when a valid canonical plan can be constructed. The following block the entire batch:
 
 - any approved `asset_code_key` already exists;
 - the plan digest or pristine/reviewed hash pair already has an import-run record;
@@ -210,7 +210,7 @@ Unrelated existing assets and snapshots are allowed and are included only in obs
 
 ## Apply transaction
 
-The apply service receives the approved plan digest, recomputed executable plan, authorization reference, backup reference and software revision.
+The apply service receives the approved plan digest, authenticated artifact tag, recomputed executable plan, authorization reference, backup reference and software revision.
 
 Before entering the transaction it verifies:
 
@@ -220,6 +220,7 @@ Before entering the transaction it verifies:
 - the exact migration leaf required by the implementation is applied;
 - required references are nonblank;
 - recomputed canonical digest equals the explicitly confirmed plan digest.
+- the HMAC-authenticated artifact tag equals the explicitly confirmed artifact tag.
 
 Inside one `transaction.atomic(using=...)` block it:
 
@@ -250,6 +251,7 @@ This command performs workbook validation and database reads only. It creates an
 python manage.py apply_reviewed_asset_import \
   PRISTINE.xlsx REVIEWED.xlsx MANIFEST.json PLAN.json \
   --confirm-plan-digest <64-hex> \
+  --confirm-artifact-tag <64-hex-hmac> \
   --authorization-reference <change-record> \
   --backup-reference <backup-record> \
   --software-revision <deployed-revision>

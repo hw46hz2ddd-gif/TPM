@@ -227,6 +227,7 @@ class ApplyReviewedAssetImportCommandTests(TestCase):
         ), self.assertRaisesRegex(CommandError, "database_vendor") as caught:
             self.call()
         message = str(caught.exception)
+        self.assertIn("safe bounded message", message)
         self.assertNotIn(self.plan.rows[0].name, message)
         self.assertNotIn("CHG-1", message)
         self.assertNotIn("BACKUP-1", message)

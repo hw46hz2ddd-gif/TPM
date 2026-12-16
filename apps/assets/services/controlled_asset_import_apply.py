@@ -194,12 +194,17 @@ def _raise_live_conflict(plan: ControlledAssetImportPlan) -> None:
         "asset_uuid_overlap",
         "prior_snapshot",
     )
-    by_code = {conflict.code: conflict for conflict in plan.conflicts}
-    for code in priorities:
-        if code in by_code:
-            _fail(code, by_code[code].message)
-    if plan.conflicts:
-        _fail(plan.conflicts[0].code, plan.conflicts[0].message)
+    priority = {code: index for index, code in enumerate(priorities)}
+    conflicts = sorted(
+        enumerate(plan.conflicts),
+        key=lambda item: (priority.get(item[1].code, len(priorities)), item[0]),
+    )
+    if conflicts:
+        ordered = [conflict for _index, conflict in conflicts]
+        message = "；".join(
+            f"{conflict.code}: {conflict.message}" for conflict in ordered
+        )
+        _fail(ordered[0].code, message)
 
 
 def apply_controlled_asset_import(

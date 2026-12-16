@@ -3,6 +3,7 @@ import hmac
 import json
 import re
 import uuid
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -33,6 +34,73 @@ CONTROLLED_ASSET_IMPORT_NAMESPACE = uuid.UUID(
     "4e572119-7a15-5fcb-8911-52ed20c7a88f"
 )
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
+
+
+def _immutable_json_error(*_args, **_kwargs):
+    raise TypeError("controlled import plan evidence is immutable")
+
+
+class FrozenJSONMapping(dict[str, object]):
+    """Recursively immutable JSON object used inside frozen plan rows."""
+
+    def __init__(self, values: dict[str, object]):
+        dict.__init__(
+            self,
+            ((key, _freeze_json_value(value)) for key, value in values.items()),
+        )
+
+    def __deepcopy__(self, memo):
+        del memo
+        return _mutable_json_value(self)
+
+    __setitem__ = _immutable_json_error
+    __delitem__ = _immutable_json_error
+    clear = _immutable_json_error
+    pop = _immutable_json_error
+    popitem = _immutable_json_error
+    setdefault = _immutable_json_error
+    update = _immutable_json_error
+    __ior__ = _immutable_json_error
+
+
+class FrozenJSONList(list[object]):
+    """JSON list that remains serializable while rejecting mutation."""
+
+    def __init__(self, values: list[object]):
+        list.__init__(self, (_freeze_json_value(value) for value in values))
+
+    def __deepcopy__(self, memo):
+        del memo
+        return _mutable_json_value(self)
+
+    __setitem__ = _immutable_json_error
+    __delitem__ = _immutable_json_error
+    append = _immutable_json_error
+    clear = _immutable_json_error
+    extend = _immutable_json_error
+    insert = _immutable_json_error
+    pop = _immutable_json_error
+    remove = _immutable_json_error
+    reverse = _immutable_json_error
+    sort = _immutable_json_error
+    __iadd__ = _immutable_json_error
+    __imul__ = _immutable_json_error
+
+
+def _freeze_json_value(value: object) -> object:
+    if isinstance(value, dict):
+        return FrozenJSONMapping(value)
+    if isinstance(value, list):
+        return FrozenJSONList(value)
+    return value
+
+
+def _mutable_json_value(value: object) -> object:
+    if isinstance(value, Mapping):
+        return {key: _mutable_json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_mutable_json_value(item) for item in value]
+    return value
 
 
 @dataclass(frozen=True)
@@ -74,7 +142,7 @@ class ControlledAssetPlanRow:
     review_row_number: int
     source_row_numbers: tuple[int, ...]
     was_duplicate: bool
-    approved_values: dict[str, object]
+    approved_values: Mapping[str, object]
     review_note: str
 
 
@@ -213,7 +281,7 @@ def build_controlled_asset_import_payload(
                 review_row_number=approval.row_number,
                 source_row_numbers=tuple(source_rows),
                 was_duplicate=approval.is_duplicate,
-                approved_values=deepcopy(approved_values),
+                approved_values=_freeze_json_value(approved_values),
                 review_note=approval.review_note,
             )
         )
@@ -588,7 +656,7 @@ def _row_from_object(
         review_row_number=review_row_number,
         source_row_numbers=source_rows,
         was_duplicate=was_duplicate,
-        approved_values=approved_values,
+        approved_values=_freeze_json_value(approved_values),
         review_note=review_note,
     )
 
@@ -775,8 +843,20 @@ def plan_controlled_asset_import(
     snapshot_manager = AssetApprovalSnapshot.objects.using(using)
     asset_count_before = asset_manager.count()
     snapshot_count_before = snapshot_manager.count()
-    planned_keys = [row.asset_code_key for row in rows]
-    planned_ids = [row.asset_id for row in rows]
+    candidate_keys = {
+        normalize_asset_code(approval.asset_code)
+        for approval in preflight.approvals
+        if normalize_asset_code(approval.asset_code)
+    }
+    planned_keys = sorted(candidate_keys.union(row.asset_code_key for row in rows))
+    candidate_ids = {
+        uuid.uuid5(
+            CONTROLLED_ASSET_IMPORT_NAMESPACE,
+            f"v1:{preflight.reviewed_sha256}:{asset_key}",
+        )
+        for asset_key in candidate_keys
+    }
+    planned_ids = sorted(candidate_ids.union(row.asset_id for row in rows), key=str)
 
     overlapping_keys = sorted(
         asset_manager.filter(asset_code_key__in=planned_keys).values_list(
@@ -792,16 +872,19 @@ def plan_controlled_asset_import(
     for asset_id in overlapping_ids:
         add("asset_uuid_overlap", f"计划资产 UUID 已存在：{asset_id}")
 
-    provisional = assemble_controlled_asset_import_plan(
-        manifest,
-        rows,
-        asset_count_before=asset_count_before,
-        snapshot_count_before=snapshot_count_before,
-    )
     if migration_applied:
         run_manager = AssetApprovalImportRun.objects.using(using)
-        if run_manager.filter(plan_digest=provisional.canonical_plan_digest).exists():
-            add("prior_plan", "该规范计划摘要已有成功导入运行。")
+        if rows:
+            provisional = assemble_controlled_asset_import_plan(
+                manifest,
+                rows,
+                asset_count_before=asset_count_before,
+                snapshot_count_before=snapshot_count_before,
+            )
+            if run_manager.filter(
+                plan_digest=provisional.canonical_plan_digest
+            ).exists():
+                add("prior_plan", "该规范计划摘要已有成功导入运行。")
         if run_manager.filter(
             pristine_sha256=manifest.pristine_sha256,
             reviewed_sha256=manifest.reviewed_sha256,
