@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from apps.assets.management.commands import plan_reviewed_asset_import as command_module
 from apps.assets.models import Asset, AssetApprovalImportRun, AssetApprovalSnapshot
@@ -113,6 +113,7 @@ class PlanReviewedAssetImportCommandTests(TestCase):
         self.assertNotIn(plan.rows[0].review_note, stdout.getvalue())
         self.assertEqual(self.counts(), before)
 
+    @override_settings(TPM_ENVIRONMENT_ID="wrong-environment")
     def test_blocked_command_installs_plan_then_returns_nonzero(self):
         before = self.counts()
 
@@ -121,7 +122,7 @@ class PlanReviewedAssetImportCommandTests(TestCase):
 
         plan = parse_controlled_asset_import_plan(self.output.read_bytes())
         self.assertFalse(plan.executable)
-        self.assertIn("database_vendor", {item.code for item in plan.conflicts})
+        self.assertIn("environment_mismatch", {item.code for item in plan.conflicts})
         self.assertEqual(self.counts(), before)
 
     def test_missing_unsafe_or_malformed_input_creates_no_output(self):

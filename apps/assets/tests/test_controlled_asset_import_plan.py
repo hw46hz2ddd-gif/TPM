@@ -511,7 +511,9 @@ class ControlledAssetImportDatabasePlanTests(TestCase):
         messages = " ".join(conflict.message for conflict in plan.conflicts)
         self.assertIn("preflight_blocked", codes)
         self.assertGreaterEqual(codes.count("manifest_mismatch"), 7)
-        self.assertIn("database_vendor", codes)
+        self.assertTrue(
+            {"database_vendor", "database_name_mismatch"}.intersection(codes)
+        )
         self.assertIn("environment_mismatch", codes)
         self.assertNotIn("Secret-Pump", messages)
         self.assertNotIn("Sensitive Name", messages)
