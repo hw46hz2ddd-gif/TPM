@@ -145,6 +145,13 @@ class TemplateValidationTests(SimpleTestCase):
                           ("unknown", "references[3].task_id"), ("invalid", "references[5].task_id"),
                           ("invalid", "references[6].task_id")])
 
+    def test_empty_iterator_cannot_produce_an_empty_selection(self):
+        result = v.validate_template(
+            self.data, filename="a.xlsx", engineering=self.e, business=self.b, references=iter(()),
+        )
+        self.assertIsInstance(result, v.ValidationFailure)
+        self.assertEqual([(i.code, i.field) for i in result.issues], [("empty", "references")])
+
     def test_reference_must_use_this_exact_version(self):
         for old in (replace(self.key, parser_version="old"), replace(self.key, sha256="0" * 64)):
             refs = (v.TemplateReference(self.key, "001"), v.TemplateReference(old, "M-1"),

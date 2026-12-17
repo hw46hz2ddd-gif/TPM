@@ -131,14 +131,12 @@ def validate_template(
     review_issues = _review_issues(source.identity, engineering=engineering, business=business)
     if review_issues:
         return ValidationFailure(review_issues)
-    if not references:
-        return ValidationFailure((ValidationIssue("empty", "references", "模板至少需要一个检查项。"),))
 
     catalog = {item.task_id.strip().casefold(): item for item in source.items}
     first_positions: dict[str, int] = {}
     selected = []
     issues = []
-    for index, ref in enumerate(references):
+    for index, ref in enumerate(references or ()):
         path = f"references[{index}]"
         if ref.identity != source.identity:
             issues.append(ValidationIssue("version", f"{path}.identity", "项目引用的目录版本不符。"))
@@ -162,4 +160,6 @@ def validate_template(
 
     if issues:
         return ValidationFailure(tuple(issues))
+    if not selected:
+        return ValidationFailure((ValidationIssue("empty", "references", "模板至少需要一个检查项。"),))
     return TemplateSelection(source.identity, tuple(selected))
