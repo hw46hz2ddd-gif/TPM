@@ -57,3 +57,47 @@ def _read_catalog(data: bytes, *, filename: str) -> _CatalogSource | ValidationF
 
     identity = CatalogIdentity(sha256(data).hexdigest(), PARSER_VERSION)
     return _CatalogSource(identity, preflight.items)
+
+
+@dataclass(frozen=True)
+class ReviewEvidence:
+    """Simulated decision data. Authentication and current-round checks belong upstream."""
+
+    stage: str
+    identity: CatalogIdentity
+    round_no: int
+    passed: bool
+    reference: str
+
+
+def _review_issues(
+    identity: CatalogIdentity,
+    *,
+    engineering: ReviewEvidence | None,
+    business: ReviewEvidence | None,
+) -> tuple[ValidationIssue, ...]:
+    issues = []
+    valid_rounds = set()
+    for stage, label, evidence in (
+        ("engineering", "工程复核", engineering),
+        ("business", "业务批准", business),
+    ):
+        if evidence is None:
+            issues.append(ValidationIssue("review", stage, f"缺少{label}凭证。"))
+            continue
+        if evidence.stage != stage:
+            issues.append(ValidationIssue("review", f"{stage}.stage", f"此处需要{label}凭证。"))
+        if evidence.identity != identity:
+            issues.append(ValidationIssue("review", f"{stage}.identity", f"{label}凭证与目录版本不符。"))
+        if type(evidence.round_no) is int and evidence.round_no > 0:
+            valid_rounds.add(evidence.round_no)
+        else:
+            issues.append(ValidationIssue("review", f"{stage}.round_no", "送审轮次必须为正整数。"))
+        if evidence.passed is not True:
+            issues.append(ValidationIssue("review", f"{stage}.passed", f"{label}未通过。"))
+        if not isinstance(evidence.reference, str) or not evidence.reference.strip():
+            issues.append(ValidationIssue("review", f"{stage}.reference", f"请填写{label}凭证引用。"))
+
+    if len(valid_rounds) > 1:
+        issues.append(ValidationIssue("review", "review.round_no", "工程复核与业务批准必须属于同一送审轮次。"))
+    return tuple(issues)

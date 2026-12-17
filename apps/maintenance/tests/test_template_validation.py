@@ -1,3 +1,6 @@
+from __future__ import annotations
+
+from dataclasses import replace
 from hashlib import sha256
 from io import BytesIO
 
@@ -56,3 +59,43 @@ class CatalogSourceTests(SimpleTestCase):
     def test_mutable_input_cannot_split_digest_and_preflight(self):
         failure = v._read_catalog(bytearray(catalog_bytes()), filename="a.xlsx")
         self.assertEqual([(i.code, i.field) for i in failure.issues], [("workbook", "file")])
+
+
+def reviews(key: v.CatalogIdentity, round_no: int = 1) -> tuple[v.ReviewEvidence, v.ReviewEvidence]:
+    return (
+        v.ReviewEvidence("engineering", key, round_no, True, "E-1"),
+        v.ReviewEvidence("business", key, round_no, True, "B-1"),
+    )
+
+
+class ReviewEvidenceTests(SimpleTestCase):
+    def setUp(self):
+        self.key = v.CatalogIdentity("a" * 64, "checklist-catalog-v1")
+
+    def fields(self, e, b):
+        return [i.field for i in v._review_issues(self.key, engineering=e, business=b)]
+
+    def test_two_matching_decisions_and_resubmission(self):
+        e, b = reviews(self.key)
+        self.assertEqual(v._review_issues(self.key, engineering=e, business=b), ())
+        second_e, second_b = reviews(self.key, 2)
+        self.assertEqual(v._review_issues(self.key, engineering=second_e, business=second_b), ())
+        self.assertEqual(self.fields(None, None), ["engineering", "business"])
+        self.assertEqual(self.fields(e, None), ["business"])
+        self.assertEqual(self.fields(None, b), ["engineering"])
+        self.assertEqual(self.fields(replace(e, passed=False), replace(b, reference="")),
+                         ["engineering.passed", "business.reference"])
+        self.assertEqual(self.fields(e, e), ["business.stage"])
+        self.assertEqual(self.fields(b, e), ["engineering.stage", "business.stage"])
+        self.assertEqual(self.fields(second_e, b), ["review.round_no"])
+
+    def test_rejects_each_invalid_decision_on_either_side(self):
+        e, b = reviews(self.key)
+        for field, bad in (("passed", False), ("passed", 1), ("reference", " \t"),
+                           ("reference", None), ("round_no", 0), ("round_no", True),
+                           ("round_no", -1), ("round_no", 1.0),
+                           ("identity", replace(self.key, sha256="b" * 64)),
+                           ("identity", replace(self.key, parser_version="old"))):
+            with self.subTest(field=field, value=bad):
+                self.assertEqual(self.fields(replace(e, **{field: bad}), b), [f"engineering.{field}"])
+                self.assertEqual(self.fields(e, replace(b, **{field: bad})), [f"business.{field}"])
