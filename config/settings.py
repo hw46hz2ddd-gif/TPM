@@ -105,6 +105,7 @@ INSTALLED_APPS = [
     "apps.core.apps.CoreConfig",
     "apps.assets.apps.AssetsConfig",
     "apps.workorders.apps.WorkOrdersConfig",
+    "apps.maintenance.apps.MaintenanceConfig",
 ]
 
 MIDDLEWARE = [

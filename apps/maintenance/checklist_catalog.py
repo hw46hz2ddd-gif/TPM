@@ -87,6 +87,10 @@ class ChecklistCatalogPreflight:
         return not self.issues and not self.missing_sheet_names
 
 
+def task_key(task_id: str) -> str:
+    return task_id.strip().casefold()
+
+
 def _static_text(cell) -> str:
     if cell is not None and isinstance(cell.value, str) and cell.data_type not in ("f", "e"):
         return cell.value.strip()
@@ -287,10 +291,10 @@ def preflight_checklist_catalog(
                 issues.append(ChecklistCatalogIssue(sheet_name, None, "catalog", "", "检查表没有静态目录项。"))
             sources.extend(sheet_sources)
 
-        counts = Counter(item.task_id.casefold() for item, _ in sources)
+        counts = Counter(task_key(item.task_id) for item, _ in sources)
         items = []
         for item, original_id in sources:
-            if counts[item.task_id.casefold()] > 1:
+            if counts[task_key(item.task_id)] > 1:
                 issues.append(
                     ChecklistCatalogIssue(item.sheet_name, item.source_row_number,
                                           "Task ID", original_id, "Task ID 重复。")

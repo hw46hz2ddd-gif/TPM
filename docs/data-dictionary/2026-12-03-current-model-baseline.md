@@ -1,16 +1,16 @@
 # 当前模型数据字典基线
 
-**基线日期：** 2026-12-15
+**基线日期：** 2026-12-17
 
-**基线分支：** `codex/task9-controlled-import-design`
+**基线分支：** `codex/task12-catalog-versions`
 
-**本次扩展起点：** `451838f`
+**本次扩展起点：** `ff63eb6`
 
-**覆盖迁移：** `assets.0001`–`0004`、`workorders.0001`–`0004`
+**覆盖迁移：** `assets.0001`–`0004`、`workorders.0001`–`0004`、`maintenance.0001`
 
 ## 1. 范围与阅读规则
 
-本文只描述当前分支已经存在的设备台账、批准证据、导入记录和工单核心数据结构，不承诺未来迁移保持相同结构。事实冲突时依次以已应用迁移、当前模型、当前服务/测试、既有设计与交接文档为准。
+本文只描述当前分支已经存在的设备台账、批准证据、导入记录、工单核心和检查目录数据结构，不承诺未来迁移保持相同结构。事实冲突时依次以已应用迁移、当前模型、当前服务/测试、既有设计与交接文档为准。
 
 字段表中的约定：
 
@@ -390,6 +390,18 @@ Version 1 固定列依次为 `批准_Asset ID`、`批准_父资产 ID`、`批准
 | `workorders.0004_workorderclassification` | 建立 `WorkOrderClassification` 及7项约束 | `RunPython(backfill_work_order_classifications, noop)` 使用当前数据库别名，逐项 `get_or_create` 维修/整改分类行；反向函数为 `noop`，不单独恢复回填前语义 |
 
 未来可以增加枚举值，但已有存储值的业务含义不得改变，不得通过新解释改变历史记录语义。未来拆分字段或重命名状态时必须提供显式数据迁移，并说明回滚或不可回滚边界。两次 `RunPython` 的反向函数均为 `noop`，不能把迁移框架的结构反向操作误写为业务数据回填可逆。
+
+## 目录内容版本 · maintenance.0001
+
+| 模型 | 字段 | 来源与约束 |
+| --- | --- | --- |
+| `CatalogVersion` | `id`、`sha256`、`parser_version` | UUID 主键。原始字节 SHA-256 与服务端解析版本联合唯一 |
+| | `source_ref`、`created_by`、`created_at` | 首次登记的非空引用、受保护的账号外键、服务器创建时间。重试不覆盖 |
+| `CatalogItem` | `id`、`version`、`task_id`、`task_key` | 自增主键。版本外键受保护，反向 `items`。原文本保留前导零和大小写，去首尾空白并 casefold 后版本内唯一 |
+| | `description_cn`、`responsible`、`cadence` | 中文说明、行内责任 operator / maintenance、来源频次 daily / weekly / monthly / other |
+| | `sheet_name`、`source_row_number` | 预检来源工作表和大于零的原行号 |
+
+`register_catalog` 在一个事务中保存整本有效目录。发现同摘要和解析版本时，逐项比对并返回原记录。差异触发冲突，禁止缺行补写。公开 ORM 阻止改删和事后增补，特权 SQL 不在该保护范围。登记本身不代表正式批准。
 
 ## 8. 当前未实现边界
 

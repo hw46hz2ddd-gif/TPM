@@ -5,7 +5,7 @@ from hashlib import sha256
 from io import BytesIO
 
 from apps.common.workbooks import WorkbookReadError
-from apps.maintenance.checklist_catalog import ChecklistCatalogItem, preflight_checklist_catalog
+from apps.maintenance.checklist_catalog import ChecklistCatalogItem, preflight_checklist_catalog, task_key
 
 
 # Bump when the meaning of parsed catalog data changes.
@@ -19,7 +19,7 @@ class CatalogIdentity:
 
 
 @dataclass(frozen=True)
-class _CatalogSource:
+class CatalogSource:
     identity: CatalogIdentity
     items: tuple[ChecklistCatalogItem, ...]
 
@@ -38,7 +38,7 @@ class ValidationFailure:
     issues: tuple[ValidationIssue, ...]
 
 
-def _read_catalog(data: bytes, *, filename: str) -> _CatalogSource | ValidationFailure:
+def read_catalog(data: bytes, *, filename: str) -> CatalogSource | ValidationFailure:
     if not isinstance(data, bytes):
         return ValidationFailure((ValidationIssue("workbook", "file", "请提供不可变的工作簿字节。"),))
 
@@ -56,7 +56,7 @@ def _read_catalog(data: bytes, *, filename: str) -> _CatalogSource | ValidationF
         return ValidationFailure(issues)
 
     identity = CatalogIdentity(sha256(data).hexdigest(), PARSER_VERSION)
-    return _CatalogSource(identity, preflight.items)
+    return CatalogSource(identity, preflight.items)
 
 
 @dataclass(frozen=True)
@@ -124,7 +124,7 @@ def validate_template(
     references: tuple[TemplateReference, ...],
 ) -> TemplateSelection | ValidationFailure:
     """Validate one draft in order. A selection grants no approval or scheduling rights."""
-    source = _read_catalog(data, filename=filename)
+    source = read_catalog(data, filename=filename)
     if isinstance(source, ValidationFailure):
         return source
 
@@ -132,7 +132,7 @@ def validate_template(
     if review_issues:
         return ValidationFailure(review_issues)
 
-    catalog = {item.task_id.strip().casefold(): item for item in source.items}
+    catalog = {task_key(item.task_id): item for item in source.items}
     first_positions: dict[str, int] = {}
     selected = []
     issues = []
@@ -146,7 +146,7 @@ def validate_template(
         if not isinstance(ref.task_id, str):
             issues.append(ValidationIssue("invalid", field, "任务编号必须是文本。"))
             continue
-        key = ref.task_id.strip().casefold()
+        key = task_key(ref.task_id)
         if not key:
             issues.append(ValidationIssue("blank", field, "任务编号不能为空。"))
         elif key not in catalog:
