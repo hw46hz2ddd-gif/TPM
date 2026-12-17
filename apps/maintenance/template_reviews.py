@@ -29,19 +29,22 @@ def _reviews():
     return TemplateReview.objects.select_related("version", "baseline", "decision")
 
 
-def _check_links(review: TemplateReview) -> None:
+def _check_ownership(review: TemplateReview) -> None:
     if review.version.template_id != review.template_id:
         raise _inconsistent()
-    if review.baseline_id is not None and (
-        review.baseline.template_id != review.template_id or review.baseline.number >= review.version.number
-    ):
+    if review.baseline_id is not None and review.baseline.template_id != review.template_id:
         raise _inconsistent()
 
 
 def _check_record(review: TemplateReview) -> None:
-    _check_links(review)
-    if not review.reference.strip():
-        raise _inconsistent()
+    _check_ownership(review)
+    # A rejected submission preserves the original defect for inspection.
+    # Its rejection still needs complete, independent decision evidence.
+    if review.status != Status.REJECTED:
+        if not review.reference.strip():
+            raise _inconsistent()
+        if review.baseline_id is not None and review.baseline.number >= review.version.number:
+            raise _inconsistent()
     decision = getattr(review, "decision", None)
     if review.status == Status.PENDING:
         if decision is not None:
@@ -106,12 +109,11 @@ def decide_template(
     review = _reviews().filter(version=version).first()
     if review is None or review.status != Status.PENDING:
         raise _conflict()
-    _check_links(review)
-    if hasattr(review, "decision"):
-        raise _inconsistent()
-
-    # A rejection must remain possible even when approval evidence has gone stale.
-    if passed:
+    if not passed:
+        _check_ownership(review)
+        if hasattr(review, "decision"):
+            raise _inconsistent()
+    else:
         _check_record(review)
         current = _effective(template_id)
         if review.baseline_id != (current.version_id if current else None):

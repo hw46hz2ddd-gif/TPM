@@ -176,6 +176,31 @@ class DecisionTests(ReviewFixture, TestCase):
         new.refresh_from_db()
         self.assertEqual((old.status, new.status), ("effective", "rejected"))
 
+    def test_self_referencing_baseline_can_be_rejected_and_copied(self):
+        old, new = self.pending_after_approval()
+        TemplateReview._writer.filter(pk=new.pk).update(baseline_id=new.version_id)
+        self.assert_error("template_inconsistent", self.resolve, 2)
+        self.assert_error("template_conflict", self.edit, 2)
+        self.resolve(2, passed=False, reason="送审基准指向自身")
+        trail = template_status(self.key, number=2)
+        self.assertEqual((trail.status, trail.submission.baseline_number), ("rejected", 2))
+        self.assertEqual(trail.decision.reason, "送审基准指向自身")
+        fresh = copy_template_draft(self.key, number=2, actor=self.actor, reason="重新核实")
+        self.assertEqual(fresh.number, 3)
+        self.assertEqual(self.submit(3).baseline_id, old.version_id)
+        self.assertEqual(effective_template(self.key).number, 1)
+
+    def test_rejection_keeps_damaged_submission_reference_visible(self):
+        review = self.submit()
+        TemplateReview._writer.filter(pk=review.pk).update(reference="")
+        self.assert_error("template_inconsistent", self.resolve)
+        self.resolve(passed=False, reason="缺送审依据")
+        trail = template_status(self.key, number=1)
+        self.assertEqual((trail.submission.reference, trail.decision.reason), ("", "缺送审依据"))
+        fresh = copy_template_draft(self.key, number=1, actor=self.actor, reason="补证重送")
+        self.assertEqual(fresh.number, 2)
+        self.assertIsNone(effective_template(self.key))
+
     def test_damaged_source_allows_only_rejection(self):
         review = self.submit()
         CatalogDecision._writer.filter(review=self.first.review, stage="business").update(reference="")
