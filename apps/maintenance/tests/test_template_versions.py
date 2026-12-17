@@ -1,11 +1,18 @@
 from dataclasses import replace
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+from django.db.models.deletion import ProtectedError
 from django.test import TestCase
+from django.utils import timezone
 
-from apps.maintenance.models import CatalogDecision, CatalogItem
+from apps.maintenance.models import (
+    CatalogDecision, CatalogItem, MaintenanceTemplate, TemplateItem, TemplateStep, TemplateVersion,
+)
 from apps.maintenance.template_drafts import ItemDraft, StepDraft, TemplateDraft, prepare_draft
+from apps.maintenance.template_versions import create_template
 from apps.maintenance.tests.test_catalog_history import HistoryFixture
 
 
@@ -101,3 +108,72 @@ class DraftValidationTests(TemplateFixture, TestCase):
         for invalid in (None, replace(draft, catalog_id=str(self.catalog_a.pk)), replace(draft, name=1)):
             self.assert_error("invalid_draft", prepare_draft, invalid)
         self.assert_error("catalog_unapproved", prepare_draft, replace(draft, catalog_id=uuid4()))
+
+
+class CreateTemplateTests(TemplateFixture, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.review = self.approve_second_round()
+
+    def test_create_independent_templates(self):
+        first = create_template(self.draft, actor=self.actor)
+        second = create_template(self.draft, actor=self.actor)
+        self.assertNotEqual(first.template_id, second.template_id)
+        self.assertEqual(first.number, 1)
+        self.assertEqual(first.review_id, self.review.pk)
+        self.assertEqual(first.catalog_id, self.catalog_a.pk)
+        self.assertEqual(first.created_by, self.actor)
+        self.assertTrue(timezone.is_aware(first.created_at))
+        self.assertEqual((first.name, first.scope, first.source_ref, first.source_version, first.reason),
+                         ("例行检查", "示例机组", "手册", "V1", "首次编制"))
+        self.assertEqual(first.item_count, 2)
+        one, two = first.items.order_by("position")
+        self.assertEqual((one.position, two.position, one.step_count, two.step_count), (1, 2, 2, 1))
+        self.assertEqual((one.catalog_item.task_id, two.catalog_item.task_id), ("Straße", "001"))
+        self.assertEqual(one.acceptance, "复核结果")
+        self.assertEqual(list(one.steps.order_by("position").values_list("position", "action")),
+                         [(1, "读数"), (2, "查看窗口")])
+        self.assertEqual(two.steps.get().position, 1)
+
+    def test_invalid_request_leaves_no_template(self):
+        self.assert_error("invalid_actor", create_template, self.draft, actor=type(self.actor)())
+        for draft in (replace(self.draft, items=()), replace(self.draft, catalog_id=uuid4())):
+            with self.assertRaises(ValidationError):
+                create_template(draft, actor=self.actor)
+        self.assertFalse(MaintenanceTemplate.objects.exists())
+
+    def test_failed_create_rolls_back(self):
+        with patch.object(TemplateStep._writer, "bulk_create", side_effect=IntegrityError("steps")):
+            with self.assertRaises(IntegrityError):
+                create_template(self.draft, actor=self.actor)
+        for model in (MaintenanceTemplate, TemplateVersion, TemplateItem, TemplateStep):
+            self.assertEqual(model.objects.count(), 0)
+
+    def test_history_is_protected(self):
+        first = create_template(self.draft, actor=self.actor)
+        item = first.items.first()
+        for record in (first.template, first, item, item.steps.first()):
+            manager = type(record).objects
+            for action in (record.save, record.delete, manager.create, manager.all().delete,
+                           lambda: manager.all().update(pk=1), lambda: manager.bulk_create([record])):
+                with self.assertRaises(ValidationError):
+                    action()
+        with self.assertRaises(ProtectedError) as error:
+            self.actor.delete()
+        self.assertIn(first, error.exception.protected_objects)
+
+    def test_database_order_counts_and_uniqueness(self):
+        first = create_template(self.draft, actor=self.actor)
+        left, right = first.items.order_by("position")
+        step = left.steps.get(position=2)
+        for obj, fields in (
+            (first, {"number": 0}), (first, {"item_count": 0}),
+            (left, {"step_count": 0}), (left, {"position": 0}),
+            (left, {"catalog_item": right.catalog_item}), (left, {"position": 2}),
+            (step, {"position": 0}), (step, {"position": 1}),
+        ):
+            with self.subTest(fields=fields), self.assertRaises(IntegrityError), transaction.atomic():
+                type(obj)._writer.filter(pk=obj.pk).update(**fields)
+        first.pk = None
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            TemplateVersion._writer.bulk_create([first])
