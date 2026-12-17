@@ -15,7 +15,7 @@ from apps.maintenance import template_validation
 from apps.maintenance.catalog_comparison import compare_catalog_versions
 from apps.maintenance.catalog_versions import register_catalog
 from apps.maintenance.checklist_catalog import REQUIRED_HEADERS
-from apps.maintenance.models import CatalogDecision, CatalogItem, CatalogReview
+from apps.maintenance.models import CatalogDecision, CatalogItem, CatalogReview, CatalogVersion
 from apps.maintenance.template_validation import CatalogIdentity
 from apps.maintenance.tests.catalog_fixtures import catalog_bytes
 
@@ -117,6 +117,23 @@ class CatalogComparisonTests(TestCase):
                 with self.assertRaises(ValidationError) as error:
                     compare_catalog_versions(old.pk, new.pk)
                 self.assertEqual(error.exception.code, "catalog_inconsistent")
+
+    def test_incomplete_version_metadata_is_rejected_on_either_side(self):
+        old = self.register(catalog_bytes())
+        new = self.register(catalog_bytes(daily_id="D2"))
+        for field, invalid in (("sha256", " "), ("sha256", "x" * 64),
+                               ("parser_version", "  "), ("source_ref", "")):
+            with self.subTest(field=field, value=invalid):
+                # Damage only this field, bypassing the public registration path.
+                version = CatalogVersion._writer.filter(pk=new.pk)
+                version.update(**{field: invalid})
+                try:
+                    for pair in ((old.pk, new.pk), (new.pk, old.pk)):
+                        with self.assertRaises(ValidationError) as error:
+                            compare_catalog_versions(*pair)
+                        self.assertEqual(error.exception.code, "catalog_inconsistent")
+                finally:
+                    version.update(**{field: getattr(new, field)})
 
     def test_many_to_many_keeps_every_candidate(self):
         stable = ("S", "检查油位", "Maintenance")

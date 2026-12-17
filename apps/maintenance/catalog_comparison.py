@@ -1,5 +1,6 @@
 """Read-only comparison of two explicitly selected, registered checklist catalogs."""
 
+import re
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -48,6 +49,16 @@ class CatalogComparison:
     changed: tuple[ItemChange, ...]
     unchanged_count: int
     renumber_candidates: tuple[RenumberCandidates, ...]
+
+
+def _version_ref(version: CatalogVersion) -> VersionRef:
+    if (
+        not re.fullmatch(r"[0-9a-fA-F]{64}", version.sha256)
+        or not version.parser_version.strip()
+        or not version.source_ref.strip()
+    ):
+        raise ValidationError(f"目录 {version.pk} 的版本追溯信息不完整。", code="catalog_inconsistent")
+    return VersionRef(version.pk, CatalogIdentity(version.sha256, version.parser_version))
 
 
 def _read_items(version_ids: set[UUID]) -> dict[UUID, dict[str, ChecklistCatalogItem]]:
@@ -107,7 +118,7 @@ def compare_catalog_versions(before_id: UUID, after_id: UUID) -> CatalogComparis
     """Compare by canonical ID without inferring approval or linking task history."""
     version_ids = {before_id, after_id}
     versions = {
-        version.pk: VersionRef(version.pk, CatalogIdentity(version.sha256, version.parser_version))
+        version.pk: _version_ref(version)
         for version in CatalogVersion.objects.filter(pk__in=version_ids)
     }
     if versions.keys() != version_ids:
