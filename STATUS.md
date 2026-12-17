@@ -63,7 +63,7 @@ Last updated: 2026-12-17
 
 ## Next task
 
-Review the [phase five template draft design](docs/superpowers/specs/2026-12-17-maintenance-template-versions-design.md). Use one approved catalog, ordered steps with standards, pass criteria and result requirements, and a single acceptance requirement per item. No real approvals, plan activation, scheduling or work-order changes are authorized.
+Review the [phase five plan](docs/superpowers/plans/2026-12-17-maintenance-template-versions.md) for the [approved draft design](docs/superpowers/specs/2026-12-17-maintenance-template-versions-design.md). Use one approved catalog, ordered steps with standards, pass criteria and result requirements, and a single acceptance requirement per item. No real approvals, plan activation, scheduling or work-order changes are authorized.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 

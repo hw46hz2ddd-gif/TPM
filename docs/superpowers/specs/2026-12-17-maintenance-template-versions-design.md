@@ -1,12 +1,12 @@
 # Task 12 第五阶段 · 可复用维护模板草稿
 
-2026-12-17　设计待确认。基线为 [PR #17](https://github.com/hw46hz2ddd-gif/TPM/pull/17) 合并后的 `main@e6df036`。依据[总体设计第 3 节](2026-12-17-maintenance-template-asset-plan-design.md)和[第四阶段编号裁定](2026-12-17-checklist-catalog-adjudication-design.md)。
+2026-12-17　用户已批准本设计。基线为 [PR #17](https://github.com/hw46hz2ddd-gif/TPM/pull/17) 合并后的 `main@e6df036`。依据[总体设计第 3 节](2026-12-17-maintenance-template-asset-plan-design.md)和[第四阶段编号裁定](2026-12-17-checklist-catalog-adjudication-design.md)。
 
 ## 目的与范围
 
 让设备工程师从一个已通过工程复核和业务批准的目录中明确选项，保存一份完整、有顺序的模板草稿。编辑后可以按模板和版号取回当时的内容和来源，避免后来的目录或标准改动影响旧稿。只交付内部 Django 服务、表结构和测试。模拟审批只能用于验证数据关系。
 
-用户确定逐步记录标准和结果要求，按项目验收。下面的保存方式、完整性和并发规则是本阶段的实现建议。
+用户确定逐步记录标准和结果要求，按项目验收。下面的保存方式、完整性和并发规则已随本设计一并确认。
 
 ## 方案比较
 
