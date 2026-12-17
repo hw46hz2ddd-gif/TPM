@@ -1,5 +1,7 @@
 """Internal template review records. No production identity or authorization checks."""
 
+from dataclasses import dataclass, replace
+from datetime import datetime
 from uuid import UUID
 
 from django.contrib.auth.models import AbstractBaseUser
@@ -8,8 +10,10 @@ from django.db import transaction
 from django.db.models import Q
 
 from .catalog_versions import _check_actor, _required_text
-from .models import TemplateDecision, TemplateReview
-from .template_versions import _conflict, _inconsistent, _locked_latest, _require_draft, read_template
+from .models import MaintenanceTemplate, TemplateDecision, TemplateReview, TemplateVersion
+from .template_versions import (
+    TemplateSnapshot, _append, _conflict, _inconsistent, _locked_latest, _not_found, _require_draft, read_template,
+)
 
 Status = TemplateReview.Status
 
@@ -122,3 +126,87 @@ def decide_template(
     )
     TemplateDecision._writer.bulk_create([decision])
     return decision
+
+
+@transaction.atomic
+def copy_template_draft(
+    template_id: UUID, *, number: int, actor: AbstractBaseUser, reason: str
+) -> TemplateVersion:
+    """Start a new draft from the latest reviewed version, leaving all decisions behind."""
+    _check_actor(actor)
+    reason = _text(reason)
+    version = _locked_latest(template_id, number)
+    review = _reviews().filter(version=version).first()
+    if review is None or review.status not in (Status.EFFECTIVE, Status.REJECTED):
+        raise _conflict()
+    _check_record(review)
+    if TemplateReview.objects.filter(template_id=template_id, status=Status.PENDING).exists():
+        raise _conflict()
+    snapshot = read_template(template_id, number=number)
+    draft = replace(snapshot.prepared.draft, reason=reason)
+    return _append(version.template, number + 1, replace(snapshot.prepared, draft=draft), actor)
+
+
+@dataclass(frozen=True)
+class SubmissionRecord:
+    actor_id: int
+    at: datetime
+    reference: str
+    baseline_number: int | None
+
+
+@dataclass(frozen=True)
+class DecisionRecord:
+    actor_id: int
+    at: datetime
+    reference: str
+    passed: bool
+    reason: str
+
+
+@dataclass(frozen=True)
+class TemplateStatus:
+    template_id: UUID
+    number: int
+    created_by_id: int
+    created_at: datetime
+    status: str
+    submission: SubmissionRecord | None
+    decision: DecisionRecord | None
+
+
+def template_status(template_id: UUID, *, number: int) -> TemplateStatus:
+    """Read the review trail even when the draft's catalog is no longer readable."""
+    if not isinstance(template_id, UUID) or type(number) is not int or not 0 < number < 2**31:
+        raise _not_found()
+    try:
+        version = TemplateVersion.objects.get(template_id=template_id, number=number)
+    except TemplateVersion.DoesNotExist:
+        raise _not_found() from None
+    review = _reviews().filter(version=version).first()
+    submission = decision = None
+    if review is not None:
+        _check_record(review)
+        submission = SubmissionRecord(
+            review.submitted_by_id, review.submitted_at, review.reference,
+            review.baseline.number if review.baseline_id is not None else None,
+        )
+        if review.status != Status.PENDING:
+            result = review.decision
+            decision = DecisionRecord(
+                result.actor_id, result.decided_at, result.reference, result.passed, result.reason,
+            )
+    return TemplateStatus(
+        template_id, number, version.created_by_id, version.created_at,
+        review.status if review else "draft", submission, decision,
+    )
+
+
+def effective_template(template_id: UUID) -> TemplateSnapshot | None:
+    """Return the exact approved version, independent of more recent draft saves."""
+    if not isinstance(template_id, UUID) or not MaintenanceTemplate.objects.filter(pk=template_id).exists():
+        raise _not_found()
+    current = _effective(template_id)
+    if current is None:
+        return None
+    return read_template(template_id, number=current.version.number)

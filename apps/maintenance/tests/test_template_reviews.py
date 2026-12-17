@@ -1,15 +1,18 @@
+from dataclasses import FrozenInstanceError, replace
 from unittest.mock import patch
 from uuid import uuid4
 
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from apps.maintenance.models import CatalogDecision, TemplateDecision, TemplateReview, TemplateStep
-from apps.maintenance.template_drafts import prepare_draft
-from apps.maintenance.template_reviews import decide_template, submit_template
-from apps.maintenance.template_versions import _append, create_template, revise_template
+from apps.maintenance.template_reviews import (
+    copy_template_draft, decide_template, effective_template, submit_template, template_status,
+)
+from apps.maintenance.template_versions import create_template, read_template, revise_template
 from apps.maintenance.tests.test_template_versions import TemplateFixture
 
 
@@ -93,8 +96,7 @@ class DecisionTests(ReviewFixture, TestCase):
     def pending_after_approval(self):
         old = self.submit()
         self.resolve()
-        # Seed a second draft independently of the later copy service.
-        _append(self.first.template, 2, prepare_draft(self.draft), self.actor)
+        copy_template_draft(self.key, number=1, actor=self.actor, reason="新增依据")
         new = self.submit(2)
         self.assertEqual(new.baseline_id, self.first.pk)
         return old, new
@@ -201,3 +203,119 @@ class DecisionTests(ReviewFixture, TestCase):
             for passed in (False, True):
                 self.assert_error("template_inconsistent", self.resolve, passed=passed)
         self.assertFalse(TemplateDecision.objects.exists())
+
+
+class TemplateHistoryTests(ReviewFixture, TestCase):
+    def copy(self, number, **kwargs):
+        options = {"actor": self.actor, "reason": " 复核后修订 "} | kwargs
+        return copy_template_draft(self.key, number=number, **options)
+
+    def test_reject_copy_edit_replace(self):
+        self.assertIsNone(effective_template(self.key))
+        self.submit()
+        self.resolve()
+        self.copy(1)
+        self.submit(2)
+        self.resolve(2, passed=False, reason="补充验收依据")
+        self.assertEqual(effective_template(self.key).number, 1)
+        second = read_template(self.key, number=2)
+        author = type(self.actor).objects.create_user(username="new-editor")
+        third = self.copy(2, actor=author, reason=" 修订验收 ")
+        copy = read_template(self.key)
+        self.assertEqual(copy.number, 3)
+        self.assertEqual(copy.created_by_id, author.pk)
+        self.assertEqual(copy.created_at, third.created_at)
+        self.assertEqual(copy.prepared, replace(second.prepared, draft=replace(second.prepared.draft, reason="修订验收")))
+        self.assertIsNone(template_status(self.key, number=3).submission)
+        fourth = self.edit(3)
+        self.assert_error("template_conflict", self.submit, 3)
+        self.submit(4)
+        self.assert_error("template_conflict", self.resolve, 2)
+        self.assertEqual(effective_template(self.key).number, 1)
+        self.assertEqual(read_template(self.key).number, 4)
+        self.resolve(4)
+        self.assertEqual(effective_template(self.key).number, fourth.number)
+        states = [template_status(self.key, number=n) for n in range(1, 5)]
+        self.assertEqual([s.status for s in states], ["superseded", "rejected", "draft", "effective"])
+        self.assertEqual(states[1].decision.reason, "补充验收依据")
+        self.assertEqual(states[2].created_by_id, author.pk)
+        self.assertEqual(states[3].submission.baseline_number, 1)
+        self.assertEqual(read_template(self.key, number=2), second)
+
+    def test_distinct_actions_and_read_only_queries(self):
+        submitter = type(self.actor).objects.create_user(username="sender")
+        engineer = type(self.actor).objects.create_user(username="approver")
+        self.assertEqual(template_status(self.key, number=1).status, "draft")
+        submitted = self.submit(actor=submitter)
+        pending = template_status(self.key, number=1)
+        self.assertIsNone(pending.decision)
+        self.assertEqual(pending.status, "pending")
+        self.assertIsNone(effective_template(self.key))
+        result = self.resolve(actor=engineer)
+        with CaptureQueriesContext(connection) as queries:
+            status = template_status(self.key, number=1)
+            content = effective_template(self.key)
+        self.assertTrue(all(q["sql"].lstrip().upper().startswith("SELECT") for q in queries))
+        self.assertEqual((status.template_id, status.number), (self.key, 1))
+        self.assertEqual((status.created_by_id, status.created_at), (self.actor.pk, self.first.created_at))
+        self.assertEqual((status.submission.actor_id, status.submission.at), (submitter.pk, submitted.submitted_at))
+        self.assertEqual(status.submission.reference, "送审记录")
+        self.assertIsNone(status.submission.baseline_number)
+        self.assertEqual((status.decision.actor_id, status.decision.at), (engineer.pk, result.decided_at))
+        self.assertEqual((status.decision.reference, status.decision.reason), ("决定依据", "已逐项核对"))
+        self.assertTrue(status.decision.passed)
+        self.assertEqual(content, read_template(self.key, number=1))
+        with self.assertRaises(FrozenInstanceError):
+            status.decision.passed = False
+
+    def test_only_latest_terminal_version_can_be_copied(self):
+        self.assert_error("template_conflict", self.copy, 1)
+        self.submit()
+        self.assert_error("template_conflict", self.copy, 1)
+        self.resolve(passed=False)
+        self.assertIsNone(effective_template(self.key))
+        self.assert_error("invalid_actor", self.copy, 1, actor=type(self.actor)())
+        self.assert_error("required", self.copy, 1, reason=" ")
+        for invalid in (True, 1.0, None, "1"):
+            self.assert_error("template_conflict", self.copy, invalid)
+        self.copy(1)
+        self.assert_error("template_conflict", self.copy, 1)
+        self.assert_error("template_conflict", self.copy, 2)
+
+    def test_missing_target_is_not_an_empty_effective_result(self):
+        for key in (uuid4(), None, str(self.key)):
+            self.assert_error("template_not_found", effective_template, key)
+            self.assert_error("template_not_found", template_status, key, number=1)
+        for invalid in (None, 0, True, "1", 1.0, 2, 2**90):
+            self.assert_error("template_not_found", template_status, self.key, number=invalid)
+
+    def test_missing_or_contradictory_decision_blocks_reuse(self):
+        review = self.submit()
+        self.resolve()
+        row = TemplateDecision._writer.filter(review=review)
+        row.update(passed=False)
+        self.assert_error("template_inconsistent", effective_template, self.key)
+        self.assert_error("template_inconsistent", template_status, self.key, number=1)
+        self.assert_error("template_inconsistent", self.copy, 1)
+        row.delete()
+        self.assert_error("template_inconsistent", effective_template, self.key)
+        self.assert_error("template_inconsistent", template_status, self.key, number=1)
+        self.assert_error("template_inconsistent", self.copy, 1)
+
+    def test_damaged_source_blocks_copy_even_after_rejection(self):
+        self.submit()
+        TemplateStep._writer.filter(item__version=self.first).update(action="")
+        self.resolve(passed=False)
+        self.assertEqual(template_status(self.key, number=1).status, "rejected")
+        self.assert_error("template_inconsistent", self.copy, 1)
+        self.assertEqual(self.first.template.versions.count(), 1)
+
+    def test_cross_template_approval_cannot_be_read(self):
+        review = self.submit()
+        self.resolve()
+        other = create_template(self.draft, actor=self.actor)
+        TemplateReview._writer.filter(pk=review.pk).update(template_id=other.template_id)
+        for key in (self.key, other.template_id):
+            self.assert_error("template_inconsistent", effective_template, key)
+        self.assert_error("template_inconsistent", template_status, self.key, number=1)
+        self.assert_error("template_inconsistent", self.copy, 1)
