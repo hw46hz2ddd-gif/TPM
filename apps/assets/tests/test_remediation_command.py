@@ -10,13 +10,13 @@ from django.test import TestCase
 from openpyxl import load_workbook
 
 from apps.assets.models import Asset, AssetImportBatch, AssetImportIssue
-from apps.assets.management.commands import build_asset_remediation_workbook as command_module
+from apps.assets.management import workbook_outputs as output_module
 from apps.assets.tests.test_source_preflight import source_workbook_bytes
 
 
 @contextmanager
 def failing_output_writes(before_failure=None):
-    real_temporary_file = command_module.NamedTemporaryFile
+    real_temporary_file = output_module.NamedTemporaryFile
 
     class FailingWriter:
         def __init__(self, stream):
@@ -39,7 +39,7 @@ def failing_output_writes(before_failure=None):
     def open_stream(*args, **kwargs):
         return FailingWriter(real_temporary_file(*args, **kwargs))
 
-    with patch.object(command_module, "NamedTemporaryFile", open_stream):
+    with patch.object(output_module, "NamedTemporaryFile", open_stream):
         yield
 
 
@@ -78,14 +78,14 @@ class AssetRemediationCommandTests(TestCase):
         self.assertEqual(list(self.output.parent.glob(".*.tmp")), [])
 
     def test_command_preserves_output_created_just_before_atomic_install(self):
-        real_link = command_module.os.link
+        real_link = output_module.os.link
 
         def install_after_competing_writer(temporary_path, output_path):
             self.assertFalse(self.output.exists())
             self.output.write_bytes(b"competing completed output")
             real_link(temporary_path, output_path)
 
-        with patch.object(command_module.os, "link", install_after_competing_writer):
+        with patch.object(output_module.os, "link", install_after_competing_writer):
             with self.assertRaisesRegex(CommandError, "already exists"):
                 call_command("build_asset_remediation_workbook", str(self.source), str(self.output))
 
@@ -93,7 +93,7 @@ class AssetRemediationCommandTests(TestCase):
         self.assertEqual(list(self.output.parent.glob(".*.tmp")), [])
 
     def test_command_removes_temporary_file_when_atomic_install_fails(self):
-        with patch.object(command_module.os, "link", side_effect=OSError("link unavailable")):
+        with patch.object(output_module.os, "link", side_effect=OSError("link unavailable")):
             with self.assertRaisesRegex(CommandError, "link unavailable"):
                 call_command("build_asset_remediation_workbook", str(self.source), str(self.output))
 
@@ -170,22 +170,22 @@ class AssetRemediationCommandTests(TestCase):
         self.assertFalse(self.output.exists())
 
     def test_exclusive_writer_removes_its_partial_file_on_write_error(self):
-        from apps.assets.management.commands.build_asset_remediation_workbook import _write_exclusive_output
+        from apps.assets.management.workbook_outputs import write_exclusive_output
 
         # Keep temporary creation and partial bytes real; inject a disk-write error.
         with failing_output_writes():
             with self.assertRaisesRegex(OSError, "disk write failed"):
-                _write_exclusive_output(self.output, b"content")
+                write_exclusive_output(self.output, b"content")
 
         self.assertFalse(self.output.exists())
         self.assertEqual(list(self.output.parent.glob(".*.tmp")), [])
 
     def test_failed_creation_does_not_remove_a_file_it_did_not_create(self):
-        from apps.assets.management.commands.build_asset_remediation_workbook import _write_exclusive_output
+        from apps.assets.management.workbook_outputs import write_exclusive_output
 
         self.output.write_bytes(b"another writer's file")
-        with patch.object(command_module, "NamedTemporaryFile", side_effect=PermissionError("output denied")):
+        with patch.object(output_module, "NamedTemporaryFile", side_effect=PermissionError("output denied")):
             with self.assertRaisesRegex(CommandError, "output denied"):
-                _write_exclusive_output(self.output, b"content")
+                write_exclusive_output(self.output, b"content")
 
         self.assertEqual(self.output.read_bytes(), b"another writer's file")

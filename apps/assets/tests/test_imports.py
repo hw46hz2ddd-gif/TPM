@@ -17,6 +17,7 @@ from apps.assets.services.imports import (
     build_asset_template,
     build_import_report,
     import_asset_workbook,
+    parse_commissioning_year,
 )
 
 
@@ -142,6 +143,14 @@ def workbook_with_understated_dimensions(content):
 
 
 class AssetWorkbookImportTests(TestCase):
+    def test_public_commissioning_year_parser_preserves_import_semantics(self):
+        self.assertEqual(parse_commissioning_year(2024), 2024)
+        self.assertEqual(parse_commissioning_year(" 2024 "), 2024)
+        self.assertEqual(parse_commissioning_year(2024.0), 2024)
+        for value in (True, 0, -1, 2024.5, "2024-01-01", 2_147_483_648):
+            with self.subTest(value=value):
+                self.assertIsNone(parse_commissioning_year(value))
+
     def test_understated_sheet_dimensions_do_not_skip_trailing_invalid_rows(self):
         invalid_row = ("P-200", "Bad row", "M-2", "", "20xx", "Owner", "Line B", "Cooling", "Works")
         content = workbook_with_understated_dimensions(xlsx_bytes(rows=(VALID_ROW, invalid_row)))

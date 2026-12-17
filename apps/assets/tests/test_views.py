@@ -112,6 +112,37 @@ class AssetFormAndViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("asset_code", response.context["form"].errors)
 
+    def test_edit_form_reports_legacy_parent_cycle_as_non_field_error(self):
+        first = Asset.objects.create(
+            asset_code="Cycle-A",
+            name="Pump A",
+            model="A1",
+            location="North",
+            commissioning_year=2024,
+            owner_name="Owner A",
+        )
+        second = Asset.objects.create(
+            asset_code="Cycle-B",
+            name="Pump B",
+            model="B1",
+            location="South",
+            commissioning_year=2024,
+            owner_name="Owner B",
+        )
+        Asset.objects.filter(pk=first.pk).update(parent_id=second.pk)
+        Asset.objects.filter(pk=second.pk).update(parent_id=first.pk)
+
+        response = self.client.post(
+            reverse("assets:update", kwargs={"asset_id": first.pk}),
+            form_values(asset_code="Cycle-A", name="Updated pump"),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("__all__", response.context["form"].errors)
+        message = str(response.context["form"].non_field_errors())
+        self.assertIn("Cycle-A", message)
+        self.assertIn("Cycle-B", message)
+
     def test_asset_search_matches_code_name_and_location(self):
         code_match = Asset.objects.create(
             asset_code="P-101",
