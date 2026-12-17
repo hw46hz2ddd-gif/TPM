@@ -6,6 +6,15 @@ from django.contrib.auth.models import AbstractBaseUser
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
+from .catalog_history import (
+    complete_decisions,
+    latest_approval_id,
+    lock_catalog_history,
+    require_current,
+    require_resolved,
+    review_scope,
+)
+from .catalog_identity import RULE
 from .catalog_versions import _check_actor, _required_text
 from .models import CatalogDecision, CatalogReview, CatalogVersion
 from .template_validation import CatalogIdentity, ReviewEvidence
@@ -16,6 +25,7 @@ def _conflict() -> ValidationError:
 
 
 def _locked_version(version_id: UUID) -> CatalogVersion:
+    lock_catalog_history()
     try:
         return CatalogVersion.objects.select_for_update().get(pk=version_id)
     except CatalogVersion.DoesNotExist:
@@ -40,8 +50,10 @@ def start_review(
         raise _conflict()
 
     review = CatalogReview(version=version, round_no=expected_last_round + 1,
-                           submitted_by=actor, reference=reference)
+                           submitted_by=actor, reference=reference,
+                           identity_rule=RULE, baseline_id=latest_approval_id())
     CatalogReview._writer.bulk_create([review])
+    review_scope(review)
     return review
 
 
@@ -80,6 +92,10 @@ def record_decision(
     if prior != required:
         raise ValidationError("请先完成本轮工程复核，已经记录的决定不可重复提交。", code="stage_conflict")
 
+    if evidence.passed:
+        require_current(review)
+        require_resolved(review)
+
     decision = CatalogDecision(review=review, stage=evidence.stage, passed=evidence.passed,
                                actor=actor, reference=reference, reason=reason)
     CatalogDecision._writer.bulk_create([decision])
@@ -97,16 +113,18 @@ def approved_evidence(version_id: UUID) -> tuple[ReviewEvidence, ReviewEvidence]
     if latest is None or latest.status != CatalogReview.Status.APPROVED or not latest.reference.strip():
         return None
 
-    decisions = list(latest.decisions.all())
-    stages = (CatalogDecision.Stage.ENGINEERING, CatalogDecision.Stage.BUSINESS)
-    if len(decisions) != 2 or {d.stage for d in decisions} != set(stages):
-        return None
-    if any(d.passed is not True or not d.reference.strip() or not d.reason.strip() for d in decisions):
+    try:
+        decisions = complete_decisions(latest)
+        if latest.identity_rule is not None:
+            require_resolved(latest)
+        elif latest.baseline_id is not None:
+            return None
+    except ValidationError:
         return None
 
     identity = CatalogIdentity(latest.version.sha256, latest.version.parser_version)
     by_stage = {
         d.stage: ReviewEvidence(d.stage, identity, latest.round_no, d.passed, d.reference)
-        for d in decisions
+        for d in decisions.values()
     }
-    return by_stage[stages[0]], by_stage[stages[1]]
+    return by_stage["engineering"], by_stage["business"]

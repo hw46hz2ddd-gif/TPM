@@ -75,6 +75,8 @@ class CatalogReview(_History):
 
     version = models.ForeignKey(CatalogVersion, on_delete=models.PROTECT, related_name="reviews")
     round_no = models.PositiveIntegerField()
+    identity_rule = models.PositiveSmallIntegerField(null=True)
+    baseline = models.ForeignKey("CatalogDecision", null=True, on_delete=models.PROTECT, related_name="+")
     submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     submitted_at = models.DateTimeField(auto_now_add=True)
     reference = models.TextField()
@@ -109,4 +111,36 @@ class CatalogDecision(_History):
             models.UniqueConstraint(fields=["review", "stage"], name="catalog_unique_stage"),
             models.CheckConstraint(condition=models.Q(stage__in=["engineering", "business"]),
                                    name="catalog_valid_stage"),
+        ]
+
+
+class CatalogAdjudication(_History):
+    class Outcome(models.TextChoices):
+        SAME_TASK = "same_task", "同一任务"
+        INDEPENDENT = "independent", "独立任务"
+        REUSED = "reused", "确认复用"
+        RENUMBERED = "renumbered", "确认改号"
+
+    review = models.ForeignKey(CatalogReview, on_delete=models.PROTECT, related_name="adjudications")
+    case_key = models.CharField(max_length=64)
+    kind = models.CharField(max_length=16)
+    outcome = models.CharField(max_length=16, choices=Outcome)
+    sources = models.JSONField()
+    pairs = models.JSONField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    decided_at = models.DateTimeField(auto_now_add=True)
+    reason = models.TextField()
+    reference = models.TextField()
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["review", "case_key"], name="catalog_unique_finding"),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(kind="same_id", outcome__in=["same_task", "reused"])
+                    | models.Q(kind="renumber", outcome__in=["independent", "renumbered"])
+                    | models.Q(kind="manual", outcome__in=["reused", "renumbered"])
+                ),
+                name="catalog_valid_finding",
+            ),
         ]
