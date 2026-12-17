@@ -15,7 +15,7 @@
 | [静态目录预检](../../../apps/maintenance/checklist_catalog.py) | 只接受四张指定静态表。调用方先判断 `is_valid`，再用 `items`。当前返回值不含审批状态、设备范围或运行参数。 |
 | [设备档案](../../../apps/assets/models.py) | 用 `Asset.id` UUID 关联。设备编号可改，`owner_name` 是显示文本，不能充当登录账号或批准人。 |
 | [工单模型](../../../apps/workorders/models.py)及[状态服务](../../../apps/workorders/services/transitions.py) | 复用三类工单、五个状态、`state_version`、状态事件、执行完成和验收时间。现有工单没有计划明细、合单键或逐项执行时间。 |
-| [当前数据字典](../../data-dictionary/2026-12-03-current-model-baseline.md)及[应用配置](../../../config/settings.py) | 首步提供只读解析。本分支增加目录内容和送审历史表，迁移与字段见字典。 |
+| [当前数据字典](../../data-dictionary/2026-12-03-current-model-baseline.md)及[应用配置](../../../config/settings.py) | 首步提供只读解析。PR #15 增加目录内容和送审历史表，迁移与字段见字典。 |
 
 依据包括[需求 FR-04、FR-06、FR-08、FR-12、FR-15、FR-16](2026-11-30-equipment-maintenance-system-design.md)、[架构设计](2026-11-30-equipment-maintenance-architecture-design.md)、[工单规则](../../decisions/2026-12-01-work-order-business-rules.md)和[验收矩阵 AC-04 至 AC-09](../../acceptance/2026-12-01-must-acceptance-matrix.md)。
 
@@ -204,4 +204,4 @@
 2. 分别核对工程复核、业务批准的模拟凭证。两者必须同一轮、均通过、引用非空且都绑定上述内容标识。此步骤验证数据关系，真实身份、凭证真实性和最新轮次由后续可信审批服务保证。预检通过本身不能授权选用。
 3. 对单个模板草稿，逐项核对目录版本与规范化 Task ID，拒绝空清单、重复、未知任务及跨版本引用。责任、描述和频次从有效目录项取得。失败时只返回顺序稳定、可定位的问题，不返回部分可用条目。成功时返回不可变的校验结果，重复输入得到相同内容标识，不产生批准或派单效果。
 
-首步已合并。本分支按已批准的[目录版本与审批历史实施计划](../plans/2026-12-17-checklist-catalog-review-history.md)实现持久化和历史查询。先工程复核后业务批准，任一步驳回都须另起轮次，两步重新进行。跨版本编号语义复核、真实审批、逐设备生效和调度合单另行实施。
+首步已合并。PR #15 已按获批的[目录版本与审批历史实施计划](../plans/2026-12-17-checklist-catalog-review-history.md)实现持久化和历史查询。先工程复核后业务批准，任一步驳回都须另起轮次，两步重新进行。跨版本编号语义复核、真实审批、逐设备生效和调度合单另行实施。
