@@ -1,6 +1,6 @@
 # Task 12 第六阶段 · 维护模板送审与版本替代
 
-2026-12-17　设计待确认。基线为 [PR #18](https://github.com/hw46hz2ddd-gif/TPM/pull/18) 合并后的 `main@c17b860`。沿用[总体设计第 3.3 节](2026-12-17-maintenance-template-asset-plan-design.md)及[第五阶段完整草稿](2026-12-17-maintenance-template-versions-design.md)。
+2026-12-17　用户已批准设计。基线为 [PR #18](https://github.com/hw46hz2ddd-gif/TPM/pull/18) 合并后的 `main@c17b860`。沿用[总体设计第 3.3 节](2026-12-17-maintenance-template-asset-plan-design.md)及[第五阶段完整草稿](2026-12-17-maintenance-template-versions-design.md)。
 
 ## 目标和边界
 

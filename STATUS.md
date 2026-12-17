@@ -67,7 +67,7 @@ Last updated: 2026-12-17
 
 ## Next task
 
-Review the [phase six design](docs/superpowers/specs/2026-12-17-maintenance-template-review-design.md) for template submission, freeze, rejection and replacement. Permit the same engineer to author, submit and approve a version with separate records. No formal authorization, plan activation, scheduling or work-order changes.
+Review the [phase six plan](docs/superpowers/plans/2026-12-17-maintenance-template-review.md) for the [approved design](docs/superpowers/specs/2026-12-17-maintenance-template-review-design.md) for template submission, freeze, rejection and replacement. Permit the same engineer to author, submit and approve a version with separate records. No formal authorization, plan activation, scheduling or work-order changes.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
