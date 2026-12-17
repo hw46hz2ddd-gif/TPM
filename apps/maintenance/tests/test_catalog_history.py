@@ -105,3 +105,41 @@ class HistoryTests(HistoryFixture, TestCase):
         old = self.legacy(self.catalog(("A1", "检查")))
         CatalogDecision._writer.filter(review=old, stage="business").delete()
         self.assert_error("catalog_inconsistent", self.start, self.catalog(("N", "观察")))
+
+    def test_damaged_legacy_approval_cannot_disappear_from_frozen_history(self):
+        oldest = self.legacy(self.catalog(("M1", "清洁")))
+        self.legacy(self.catalog(("N", "检查")))
+        recent = self.catalog(("N", "检查"), ("X", "巡查"))
+        self.approve(recent)
+        pending = self.start(self.catalog(("M1", "换油")))
+        self.assertEqual(review_cases(pending.pk)[0].reasons, ("returned", "description_changed"))
+        self.assertIsNotNone(approved_evidence(recent.pk))
+        decision = CatalogDecision._writer.filter(review=oldest, stage="business")
+        for damage in ("negative", "missing"):
+            with self.subTest(damage=damage):
+                if damage == "negative":
+                    decision.update(passed=False)
+                else:
+                    decision.delete()
+                self.assert_error("catalog_inconsistent", review_cases, pending.pk)
+                self.assertIsNone(approved_evidence(recent.pk))
+
+    def test_later_damaged_decision_does_not_invalidate_earlier_approval(self):
+        first = self.catalog(("M1", "清洁"))
+        self.approve(first)
+        second = self.catalog(("N", "检查"))
+        self.approve(second)
+        earlier = approved_evidence(second.pk)
+        self.assertIsNotNone(earlier)
+        later = self.approve(self.catalog(("X", "巡查")))
+        CatalogDecision._writer.filter(pk=later.pk).update(passed=False)
+        self.assertEqual(approved_evidence(second.pk), earlier)
+        self.assertIsNone(approved_evidence(later.review.version_id))
+
+    def test_invalid_review_id_cannot_select_a_different_round(self):
+        self.approve(self.catalog(("M1", "清洁")))
+        review = self.start(self.catalog(("M1", "更换")))
+        self.assertEqual(len(review_cases(review.pk)), 1)
+        for bad in (review.pk + 0.95, str(review.pk), "bad", True, 2**63, 0, None):
+            with self.subTest(review_id=bad):
+                self.assert_error("review_conflict", review_cases, bad)

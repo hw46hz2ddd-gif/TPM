@@ -31,12 +31,11 @@ def inconsistent() -> ValidationError:
 
 
 def _approvals():
-    business = CatalogDecision.objects.filter(
-        review_id=OuterRef("pk"), stage=CatalogDecision.Stage.BUSINESS, passed=True
-    )
+    # Keep the decision's position even when a stored approval disagrees with its result.
+    business = CatalogDecision.objects.filter(review_id=OuterRef("pk"), stage=CatalogDecision.Stage.BUSINESS)
     later = CatalogReview.objects.filter(version_id=OuterRef("version_id"), round_no__gt=OuterRef("round_no"))
     return (CatalogReview.objects.annotate(approval_id=Subquery(business.values("pk")), superseded=Exists(later))
-            .filter(Q(status=CatalogReview.Status.APPROVED) | Q(approval_id__isnull=False)))
+            .filter(Q(status=CatalogReview.Status.APPROVED) | Exists(business.filter(passed=True))))
 
 
 def latest_approval_id() -> int | None:
@@ -94,7 +93,10 @@ def review_scope(review: CatalogReview) -> ReviewScope:
             raise inconsistent()
     prior = []
     if review.baseline_id is not None:
-        prior = list(_approvals().filter(approval_id__lte=review.baseline_id)
+        # Legacy approvals predate all rule-1 submissions. Their decision may be absent
+        # in a damaged database, so a numeric cutoff alone could hide them from replay.
+        in_scope = Q(approval_id__lte=review.baseline_id) | Q(identity_rule__isnull=True, approval_id__isnull=True)
+        prior = list(_approvals().filter(in_scope)
                      .order_by("approval_id").prefetch_related("decisions", "adjudications"))
     snapshots = load_snapshots({review.version_id, *(r.version_id for r in prior)})
     last_seen = {}
@@ -122,7 +124,13 @@ def review_scope(review: CatalogReview) -> ReviewScope:
     return ReviewScope(identity_cases(review.pk, history, current), last_seen, current)
 
 
+def check_review_id(review_id: int) -> None:
+    if type(review_id) is not int or not 0 < review_id < 2**63:
+        raise ValidationError("请提供有效的送审记录编号。", code="review_conflict")
+
+
 def review_cases(review_id: int) -> tuple[IdentityCase, ...]:
+    check_review_id(review_id)
     try:
         review = CatalogReview.objects.get(pk=review_id)
     except CatalogReview.DoesNotExist:

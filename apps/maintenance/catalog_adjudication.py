@@ -4,7 +4,7 @@ from django.contrib.auth.models import AbstractBaseUser
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
-from .catalog_history import ReviewScope, require_current, review_scope
+from .catalog_history import ReviewScope, check_review_id, require_current, review_scope
 from .catalog_identity import IdentityCase, make_case
 from .catalog_reviews import _conflict, _locked_version, _write_decision
 from .catalog_versions import _check_actor, _required_text
@@ -64,8 +64,7 @@ def record_adjudication(
     _check_actor(actor)
     reference = _required_text(reference)
     reason = _required_text(reason)
-    if type(review_id) is not int or not 0 < review_id < 2**63:
-        raise _conflict()
+    check_review_id(review_id)
     _validate_pairs(pairs)
     version_id = CatalogReview.objects.filter(pk=review_id).values_list("version_id", flat=True).first()
     if version_id is None:
