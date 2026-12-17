@@ -23,6 +23,13 @@ class VersionRef:
 
 
 @dataclass(frozen=True)
+class SourceItem:
+    id: int
+    version: VersionRef
+    item: ChecklistCatalogItem
+
+
+@dataclass(frozen=True)
 class ItemChange:
     before: ChecklistCatalogItem
     after: ChecklistCatalogItem
@@ -61,15 +68,21 @@ def _version_ref(version: CatalogVersion) -> VersionRef:
     return VersionRef(version.pk, CatalogIdentity(version.sha256, version.parser_version))
 
 
-def _read_items(version_ids: set[UUID]) -> dict[UUID, dict[str, ChecklistCatalogItem]]:
-    by_version = {version_id: {} for version_id in version_ids}
+def load_snapshots(ids: set[UUID]) -> dict[UUID, dict[str, SourceItem]]:
+    versions = {v.pk: _version_ref(v) for v in CatalogVersion.objects.filter(pk__in=ids)}
+    if versions.keys() != ids:
+        raise ValidationError("找不到指定的目录版本。", code="catalog_not_found")
+    by_version = {version_id: {} for version_id in ids}
+    coordinates = set()
     cadences = dict(SHEET_CADENCES)
-    for row in CatalogItem.objects.filter(version_id__in=version_ids):
+    for row in CatalogItem.objects.filter(version_id__in=ids):
         items = by_version[row.version_id]
         key = task_key(row.task_id)
         cadence = cadences.get(row.sheet_name)
+        location = (row.version_id, row.sheet_name, row.source_row_number)
         if (
-            not key
+            location in coordinates
+            or not key
             or key != row.task_key
             or key in items
             or not row.description_cn.strip()
@@ -80,7 +93,8 @@ def _read_items(version_ids: set[UUID]) -> dict[UUID, dict[str, ChecklistCatalog
                 f"目录 {row.version_id} 的 {row.sheet_name} 第 {row.source_row_number} 行不一致。",
                 code="catalog_inconsistent",
             )
-        items[key] = ChecklistCatalogItem(
+        coordinates.add(location)
+        item = ChecklistCatalogItem(
             sheet_name=row.sheet_name,
             source_row_number=row.source_row_number,
             cadence=cadence,
@@ -88,9 +102,10 @@ def _read_items(version_ids: set[UUID]) -> dict[UUID, dict[str, ChecklistCatalog
             description_cn=row.description_cn,
             responsible=ChecklistResponsible(row.responsible),
         )
+        items[key] = SourceItem(row.pk, versions[row.version_id], item)
 
     for version_id, items in by_version.items():
-        if {item.sheet_name for item in items.values()} != cadences.keys():
+        if {source.item.sheet_name for source in items.values()} != cadences.keys():
             raise ValidationError(f"目录 {version_id} 缺少来源表条目。", code="catalog_inconsistent")
     return by_version
 
@@ -116,16 +131,9 @@ def _renumber_candidates(
 
 def compare_catalog_versions(before_id: UUID, after_id: UUID) -> CatalogComparison:
     """Compare by canonical ID without inferring approval or linking task history."""
-    version_ids = {before_id, after_id}
-    versions = {
-        version.pk: _version_ref(version)
-        for version in CatalogVersion.objects.filter(pk__in=version_ids)
-    }
-    if versions.keys() != version_ids:
-        raise ValidationError("找不到指定的目录版本。", code="catalog_not_found")
-
-    snapshots = _read_items(version_ids)
-    before, after = snapshots[before_id], snapshots[after_id]
+    snapshots = load_snapshots({before_id, after_id})
+    before = {key: row.item for key, row in snapshots[before_id].items()}
+    after = {key: row.item for key, row in snapshots[after_id].items()}
     common = before.keys() & after.keys()
     changed = []
     for key in sorted(common):
@@ -140,8 +148,8 @@ def compare_catalog_versions(before_id: UUID, after_id: UUID) -> CatalogComparis
     added = tuple(after[key] for key in sorted(after.keys() - before.keys()))
     removed = tuple(before[key] for key in sorted(before.keys() - after.keys()))
     return CatalogComparison(
-        before=versions[before_id],
-        after=versions[after_id],
+        before=next(iter(snapshots[before_id].values())).version,
+        after=next(iter(snapshots[after_id].values())).version,
         added=added,
         removed=removed,
         changed=tuple(changed),
