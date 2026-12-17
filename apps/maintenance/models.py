@@ -65,3 +65,48 @@ class CatalogItem(_History):
             models.CheckConstraint(condition=models.Q(cadence__in=[c.value for c in ChecklistCadence]),
                                    name="catalog_valid_cadence"),
         ]
+
+
+class CatalogReview(_History):
+    class Status(models.TextChoices):
+        PENDING = "pending", "待审"
+        APPROVED = "approved", "已通过"
+        REJECTED = "rejected", "已驳回"
+
+    version = models.ForeignKey(CatalogVersion, on_delete=models.PROTECT, related_name="reviews")
+    round_no = models.PositiveIntegerField()
+    submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    reference = models.TextField()
+    status = models.CharField(max_length=12, choices=Status, default=Status.PENDING)
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["version", "round_no"], name="catalog_unique_round"),
+            models.UniqueConstraint(fields=["version"], condition=models.Q(status="pending"),
+                                    name="catalog_one_pending"),
+            models.CheckConstraint(condition=models.Q(round_no__gt=0), name="catalog_positive_round"),
+            models.CheckConstraint(condition=models.Q(status__in=["pending", "approved", "rejected"]),
+                                   name="catalog_valid_status"),
+        ]
+
+
+class CatalogDecision(_History):
+    class Stage(models.TextChoices):
+        ENGINEERING = "engineering", "工程复核"
+        BUSINESS = "business", "业务批准"
+
+    review = models.ForeignKey(CatalogReview, on_delete=models.PROTECT, related_name="decisions")
+    stage = models.CharField(max_length=16, choices=Stage)
+    passed = models.BooleanField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    decided_at = models.DateTimeField(auto_now_add=True)
+    reference = models.TextField()
+    reason = models.TextField()
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["review", "stage"], name="catalog_unique_stage"),
+            models.CheckConstraint(condition=models.Q(stage__in=["engineering", "business"]),
+                                   name="catalog_valid_stage"),
+        ]

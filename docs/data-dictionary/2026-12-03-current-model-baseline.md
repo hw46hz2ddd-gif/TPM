@@ -6,7 +6,7 @@
 
 **本次扩展起点：** `ff63eb6`
 
-**覆盖迁移：** `assets.0001`–`0004`、`workorders.0001`–`0004`、`maintenance.0001`
+**覆盖迁移：** `assets.0001`–`0004`、`workorders.0001`–`0004`、`maintenance.0001`–`0002`
 
 ## 1. 范围与阅读规则
 
@@ -402,6 +402,17 @@ Version 1 固定列依次为 `批准_Asset ID`、`批准_父资产 ID`、`批准
 | | `sheet_name`、`source_row_number` | 预检来源工作表和大于零的原行号 |
 
 `register_catalog` 在一个事务中保存整本有效目录。发现同摘要和解析版本时，逐项比对并返回原记录。差异触发冲突，禁止缺行补写。公开 ORM 阻止改删和事后增补，特权 SQL 不在该保护范围。登记本身不代表正式批准。
+
+## 目录送审及决定 · maintenance.0002
+
+| 模型 | 字段 | 来源与约束 |
+| --- | --- | --- |
+| `CatalogReview` | `id`、`version`、`round_no` | 自增主键。受保护的版本外键，反向 `reviews`。版本内正整数轮号唯一，从 1 开始 |
+| | `submitted_by`、`submitted_at`、`reference`、`status` | 送审账号、服务器送审时间、非空依据。每版最多一轮 pending，终态为 approved 或 rejected |
+| `CatalogDecision` | `id`、`review`、`stage`、`passed` | 自增主键。受保护的送审外键，反向 `decisions`。每轮 engineering 和 business 各限一次。结论为布尔值 |
+| | `actor`、`decided_at`、`reference`、`reason` | 决定账号、服务器决定时间、非空证据和理由。两个模型的账号外键都受保护 |
+
+写入时先锁目录版本，校验轮号。工程通过后才能记录业务决定，任一驳回终结本轮。补证重送另起一轮，两方都要重新记录。沿决定、送审、版本追溯摘要和解析规则。账号关联用于记录历史，正式权限和证据真实性验证待独立实施。
 
 ## 8. 当前未实现边界
 
