@@ -86,3 +86,25 @@ def record_decision(
     elif evidence.stage == CatalogDecision.Stage.BUSINESS:
         _finish(review, CatalogReview.Status.APPROVED)
     return decision
+
+
+def approved_evidence(version_id: UUID) -> tuple[ReviewEvidence, ReviewEvidence] | None:
+    """Return both simulated decisions from the latest round, never a grant of authority."""
+    latest = (CatalogReview.objects.filter(version_id=version_id)
+              .select_related("version").order_by("-round_no").first())
+    if latest is None or latest.status != CatalogReview.Status.APPROVED or not latest.reference.strip():
+        return None
+
+    decisions = list(latest.decisions.all())
+    stages = (CatalogDecision.Stage.ENGINEERING, CatalogDecision.Stage.BUSINESS)
+    if len(decisions) != 2 or {d.stage for d in decisions} != set(stages):
+        return None
+    if any(d.passed is not True or not d.reference.strip() or not d.reason.strip() for d in decisions):
+        return None
+
+    identity = CatalogIdentity(latest.version.sha256, latest.version.parser_version)
+    by_stage = {
+        d.stage: ReviewEvidence(d.stage, identity, latest.round_no, d.passed, d.reference)
+        for d in decisions
+    }
+    return by_stage[stages[0]], by_stage[stages[1]]

@@ -388,10 +388,12 @@ Version 1 固定列依次为 `批准_Asset ID`、`批准_父资产 ID`、`批准
 | `workorders.0002_workorder_state_version` | 增加 `state_version` | 默认 `0` 兼容已有工单 |
 | `workorders.0003_repairdetails` | 建立 `RepairDetails` 及9项约束 | `RunPython(backfill_repair_details, noop)` 使用 `bulk_create` 为当时所有 `order_type=repair` 工单建立默认详情；反向函数为 `noop`，不单独恢复回填前语义 |
 | `workorders.0004_workorderclassification` | 建立 `WorkOrderClassification` 及7项约束 | `RunPython(backfill_work_order_classifications, noop)` 使用当前数据库别名，逐项 `get_or_create` 维修/整改分类行；反向函数为 `noop`，不单独恢复回填前语义 |
+| `maintenance.0001_initial` | 建立 `CatalogVersion`、`CatalogItem` 和 5 项约束 | 依赖用户模型，仅建空表 |
+| `maintenance.0002_catalog_reviews` | 建立 `CatalogReview`、`CatalogDecision` 和 6 项约束 | 依赖 0001 与用户模型，无数据回填 |
 
 未来可以增加枚举值，但已有存储值的业务含义不得改变，不得通过新解释改变历史记录语义。未来拆分字段或重命名状态时必须提供显式数据迁移，并说明回滚或不可回滚边界。两次 `RunPython` 的反向函数均为 `noop`，不能把迁移框架的结构反向操作误写为业务数据回填可逆。
 
-## 目录内容版本 · maintenance.0001
+### 7.1 目录内容版本 · maintenance.0001
 
 | 模型 | 字段 | 来源与约束 |
 | --- | --- | --- |
@@ -403,7 +405,7 @@ Version 1 固定列依次为 `批准_Asset ID`、`批准_父资产 ID`、`批准
 
 `register_catalog` 在一个事务中保存整本有效目录。发现同摘要和解析版本时，逐项比对并返回原记录。差异触发冲突，禁止缺行补写。公开 ORM 阻止改删和事后增补，特权 SQL 不在该保护范围。登记本身不代表正式批准。
 
-## 目录送审及决定 · maintenance.0002
+### 7.2 目录送审及决定 · maintenance.0002
 
 | 模型 | 字段 | 来源与约束 |
 | --- | --- | --- |

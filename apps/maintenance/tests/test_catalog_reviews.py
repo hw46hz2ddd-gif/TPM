@@ -8,7 +8,7 @@ from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 
-from apps.maintenance.catalog_reviews import record_decision, start_review
+from apps.maintenance.catalog_reviews import approved_evidence, record_decision, start_review
 from apps.maintenance.catalog_versions import register_catalog
 from apps.maintenance.models import CatalogDecision, CatalogReview
 from apps.maintenance.template_validation import CatalogIdentity, ReviewEvidence
@@ -156,3 +156,5 @@ class ConcurrentReviewTests(ReviewFixture, TransactionTestCase):
         review.refresh_from_db()
         self.assertEqual(review.decisions.get(stage="business").passed, approve == "created")
         self.assertEqual(review.status, "approved" if approve == "created" else "rejected")
+        expected = (self.eng, self.biz) if approve == "created" else None
+        self.assertEqual(approved_evidence(self.version.pk), expected)

@@ -64,7 +64,7 @@ export DEBUG=true
 - `checklist_catalog.task_key(task_id: str) -> str`。将原 `_read_catalog` 和 `_CatalogSource` 公开为 `template_validation.read_catalog(data: bytes, *, filename: str) -> CatalogSource | ValidationFailure` 和 `CatalogSource`。原有测试同步改名。
 - `catalog_versions.register_catalog(data: bytes, *, filename: str, source_ref: str, actor: AbstractBaseUser) -> CatalogVersion | ValidationFailure`。无效文件沿用预检诊断。空白来源或未保存账号抛 `ValidationError`。成功返回数据库中的原版本或新版本。
 
-- [ ] **1. 写入登记和失败测试。** 沿用现有 `catalog_bytes`，原样移入共享夹具。设 `data = catalog_bytes()`，在测试中用已保存账号调用登记函数。另测不同账号改名重试、解析常量替换、条目写入故障及第二个连接同时首建。
+- [x] **1. 写入登记和失败测试。** 沿用现有 `catalog_bytes`，原样移入共享夹具。设 `data = catalog_bytes()`，在测试中用已保存账号调用登记函数。另测不同账号改名重试、解析常量替换、条目写入故障及第二个连接同时首建。
 
 ```python
 # test_invalid_catalog_never_queries
@@ -84,12 +84,12 @@ self.assertEqual(v1.items.get(task_key="strasse").task_id, "Straße")
 
 断言 `test_changed_bytes_or_parser` 的三种输入有三个不同 UUID。`test_existing_catalog_mismatch` 模拟已有条目不完整，断言返回 `catalog_conflict` 且没有补写。`test_source_row_roundtrip` 将按工作表和源行号配对的六项原始字段与预检输出逐项比较。断言 `test_item_failure_rolls_back_version` 两表均为 0 行。断言 `test_concurrent_registration` 两个返回 UUID 相同且只有 1 个版本、4 行。另测已保存对象的 `save/delete`、批量更新删除、冲突覆盖和补插第 5 行均被拒绝。
 
-- [ ] **2. 验证红灯。** 运行 `"$PY" -B manage.py test apps.maintenance.tests.test_catalog_versions --settings=config.test_settings -v 2`，首次应缺少登记入口或模型。
-- [ ] **3. 提取共享读取。** 预检重号、模板选择、持久化共用 `task_key`。保持 `PARSER_VERSION = "checklist-catalog-v1"` 与 `ValidationFailure.issues` 顺序。不得使纯校验模块导入 ORM。
-- [ ] **4. 注册应用并建立两表。** `CatalogVersion(id UUID, sha256, parser_version, source_ref, created_by, created_at)` 对摘要和规则建立联合唯一。反向名 `items` 的 `CatalogItem(version, task_id, task_key, description_cn, responsible, cadence, sheet_name, source_row_number)` 对版本和规范键联合唯一，行号大于零，角色及频次沿用已有枚举值。参考 `apps/assets/models.py` 实例和 QuerySet 保护，公开 ORM 禁止改删、覆盖和事后扩充，初始条目仅由登记事务内部插入。此保护不覆盖特权 SQL。
-- [ ] **5. 实现登记。** 先预检再开 `transaction.atomic()`。按摘要和规则 `get_or_create`，只有新建时写全量条目。由数据库唯一键处理首次竞争，已有版本按字段核对完整条目，遇不一致抛 `ValidationError(code="catalog_conflict")`，禁止修补或吞掉其他异常。
-- [ ] **6. 生成并验证迁移。** 运行 `"$PY" -B manage.py makemigrations maintenance --settings=config.test_settings`，检查仅生成 0001。重跑第 2 步、30 项原测试和 T3 的 PostgreSQL 专项，预期零失败。字典列出唯一键和来源。
-- [ ] **7. 单独提交。** 检查以下路径仅有本任务差异。
+- [x] **2. 验证红灯。** 运行 `"$PY" -B manage.py test apps.maintenance.tests.test_catalog_versions --settings=config.test_settings -v 2`，首次应缺少登记入口或模型。
+- [x] **3. 提取共享读取。** 预检重号、模板选择、持久化共用 `task_key`。保持 `PARSER_VERSION = "checklist-catalog-v1"` 与 `ValidationFailure.issues` 顺序。不得使纯校验模块导入 ORM。
+- [x] **4. 注册应用并建立两表。** `CatalogVersion(id UUID, sha256, parser_version, source_ref, created_by, created_at)` 对摘要和规则建立联合唯一。反向名 `items` 的 `CatalogItem(version, task_id, task_key, description_cn, responsible, cadence, sheet_name, source_row_number)` 对版本和规范键联合唯一，行号大于零，角色及频次沿用已有枚举值。参考 `apps/assets/models.py` 实例和 QuerySet 保护，公开 ORM 禁止改删、覆盖和事后扩充，初始条目仅由登记事务内部插入。此保护不覆盖特权 SQL。
+- [x] **5. 实现登记。** 先预检再开 `transaction.atomic()`。按摘要和规则 `get_or_create`，只有新建时写全量条目。由数据库唯一键处理首次竞争，已有版本按字段核对完整条目，遇不一致抛 `ValidationError(code="catalog_conflict")`，禁止修补或吞掉其他异常。
+- [x] **6. 生成并验证迁移。** 运行 `"$PY" -B manage.py makemigrations maintenance --settings=config.test_settings`，检查仅生成 0001。重跑第 2 步、30 项原测试和 T3 的 PostgreSQL 专项，预期零失败。字典列出唯一键和来源。
+- [x] **7. 单独提交。** 检查以下路径仅有本任务差异。
 
 ```sh
 git add -- config/settings.py apps/maintenance/{apps,models,catalog_versions,checklist_catalog,template_validation}.py apps/maintenance/migrations/{__init__,0001_initial}.py apps/maintenance/tests/{catalog_fixtures,test_catalog_versions,test_template_validation}.py docs/data-dictionary/2026-12-03-current-model-baseline.md
@@ -110,7 +110,7 @@ git commit -m "Register immutable checklist catalog versions atomically"
 - `start_review(version_id: UUID, *, expected_last_round: int, actor: AbstractBaseUser, reference: str) -> CatalogReview`。首次传 0，重送传上次驳回轮号。
 - `record_decision(version_id: UUID, *, evidence: ReviewEvidence, actor: AbstractBaseUser, reason: str) -> CatalogDecision`。只接收 `engineering` 或 `business`、真正的布尔值、正整数轮号、非空依据和理由。无效输入用 `ValidationError`，陈旧或已终结用 `review_conflict`，身份不符用 `identity_mismatch`，顺序错误用 `stage_conflict`。
 
-- [ ] **1. 写失败测试。** 用 T1 固定版本 `v1`、对应 `key` 及已保存的送审人、工程和业务测试账号。
+- [x] **1. 写失败测试。** 用 T1 固定版本 `v1`、对应 `key` 及已保存的送审人、工程和业务测试账号。
 
 ```python
 # test_resubmit_requires_fresh_engineering
@@ -134,11 +134,11 @@ self.assertFalse(second.decisions.exists())
 
 `test_stale_submission` 在第 1 轮驳回后重放初次请求，断言 `review_conflict` 且仍只有 1 轮。`test_competing_business_decisions` 两连接对同轮提交相反决定，断言恰有 1 条业务决定、1 个冲突，状态与胜者一致。`test_transition_failure_rolls_back` 注入终结更新异常，重读只剩工程决定且仍待审。
 
-- [ ] **2. 验证红灯。** 运行 `"$PY" -B manage.py test apps.maintenance.tests.test_catalog_reviews --settings=config.test_settings -v 2`，首次应缺少送审服务。
-- [ ] **3. 建表并生成迁移。** `CatalogReview(version, round_no, submitted_by, submitted_at, reference, status)` 设版本内轮号唯一、轮号大于 0、状态限 `pending/approved/rejected`，条件唯一约束限制同版本至多一轮 `pending`。`CatalogDecision(review, stage, passed, actor, decided_at, reference, reason)` 的反向名为 `decisions`，同轮阶段唯一，阶段有数据库约束。两表沿用 T1 写保护，轮次仅服务内允许一次从待审到终态的条件更新。运行 `"$PY" -B manage.py makemigrations maintenance --name catalog_reviews --settings=config.test_settings`，预期仅新增 0002。
-- [ ] **4. 实现两个写入口。** 事务内先 `select_for_update()` 锁版本，再按轮号倒序取最新轮核对前置条件。比对送审时的预期轮次，禁止布尔或负数。决定必须绑定锁内版本的摘要、解析规则及当前轮号。首步工程通过保持待审，业务通过才为通过，任一步驳回即终结。写决定和推进状态同一事务提交，受影响行数异常则回滚。
-- [ ] **5. 重跑第 2 步和 T3 的 PostgreSQL 专项。** 确认三种终结路径、重复与陈旧请求、竞态和数据库条件唯一约束通过。字典补充轮次、状态和决定追溯方式。
-- [ ] **6. 单独提交。**
+- [x] **2. 验证红灯。** 运行 `"$PY" -B manage.py test apps.maintenance.tests.test_catalog_reviews --settings=config.test_settings -v 2`，首次应缺少送审服务。
+- [x] **3. 建表并生成迁移。** `CatalogReview(version, round_no, submitted_by, submitted_at, reference, status)` 设版本内轮号唯一、轮号大于 0、状态限 `pending/approved/rejected`，条件唯一约束限制同版本至多一轮 `pending`。`CatalogDecision(review, stage, passed, actor, decided_at, reference, reason)` 的反向名为 `decisions`，同轮阶段唯一，阶段有数据库约束。两表沿用 T1 写保护，轮次仅服务内允许一次从待审到终态的条件更新。运行 `"$PY" -B manage.py makemigrations maintenance --name catalog_reviews --settings=config.test_settings`，预期仅新增 0002。
+- [x] **4. 实现两个写入口。** 事务内先 `select_for_update()` 锁版本，再按轮号倒序取最新轮核对前置条件。比对送审时的预期轮次，禁止布尔或负数。决定必须绑定锁内版本的摘要、解析规则及当前轮号。首步工程通过保持待审，业务通过才为通过，任一步驳回即终结。写决定和推进状态同一事务提交，受影响行数异常则回滚。
+- [x] **5. 重跑第 2 步和 T3 的 PostgreSQL 专项。** 确认三种终结路径、重复与陈旧请求、竞态和数据库条件唯一约束通过。字典补充轮次、状态和决定追溯方式。
+- [x] **6. 单独提交。**
 
 ```sh
 git add -- apps/maintenance/{models,catalog_reviews}.py apps/maintenance/migrations/0002_catalog_reviews.py apps/maintenance/tests/test_catalog_reviews.py docs/data-dictionary/2026-12-03-current-model-baseline.md
@@ -156,7 +156,7 @@ git commit -m "Track checklist review rounds and append-only decisions"
 
 - `approved_evidence(version_id: UUID) -> tuple[ReviewEvidence, ReviewEvidence] | None`。版本不存在、最新轮未通过或证据不全时返回 `None`。只按工程、业务顺序一次性返回完整一对。该结果只描述指定历史版本，不授予正式选用权。
 
-- [ ] **1. 写集成和故障测试。** 在独立测试的 setUp 中用 T2 入口重建第二轮待审状态，不依赖测试执行顺序。
+- [x] **1. 写集成和故障测试。** 在独立测试的 setUp 中用 T2 入口重建第二轮待审状态，不依赖测试执行顺序。
 
 ```python
 # test_only_current_pair_validates_the_exact_workbook
@@ -177,9 +177,9 @@ with self.assertNumQueries(0):
 
 `test_incomplete_history_returns_none` 以隔离夹具模拟缺一方、空引用或存在驳回决定的异常通过记录，均无凭证。`test_history_protection` 验证删除关联人员被保护，旧理由、身份和时间无法通过实例或批量操作改写。
 
-- [ ] **2. 验证红灯。** 运行 `"$PY" -B manage.py test apps.maintenance.tests.test_catalog_review_integration --settings=config.test_settings -v 2`，预期缺少读取入口。
-- [ ] **3. 实现读取。** 先取该版本最新轮，再判断状态，禁止先筛通过轮。检查两阶段唯一、齐全、通过、引用和理由非空。身份和轮号从对应版本和轮次派生。禁止从不同轮次各取一条、信任调用者传入的批准标志或改变纯校验入口。
-- [ ] **4. 完成 SQLite 回归和迁移检查。**
+- [x] **2. 验证红灯。** 运行 `"$PY" -B manage.py test apps.maintenance.tests.test_catalog_review_integration --settings=config.test_settings -v 2`，预期缺少读取入口。
+- [x] **3. 实现读取。** 先取该版本最新轮，再判断状态，禁止先筛通过轮。检查两阶段唯一、齐全、通过、引用和理由非空。身份和轮号从对应版本和轮次派生。禁止从不同轮次各取一条、信任调用者传入的批准标志或改变纯校验入口。
+- [x] **4. 完成 SQLite 回归和迁移检查。**
 
 ```sh
 "$PY" -B manage.py test apps.maintenance.tests apps.common.tests.test_workbooks --settings=config.test_settings -v 1
@@ -190,7 +190,7 @@ with self.assertNumQueries(0):
 
 预期零失败，单列数据库专用跳过项，系统检查零问题，迁移检查 `No changes detected`。
 
-- [ ] **5. 验证 PostgreSQL。** 先以 `initdb` 在临时目录初始化独立集群，只开启私有 Unix socket。用 `pg_ctl` 启动并通过 `psql` 核对数据目录、禁用 TCP、当前连接为本地 socket。创建空库 `tpm_test`，确认 `PG_TMP` 为本次临时 socket 绝对目录，`PG_TEST_PORT` 为本次端口。未核实前停止，不回退默认连接。每次检查后即使失败也单独关闭临时集群并核对进程退出。
+- [x] **5. 验证 PostgreSQL。** 先以 `initdb` 在临时目录初始化独立集群，只开启私有 Unix socket。用 `pg_ctl` 启动并通过 `psql` 核对数据目录、禁用 TCP、当前连接为本地 socket。创建空库 `tpm_test`，确认 `PG_TMP` 为本次临时 socket 绝对目录，`PG_TEST_PORT` 为本次端口。未核实前停止，不回退默认连接。每次检查后即使失败也单独关闭临时集群并核对进程退出。
 
 ```sh
 (
@@ -205,7 +205,7 @@ with self.assertNumQueries(0):
 
 必须看到并发首建、并发送审、相反决定和部分唯一约束测试实际通过。单列仅限 SQLite 的跳过项。保留基线差异说明，不用上次结果替代。
 
-- [ ] **6. 记录与提交。** 在状态和本计划写明真实通过数、跳过原因、遗留事项、未开放的入口。运行以下检查并核对暂存清单仅含本任务文件。
+- [x] **6. 记录与提交。** 在状态和本计划写明真实通过数、跳过原因、遗留事项、未开放的入口。运行以下检查并核对暂存清单仅含本任务文件。
 
 ```sh
 ./scripts/codex-check
@@ -217,3 +217,9 @@ git commit -m "Read matched checklist evidence from one completed review round"
 ```
 
 交付本地提交与验证记录，保留真实目录、跨版本编号复核和设备适用性待办。未获新指示不推送。
+
+## 本地执行结果 · 2026-12-17
+
+- 文档基线 `64a61ee`。原子登记 `571bd63`。轮次及决定 `c228815`。读取只返回同轮齐全的两份凭证，未通过、证据残缺或只在旧轮通过时均无结果。
+- 在 `ff63eb6` 的 389 项基础上新增 22 项测试。SQLite 专项 49 项通过、3 项跳过，全量 400 项通过、11 项跳过。临时 PostgreSQL 16.15 维护专项 45 项全部通过，全量 410 项通过、1 项跳过。跳过项均属另一后端。系统检查无问题，迁移无漂移，临时集群已关闭并清理。
+- 为封闭公开 ORM 写入，登记时用事务保存点、唯一约束和内部写入接口完成首次创建与冲突重读。未对业务库运行迁移，未读取或批准真实目录。下一步单独处理跨版本任务编号复核。
