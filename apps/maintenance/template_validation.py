@@ -101,3 +101,65 @@ def _review_issues(
     if len(valid_rounds) > 1:
         issues.append(ValidationIssue("review", "review.round_no", "工程复核与业务批准必须属于同一送审轮次。"))
     return tuple(issues)
+
+
+@dataclass(frozen=True)
+class TemplateReference:
+    identity: CatalogIdentity
+    task_id: str
+
+
+@dataclass(frozen=True)
+class TemplateSelection:
+    identity: CatalogIdentity
+    items: tuple[ChecklistCatalogItem, ...]
+
+
+def validate_template(
+    data: bytes,
+    *,
+    filename: str,
+    engineering: ReviewEvidence | None,
+    business: ReviewEvidence | None,
+    references: tuple[TemplateReference, ...],
+) -> TemplateSelection | ValidationFailure:
+    """Validate one draft in order. A selection grants no approval or scheduling rights."""
+    source = _read_catalog(data, filename=filename)
+    if isinstance(source, ValidationFailure):
+        return source
+
+    review_issues = _review_issues(source.identity, engineering=engineering, business=business)
+    if review_issues:
+        return ValidationFailure(review_issues)
+    if not references:
+        return ValidationFailure((ValidationIssue("empty", "references", "模板至少需要一个检查项。"),))
+
+    catalog = {item.task_id.strip().casefold(): item for item in source.items}
+    first_positions: dict[str, int] = {}
+    selected = []
+    issues = []
+    for index, ref in enumerate(references):
+        path = f"references[{index}]"
+        if ref.identity != source.identity:
+            issues.append(ValidationIssue("version", f"{path}.identity", "项目引用的目录版本不符。"))
+            continue
+
+        field = f"{path}.task_id"
+        if not isinstance(ref.task_id, str):
+            issues.append(ValidationIssue("invalid", field, "任务编号必须是文本。"))
+            continue
+        key = ref.task_id.strip().casefold()
+        if not key:
+            issues.append(ValidationIssue("blank", field, "任务编号不能为空。"))
+        elif key not in catalog:
+            issues.append(ValidationIssue("unknown", field, "当前目录中没有此任务编号。"))
+        elif key in first_positions:
+            reason = f"任务编号与 references[{first_positions[key]}] 重复。"
+            issues.append(ValidationIssue("duplicate", field, reason))
+        else:
+            first_positions[key] = index
+            selected.append(catalog[key])
+
+    if issues:
+        return ValidationFailure(tuple(issues))
+    return TemplateSelection(source.identity, tuple(selected))
