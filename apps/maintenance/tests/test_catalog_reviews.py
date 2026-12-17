@@ -101,6 +101,21 @@ class CatalogReviewTests(ReviewFixture, TestCase):
             review.refresh_from_db()
             self.assertEqual((review.status, review.decisions.count()), (status, n))
 
+    def test_returned_decision_matches_committed_review_status(self):
+        self.start()
+        rejected = self.decide(replace(self.eng, passed=False))
+        self.start(1)
+        waiting = self.decide(replace(self.eng, round_no=2))
+        self.assertEqual(waiting.review.status, "pending")
+        declined = self.decide(replace(self.biz, round_no=2, passed=False))
+        self.start(2)
+        self.decide(replace(self.eng, round_no=3))
+        approved = self.decide(replace(self.biz, round_no=3))
+        for decision, expected in ((rejected, "rejected"), (declined, "rejected"), (approved, "approved")):
+            with self.subTest(stage=decision.stage, passed=decision.passed):
+                self.assertEqual(CatalogReview.objects.get(pk=decision.review_id).status, expected)
+                self.assertEqual(decision.review.status, expected)
+
     def test_stale_submission(self):
         self.start()
         with self.assertRaises(ValidationError):
@@ -137,6 +152,14 @@ class ConcurrentReviewTests(ReviewFixture, TransactionTestCase):
         except ValidationError as error:
             return error.code
         return "created"
+
+    def test_concurrent_workers_bound_database_waits(self):
+        def read_timeouts():
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT current_setting('lock_timeout'), current_setting('statement_timeout')")
+                return cursor.fetchone()
+
+        self.assertEqual(race(read_timeouts, read_timeouts), [("5s", "10s")] * 2)
 
     def test_double_submission(self):
         def submit():

@@ -30,6 +30,9 @@ def race(first, second):
 
     def worker(action):
         try:
+            with connections["default"].cursor() as cursor:
+                cursor.execute("SET lock_timeout = '5s'")
+                cursor.execute("SET statement_timeout = '10s'")
             ready.wait()
             return action()
         finally:

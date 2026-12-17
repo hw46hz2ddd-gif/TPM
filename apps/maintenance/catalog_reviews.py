@@ -49,6 +49,8 @@ def _finish(review: CatalogReview, status: CatalogReview.Status) -> None:
     count = CatalogReview._writer.filter(pk=review.pk, status=CatalogReview.Status.PENDING).update(status=status)
     if count != 1:
         raise _conflict()
+    # QuerySet.update does not refresh the review cached on the returned decision.
+    review.status = status
 
 
 @transaction.atomic
