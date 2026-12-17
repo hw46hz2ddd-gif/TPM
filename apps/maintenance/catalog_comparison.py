@@ -33,6 +33,13 @@ class ItemChange:
 
 
 @dataclass(frozen=True)
+class RenumberCandidates:
+    description_cn: str
+    removed: tuple[ChecklistCatalogItem, ...]
+    added: tuple[ChecklistCatalogItem, ...]
+
+
+@dataclass(frozen=True)
 class CatalogComparison:
     before: VersionRef
     after: VersionRef
@@ -40,6 +47,7 @@ class CatalogComparison:
     removed: tuple[ChecklistCatalogItem, ...]
     changed: tuple[ItemChange, ...]
     unchanged_count: int
+    renumber_candidates: tuple[RenumberCandidates, ...]
 
 
 def _read_items(version_ids: set[UUID]) -> dict[UUID, dict[str, ChecklistCatalogItem]]:
@@ -76,6 +84,25 @@ def _read_items(version_ids: set[UUID]) -> dict[UUID, dict[str, ChecklistCatalog
     return by_version
 
 
+def _by_description(items: tuple[ChecklistCatalogItem, ...]) -> dict[str, list[ChecklistCatalogItem]]:
+    groups = {}
+    for item in items:
+        groups.setdefault(item.description_cn, []).append(item)
+    return groups
+
+
+def _renumber_candidates(
+    removed: tuple[ChecklistCatalogItem, ...], added: tuple[ChecklistCatalogItem, ...]
+) -> tuple[RenumberCandidates, ...]:
+    # Keep both sides intact. Equal descriptions do not prove a one-to-one mapping.
+    old = _by_description(removed)
+    new = _by_description(added)
+    return tuple(
+        RenumberCandidates(description, tuple(old[description]), tuple(new[description]))
+        for description in sorted(old.keys() & new.keys())
+    )
+
+
 def compare_catalog_versions(before_id: UUID, after_id: UUID) -> CatalogComparison:
     """Compare by canonical ID without inferring approval or linking task history."""
     version_ids = {before_id, after_id}
@@ -99,11 +126,14 @@ def compare_catalog_versions(before_id: UUID, after_id: UUID) -> CatalogComparis
         if fields:
             changed.append(ItemChange(old, new, fields))
 
+    added = tuple(after[key] for key in sorted(after.keys() - before.keys()))
+    removed = tuple(before[key] for key in sorted(before.keys() - after.keys()))
     return CatalogComparison(
         before=versions[before_id],
         after=versions[after_id],
-        added=tuple(after[key] for key in sorted(after.keys() - before.keys())),
-        removed=tuple(before[key] for key in sorted(before.keys() - after.keys())),
+        added=added,
+        removed=removed,
         changed=tuple(changed),
         unchanged_count=len(common) - len(changed),
+        renumber_candidates=_renumber_candidates(removed, added),
     )

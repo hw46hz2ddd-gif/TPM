@@ -44,7 +44,7 @@
 - 冻结数据类 `VersionRef(id: UUID, identity: CatalogIdentity)`、`ItemChange(before: ChecklistCatalogItem, after: ChecklistCatalogItem, fields: tuple[str, ...])`。布尔属性 `description_changed` 提示同号描述需核对。
 - 冻结数据类 `CatalogComparison(before: VersionRef, after: VersionRef, added: tuple[ChecklistCatalogItem, ...], removed: tuple[ChecklistCatalogItem, ...], changed: tuple[ItemChange, ...], unchanged_count: int)`。三个序列按规范键升序。字段名固定按 `description_cn`、`responsible`、`cadence` 排列。
 
-- [ ] **1. 写失败测试。** 用 `register_catalog` 登记两本合成四表。基准含 Daily 的 `M1`、`001` 和 Weekly 的 `Straße`。对照含 Daily 的 `1`、Weekly 的 `STRASSE` 和 Monthly 的 `M1`。两版保留另外两项。让 M1 从 Daily 第 2 行移到 Monthly 第 3 行并更改责任和描述。
+- [x] **1. 写失败测试。** 用 `register_catalog` 登记两本合成四表。基准含 Daily 的 `M1`、`001` 和 Weekly 的 `Straße`。对照含 Daily 的 `1`、Weekly 的 `STRASSE` 和 Monthly 的 `M1`。两版保留另外两项。让 M1 从 Daily 第 2 行移到 Monthly 第 3 行并更改责任和描述。
 
 ```python
 # test_all_changes_are_traceable
@@ -61,9 +61,9 @@ self.assertEqual((change.after.sheet_name, change.after.source_row_number), ("Ch
 
 另测 `test_missing_or_inconsistent` 分别传不存在的 UUID、移除全表条目、破坏保存键，断言准确错误码。`test_direction_identity_and_stability` 断言自比无差异、反向增删互换、文件相同但规则不同仍展示两侧身份、两次调用相等。`test_display_or_position_only` 断言纯位置和大小写变化只计入未变。测试库损坏夹具限定在各自回滚事务中。
 
-- [ ] **2. 运行红灯。** `"$PY" -B manage.py test apps.maintenance.tests.test_catalog_comparison --settings=config.test_settings -v 2`，观察缺少服务或行为的失败。
-- [ ] **3. 实现比较。** 一次读取版本元数据，一次读取两版条目。复核同一侧的规范键和四张表，复用既有枚举和页名对应关系。按两版键集合的差集、交集生成快照与变化字段，忽略纯位置差异。禁止用最后一行覆盖重复键。
-- [ ] **4. 验证并提交。** 重跑第 2 步及 `"$PY" -B manage.py test apps.maintenance.tests apps.common.tests.test_workbooks --settings=config.test_settings -v 1`，预期零失败，单列 PostgreSQL 专用跳过项。
+- [x] **2. 运行红灯。** `"$PY" -B manage.py test apps.maintenance.tests.test_catalog_comparison --settings=config.test_settings -v 2`，观察缺少服务或行为的失败。
+- [x] **3. 实现比较。** 一次读取版本元数据，一次读取两版条目。复核同一侧的规范键和四张表，复用既有枚举和页名对应关系。按两版键集合的差集、交集生成快照与变化字段，忽略纯位置差异。禁止用最后一行覆盖重复键。
+- [x] **4. 验证并提交。** 重跑第 2 步及 `"$PY" -B manage.py test apps.maintenance.tests apps.common.tests.test_workbooks --settings=config.test_settings -v 1`，预期零失败，单列 PostgreSQL 专用跳过项。
 
 ```sh
 git add -- apps/maintenance/catalog_comparison.py apps/maintenance/tests/test_catalog_comparison.py
@@ -83,7 +83,7 @@ git commit -m "Compare immutable checklist versions by canonical task ID"
 - 复用 T1 的公开函数与快照，新增冻结数据类 `RenumberCandidates(description_cn: str, removed: tuple[ChecklistCatalogItem, ...], added: tuple[ChecklistCatalogItem, ...])`。
 - `CatalogComparison.renumber_candidates: tuple[RenumberCandidates, ...]` 按描述升序，组内按规范键升序，空结果为 `()`。
 
-- [ ] **1. 写失败测试。** 合成旧号 A2、A1 和新号 B2、B1，描述均为“检查油位”。让其中一项职责、频次不同，另放同描述且编号未改的行。
+- [x] **1. 写失败测试。** 合成旧号 A2、A1 和新号 B2、B1，描述均为“检查油位”。让其中一项职责、频次不同，另放同描述且编号未改的行。
 
 ```python
 # test_many_to_many_keeps_every_candidate
@@ -96,9 +96,9 @@ self.assertEqual((len(report.removed), len(report.added)), (2, 2))
 
 `test_exact_description_only` 验证仅标点不同不分组、同号变更不抢占候选、一对多全部保留、多组排序稳定。`test_read_only_unapproved_and_frozen` 使用 `CaptureQueriesContext` 验证只有两条 SELECT，登记后未送审仍可比较，审批及决定行数不变，修改结果或其内层字段引发 `FrozenInstanceError`。
 
-- [ ] **2. 运行红灯。** 重跑 T1 第 2 步命令，预期缺少候选字段。
-- [ ] **3. 实现分组。** 只用 T1 的移除和新增元组按中文描述分别建索引，取描述交集，不产生笛卡尔积。不得抵消增删、优选一个匹配或变更旧记录。
-- [ ] **4. 回归与边界检查。** 重跑 T1 专项，再执行以下命令。预期系统零问题、迁移无变化、测试零失败。分别记录通过与跳过数。
+- [x] **2. 运行红灯。** 重跑 T1 第 2 步命令，预期缺少候选字段。
+- [x] **3. 实现分组。** 只用 T1 的移除和新增元组按中文描述分别建索引，取描述交集，不产生笛卡尔积。不得抵消增删、优选一个匹配或变更旧记录。
+- [x] **4. 回归与边界检查。** 重跑 T1 专项，再执行以下命令。预期系统零问题、迁移无变化、测试零失败。分别记录通过与跳过数。
 
 ```sh
 "$PY" -B manage.py test --settings=config.test_settings -v 1
@@ -108,7 +108,7 @@ self.assertEqual((len(report.removed), len(report.added)), (2, 2))
 
 按[第二阶段 T3 第 5 步](2026-12-17-checklist-catalog-review-history.md)建立一次性 PostgreSQL 私有套接字实例，核实数据目录与连接后执行 `"$PY" -B manage.py test apps.maintenance.tests --settings=config.settings -v 2` 及 `"$PY" -B manage.py test --settings=config.settings -v 1`。关闭并核实退出。禁止连接默认业务库。
 
-- [ ] **5. 更新状态并提交。** 记录实际数值及尚未实现的人工裁定。完成整分支独立审查，保留本地分支，不自动发布。
+- [x] **5. 更新状态并提交。** 记录实际数值及尚未实现的人工裁定。完成整分支独立审查，保留本地分支，不自动发布。
 
 ```sh
 ./scripts/codex-check
@@ -117,3 +117,10 @@ git add -- apps/maintenance/catalog_comparison.py apps/maintenance/tests/test_ca
 git diff --cached --check
 git commit -m "Group every exact-description renumbering candidate for engineer review"
 ```
+
+## 本地执行结果 · 2026-12-17
+
+- 实现 `compare_catalog_versions`，两次查询返回冻结结果。两个旧号和两个新号可同属一个描述组，保留各自源行及完整增删数。未增加数据库迁移。
+- 首次执行未找到比较模块。T1 的 5 项测试通过后，T2 的 3 项测试因候选字段缺失失败。实现分组后 8 项全部通过。
+- SQLite 专项 58 项通过、4 项跳过，全量 409 项通过、12 项跳过。隔离 PostgreSQL 16.15 维护专项 55 项全过，全量 420 项通过、1 项跳过。跳过均为另一后端专用。无系统检查问题、迁移漂移或测试失败。
+- 报告仅供复核。尚无人工裁定、跨号关联或审批拦截。仅验证登记数据的结构和字段一致性，不对原工作簿重新验真。

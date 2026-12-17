@@ -5,6 +5,8 @@ Last updated: 2026-12-17
 
 ## Current baseline
 
+- The [third-stage plan](docs/superpowers/plans/2026-12-17-checklist-catalog-comparison.md) implements [read-only comparison](apps/maintenance/catalog_comparison.py) of two explicit catalog UUIDs. Reports preserve source rows and task IDs, describe changes in text, responsibility and cadence, and group every removed and added ID with an exactly matching description. A group is a hint for review. The original additions and removals stand. No new schema, entry point, approval or link is created.
+
 - PR #15 implemented the [catalog version and review history plan](docs/superpowers/plans/2026-12-17-checklist-catalog-review-history.md) on `ff63eb6`. [Registration](apps/maintenance/catalog_versions.py) stores immutable versions and items atomically. [Review services](apps/maintenance/catalog_reviews.py) record engineering first, then business. Either rejection ends the round. Resubmission requires two fresh decisions. Only a complete latest pair for the requested version can supply evidence. Migrations `maintenance.0001` and `0002` were exercised only in disposable test databases. No production entry points, authentication or authorization were added.
 
 - [PR #14](https://github.com/hw46hz2ddd-gif/TPM/pull/14) merged the read-only service and its tests on 2026-12-17 at [`ff63eb6`](https://github.com/hw46hz2ddd-gif/TPM/commit/ff63eb6e91f70393b72279964daed463bff3582c). The original design in that merge still carried a draft label. This update records the approved scope.
@@ -57,7 +59,7 @@ Last updated: 2026-12-17
 
 ## Next task
 
-Compare two explicitly selected catalog versions by canonical Task ID for engineering review. Show additions, removals, and changes in the description, responsibility or cadence with both source locations. Do not automatically relink tasks or inherit decisions, schedules or execution history.
+Review the comparison branch for integration. Next, define how engineers record a same-ID revision, suspected ID reuse or a possible renumbering and how unresolved conflicts should block approval. The comparison alone cannot establish task equivalence. No approval, scheduling or execution history may transfer automatically.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -107,6 +109,8 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- 2026-12-17 Task 12 comparison added eight tests to the PR #15 baseline. All eight passed. SQLite passed 58 of 62 focused tests and 409 of 421 overall with four and twelve PostgreSQL-only skips respectively. Disposable PostgreSQL 16.15 passed all 55 maintenance tests and 420 of 421 overall with one SQLite-only skip. No failures, Django issues or migration drift. The server was stopped and removed. The comparison test captured exactly two SELECT statements, including when neither version had been submitted for review.
 
 - 2026-12-17 PR #15 verification on separate exports of `84fe5cd` and `6569108` produced the same results. SQLite passed 50 of 54 focused tests and 401 of 413 overall, with four and twelve PostgreSQL-only skips. Each disposable PostgreSQL 16.15 cluster passed 412 of 413 tests with one SQLite-only skip and was removed. Zero failures, system issues or migration drift. Whitespace and repository checks passed. GitHub showed no CI checks or submitted reviews. Independent local review found no merge blocker. Very long Task IDs still need a source-row diagnostic before a production entry point.
 - The review fix returns the updated status on the decision's cached review and bounds PostgreSQL worker waits. One follow-up remains. A synthetic 6,400-character high-entropy Task ID passed preflight but exceeded the PostgreSQL B-tree entry limit. The transaction rolled back to zero versions and zero items. Provide a source-row diagnostic before exposing the workflow to operators.

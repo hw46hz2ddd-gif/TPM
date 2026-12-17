@@ -1,3 +1,4 @@
+from dataclasses import FrozenInstanceError
 from hashlib import sha256
 from io import BytesIO
 from unittest.mock import patch
@@ -5,14 +6,16 @@ from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from openpyxl import Workbook
 
 from apps.maintenance import template_validation
 from apps.maintenance.catalog_comparison import compare_catalog_versions
 from apps.maintenance.catalog_versions import register_catalog
 from apps.maintenance.checklist_catalog import REQUIRED_HEADERS
-from apps.maintenance.models import CatalogItem
+from apps.maintenance.models import CatalogDecision, CatalogItem, CatalogReview
 from apps.maintenance.template_validation import CatalogIdentity
 from apps.maintenance.tests.catalog_fixtures import catalog_bytes
 
@@ -114,3 +117,62 @@ class CatalogComparisonTests(TestCase):
                 with self.assertRaises(ValidationError) as error:
                     compare_catalog_versions(old.pk, new.pk)
                 self.assertEqual(error.exception.code, "catalog_inconsistent")
+
+    def test_many_to_many_keeps_every_candidate(self):
+        stable = ("S", "检查油位", "Maintenance")
+        old = self.register(workbook_bytes([
+            ("A2", "检查油位", "Operator"), ("A1", "检查油位", "Operator"), stable,
+        ]))
+        new = self.register(workbook_bytes(
+            [("B2", "检查油位", "Operator"), stable], monthly=[("B1", "检查油位", "Maintenance")]
+        ))
+        report = compare_catalog_versions(old.pk, new.pk)
+        group, = report.renumber_candidates
+        self.assertEqual(group.description_cn, "检查油位")
+        self.assertEqual([r.task_id for r in group.removed], ["A1", "A2"])
+        self.assertEqual([r.task_id for r in group.added], ["B1", "B2"])
+        self.assertEqual((len(report.removed), len(report.added)), (2, 2))
+        self.assertEqual((group.removed, group.added), (report.removed, report.added))
+        self.assertEqual(report.unchanged_count, 4)
+        self.assertEqual((group.added[0].responsible, group.added[0].cadence), ("maintenance", "monthly"))
+        self.assertEqual((group.added[0].sheet_name, group.added[0].source_row_number), ("Checklist - Monthly", 3))
+        reverse, = compare_catalog_versions(new.pk, old.pk).renumber_candidates
+        self.assertEqual((reverse.removed, reverse.added), (group.added, group.removed))
+
+    def test_exact_description_only(self):
+        old = self.register(workbook_bytes([
+            ("A", "检查风扇", "Operator"), ("B", "检查油位", "Operator"),
+            ("C", "点检电机", "Operator"), ("S", "检查风扇", "Operator"),
+        ]))
+        new = self.register(workbook_bytes([
+            ("a2", "检查风扇", "Operator"), ("A1", "检查风扇", "Operator"),
+            ("B1", "检查油位", "Operator"), ("C1", "点检电机。", "Operator"),
+            ("S", "检查油位", "Operator"),
+        ]))
+        report = compare_catalog_versions(old.pk, new.pk)
+        oil, fan = report.renumber_candidates
+        self.assertEqual((oil.description_cn, fan.description_cn), ("检查油位", "检查风扇"))
+        self.assertEqual([r.task_id for r in oil.added], ["B1"])
+        self.assertEqual([r.task_id for r in fan.removed], ["A"])
+        self.assertEqual([r.task_id for r in fan.added], ["A1", "a2"])
+        self.assertEqual([c.before.task_id for c in report.changed], ["S"])
+        self.assertEqual((len(report.removed), len(report.added)), (3, 4))
+        self.assertEqual(compare_catalog_versions(new.pk, new.pk).renumber_candidates, ())
+
+    def test_read_only_unapproved_and_frozen(self):
+        old = self.register(catalog_bytes(daily_id="001"))
+        new = self.register(catalog_bytes(daily_id="1"))
+        with CaptureQueriesContext(connection) as queries:
+            report = compare_catalog_versions(old.pk, new.pk)
+        self.assertEqual(len(queries), 2)
+        self.assertTrue(all(q["sql"].lstrip().upper().startswith("SELECT") for q in queries))
+        self.assertFalse(CatalogReview.objects.exists())
+        self.assertFalse(CatalogDecision.objects.exists())
+        group, = report.renumber_candidates
+        self.assertEqual((group.removed[0].task_id, group.added[0].task_id), ("001", "1"))
+        with self.assertRaises(FrozenInstanceError):
+            report.unchanged_count = 100
+        with self.assertRaises(FrozenInstanceError):
+            group.description_cn = "改写"
+        with self.assertRaises(FrozenInstanceError):
+            group.added[0].task_id = "改写"
