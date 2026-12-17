@@ -12,7 +12,7 @@ from apps.maintenance.models import (
     CatalogDecision, CatalogItem, MaintenanceTemplate, TemplateItem, TemplateStep, TemplateVersion,
 )
 from apps.maintenance.template_drafts import ItemDraft, StepDraft, TemplateDraft, prepare_draft
-from apps.maintenance.template_versions import create_template
+from apps.maintenance.template_versions import create_template, revise_template
 from apps.maintenance.tests.test_catalog_history import HistoryFixture
 
 
@@ -177,3 +177,45 @@ class CreateTemplateTests(TemplateFixture, TestCase):
         first.pk = None
         with self.assertRaises(IntegrityError), transaction.atomic():
             TemplateVersion._writer.bulk_create([first])
+
+
+class ReviseTemplateTests(TemplateFixture, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.approve(self.catalog_a)
+        self.first = create_template(self.draft, actor=self.actor)
+
+    def revise(self, draft, number=1):
+        return revise_template(self.first.template_id, draft, expected_number=number, actor=self.actor)
+
+    def test_revision_keeps_first(self):
+        first = self.first
+        other = self.catalog(("001", "读数"), ("002", "观察轴承"))
+        self.approve(other)
+        self.assert_error("invalid_selection", self.revise, replace(self.draft, catalog_id=other.pk))
+        new = self.content(other)
+        second = self.revise(replace(new, name="修订", reason="重排", items=new.items[::-1]))
+        self.assertEqual((first.number, second.number), (1, 2))
+        self.assertEqual(second.template_id, first.template_id)
+        self.assertEqual((second.name, second.catalog_id), ("修订", other.pk))
+        self.assertEqual(second.items.get(position=1).catalog_item.task_id, "001")
+        first.refresh_from_db()
+        self.assertEqual((first.name, first.catalog_id), ("例行检查", self.catalog_a.pk))
+        self.assertEqual(first.items.get(position=1).catalog_item.task_id, "Straße")
+
+    def test_target_and_stale_save(self):
+        for key in (None, str(self.first.template_id), uuid4()):
+            self.assert_error("template_not_found", revise_template, key, self.draft,
+                              expected_number=1, actor=self.actor)
+        for invalid in (0, -1, True, 1.0, "1", None, 2):
+            self.assert_error("template_conflict", self.revise, self.draft, invalid)
+        self.assertEqual(self.revise(self.draft).number, 2)
+        self.assert_error("template_conflict", self.revise, self.draft)
+        self.assertEqual(TemplateVersion.objects.count(), 2)
+
+    def test_edit_rolls_back(self):
+        with patch.object(TemplateStep._writer, "bulk_create", side_effect=IntegrityError("steps")):
+            with self.assertRaises(IntegrityError):
+                self.revise(self.draft)
+        self.assertEqual(TemplateVersion.objects.get(), self.first)
+        self.assertEqual((TemplateItem.objects.count(), TemplateStep.objects.count()), (2, 3))
