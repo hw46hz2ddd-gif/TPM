@@ -1,14 +1,17 @@
 """Save complete draft revisions without approving plans or creating assignments."""
 
+from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from django.contrib.auth.models import AbstractBaseUser
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Prefetch
 
 from .catalog_versions import _check_actor
 from .models import MaintenanceTemplate, TemplateItem, TemplateStep, TemplateVersion
-from .template_drafts import PreparedDraft, TemplateDraft, prepare_draft
+from .template_drafts import ItemDraft, PreparedDraft, StepDraft, TemplateDraft, prepare_draft
 
 
 def _append(
@@ -66,3 +69,65 @@ def revise_template(
     if type(expected_number) is not int or expected_number < 1 or expected_number != latest:
         raise ValidationError("模板版号已变化或无效，请重新读取。", code="template_conflict")
     return _append(template, expected_number + 1, prepare_draft(draft), actor)
+
+
+@dataclass(frozen=True)
+class TemplateSnapshot:
+    template_id: UUID
+    number: int
+    created_by_id: int
+    created_at: datetime
+    prepared: PreparedDraft
+
+
+def _inconsistent() -> ValidationError:
+    return ValidationError("模板内容或审批来源不一致，请核对原记录。", code="template_inconsistent")
+
+
+def _ordered(rows: list[TemplateItem] | list[TemplateStep], count: int) -> None:
+    if len(rows) != count or any(row.position != i for i, row in enumerate(rows, 1)):
+        raise _inconsistent()
+
+
+def _restore(version: TemplateVersion) -> TemplateDraft:
+    rows = list(version.items.all())
+    _ordered(rows, version.item_count)
+    items = []
+    for item in rows:
+        steps = list(item.steps.all())
+        _ordered(steps, item.step_count)
+        items.append(ItemDraft(
+            item.catalog_item_id, item.acceptance,
+            tuple(StepDraft(s.action, s.standard, s.pass_criteria, s.result_requirement) for s in steps),
+        ))
+    return TemplateDraft(
+        version.catalog_id, version.name, version.scope, version.source_ref, version.source_version,
+        version.reason, tuple(items),
+    )
+
+
+def read_template(template_id: UUID, *, number: int | None = None) -> TemplateSnapshot:
+    """Resolve one draft once, including its exact catalog and approval round."""
+    if not isinstance(template_id, UUID):
+        raise _not_found()
+    versions = TemplateVersion.objects.filter(template_id=template_id)
+    if number is not None:
+        if type(number) is not int or not 0 < number < 2**31:
+            raise _not_found()
+        versions = versions.filter(number=number)
+
+    version = versions.order_by("-number").prefetch_related(
+        Prefetch("items", queryset=TemplateItem.objects.order_by("position")),
+        Prefetch("items__steps", queryset=TemplateStep.objects.order_by("position")),
+    ).first()
+    if version is None:
+        raise _not_found()
+
+    draft = _restore(version)
+    try:
+        prepared = prepare_draft(draft)
+    except ValidationError as exc:
+        raise _inconsistent() from exc
+    if prepared.review_id != version.review_id or prepared.draft != draft:
+        raise _inconsistent()
+    return TemplateSnapshot(template_id, version.number, version.created_by_id, version.created_at, prepared)
