@@ -1,11 +1,11 @@
 # Project Status
 
-[PR #15](https://github.com/hw46hz2ddd-gif/TPM/pull/15) merged Task 12 catalog version and review history at [`6569108`](https://github.com/hw46hz2ddd-gif/TPM/commit/6569108a7a609dc8aef7449aa547634c22886142). PR #14 merged the Task 12 read-only template check into `main@ff63eb6` after PR #9 delivered the Task 11 risk-scoring core at `2d51931`. The Task 12 design was approved on 2026-12-17. The 279-item candidate list still needs engineering review and business approval before use. None of the 70 reviewed assets has been imported. Task 5 inputs remain deferred.
+[PR #16](https://github.com/hw46hz2ddd-gif/TPM/pull/16) merged read-only catalog comparison at [`f375469`](https://github.com/hw46hz2ddd-gif/TPM/commit/f375469de726176e22aa042249e3df9b9ea4744b). [PR #15](https://github.com/hw46hz2ddd-gif/TPM/pull/15) merged Task 12 catalog version and review history at [`6569108`](https://github.com/hw46hz2ddd-gif/TPM/commit/6569108a7a609dc8aef7449aa547634c22886142). PR #14 merged the Task 12 read-only template check into `main@ff63eb6` after PR #9 delivered the Task 11 risk-scoring core at `2d51931`. The Task 12 design was approved on 2026-12-17. The 279-item candidate list still needs engineering review and business approval before use. None of the 70 reviewed assets has been imported. Task 5 inputs remain deferred.
 Last updated: 2026-12-17
 
 ## Current baseline
 
-- The [third-stage plan](docs/superpowers/plans/2026-12-17-checklist-catalog-comparison.md) implements [read-only comparison](apps/maintenance/catalog_comparison.py) of two explicit catalog UUIDs. Reports preserve source rows and task IDs, describe changes in text, responsibility and cadence, and group every removed and added ID with an exactly matching description. A group is a hint for review. The original additions and removals stand. No new schema, entry point, approval or link is created.
+- PR #16 follows the [third-stage plan](docs/superpowers/plans/2026-12-17-checklist-catalog-comparison.md) for [read-only comparison](apps/maintenance/catalog_comparison.py) of two explicit catalog UUIDs. Reports preserve source rows and task IDs, describe changes in text, responsibility and cadence, and group every removed and added ID with an exactly matching description. A group is a hint for review. The original additions and removals stand. No new schema, entry point, approval or link is created.
 
 - PR #15 implemented the [catalog version and review history plan](docs/superpowers/plans/2026-12-17-checklist-catalog-review-history.md) on `ff63eb6`. [Registration](apps/maintenance/catalog_versions.py) stores immutable versions and items atomically. [Review services](apps/maintenance/catalog_reviews.py) record engineering first, then business. Either rejection ends the round. Resubmission requires two fresh decisions. Only a complete latest pair for the requested version can supply evidence. Migrations `maintenance.0001` and `0002` were exercised only in disposable test databases. No production entry points, authentication or authorization were added.
 
@@ -59,7 +59,7 @@ Last updated: 2026-12-17
 
 ## Next task
 
-Review the comparison branch for integration. Next, define how engineers record a same-ID revision, suspected ID reuse or a possible renumbering and how unresolved conflicts should block approval. The comparison alone cannot establish task equivalence. No approval, scheduling or execution history may transfer automatically.
+Design Task 12 phase four. Use each task ID’s most recent approved occurrence across the complete catalog history. Require engineering findings for changed descriptions, retired IDs that return and exact-description renumbering candidates. Block unresolved identity conflicts before approval. Never transfer approval, scheduling or execution history automatically.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -109,6 +109,8 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- 2026-12-17 PR #16 verification on both `a42bbe1` and `f375469` found 422 tests per backend. SQLite passed 410 with 12 PostgreSQL-only skips. PostgreSQL 16.15 passed 421 with one SQLite-only skip. The nine new comparison tests passed. The merge also passed 59 of 63 SQLite focused tests with four PostgreSQL-only skips and all 56 PostgreSQL maintenance tests. No failures, Django issues, migration drift or whitespace errors. The private socket cluster was stopped and removed. GitHub reported no checks or review comments. Independent review found no blocker and recommended rejecting duplicate source coordinates within a version before adjudication.
 
 - 2026-12-17 Task 12 comparison added nine tests to the PR #15 baseline. All nine passed. SQLite passed 59 of 63 focused tests and 410 of 422 overall with four and twelve PostgreSQL-only skips respectively. Disposable PostgreSQL 16.15 passed all 56 maintenance tests and 421 of 422 overall with one SQLite-only skip. No failures, Django issues or migration drift. The server was stopped and removed. The comparison test captured exactly two SELECT statements, including when neither version had been submitted for review.
 - Review follow-up covered blank or malformed digests, blank parser versions and missing source references. Comparison rejects the entire request when either version fails those checks. Source workbooks are not reopened.
