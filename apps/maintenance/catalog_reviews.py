@@ -8,6 +8,7 @@ from django.db import transaction
 
 from .catalog_history import (
     complete_decisions,
+    inconsistent,
     latest_approval_id,
     lock_catalog_history,
     require_current,
@@ -16,7 +17,7 @@ from .catalog_history import (
 )
 from .catalog_identity import RULE
 from .catalog_versions import _check_actor, _required_text
-from .models import CatalogDecision, CatalogReview, CatalogVersion
+from .models import CatalogAdjudication, CatalogDecision, CatalogReview, CatalogVersion
 from .template_validation import CatalogIdentity, ReviewEvidence
 
 
@@ -48,6 +49,11 @@ def start_review(
             raise _conflict()
     elif latest.status != CatalogReview.Status.REJECTED or latest.round_no != expected_last_round:
         raise _conflict()
+
+    if CatalogAdjudication.objects.filter(
+        review__version=version, outcome__in=["reused", "renumbered"]
+    ).exists():
+        raise ValidationError("已确认编号冲突，须更正源表并登记新版本。", code="correction_required")
 
     review = CatalogReview(version=version, round_no=expected_last_round + 1,
                            submitted_by=actor, reference=reference,
@@ -87,21 +93,29 @@ def record_decision(
     if review is None or review.status != CatalogReview.Status.PENDING or review.round_no != evidence.round_no:
         raise _conflict()
 
-    prior = list(review.decisions.values_list("stage", "passed"))
+    prior = list(review.decisions.all())
     required = [] if evidence.stage == CatalogDecision.Stage.ENGINEERING else [(CatalogDecision.Stage.ENGINEERING, True)]
-    if prior != required:
+    if [(d.stage, d.passed) for d in prior] != required:
         raise ValidationError("请先完成本轮工程复核，已经记录的决定不可重复提交。", code="stage_conflict")
 
     if evidence.passed:
         require_current(review)
+        if not review.reference.strip() or any(not d.reason.strip() or not d.reference.strip() for d in prior):
+            raise inconsistent()
         require_resolved(review)
 
-    decision = CatalogDecision(review=review, stage=evidence.stage, passed=evidence.passed,
+    return _write_decision(review, evidence.stage, evidence.passed, actor, reference, reason)
+
+
+def _write_decision(review: CatalogReview, stage: str, passed: bool, actor: AbstractBaseUser,
+                    reference: str, reason: str) -> CatalogDecision:
+    """The caller owns the history and version locks and has verified the stage."""
+    decision = CatalogDecision(review=review, stage=stage, passed=passed,
                                actor=actor, reference=reference, reason=reason)
     CatalogDecision._writer.bulk_create([decision])
-    if not evidence.passed:
+    if not passed:
         _finish(review, CatalogReview.Status.REJECTED)
-    elif evidence.stage == CatalogDecision.Stage.BUSINESS:
+    elif stage == CatalogDecision.Stage.BUSINESS:
         _finish(review, CatalogReview.Status.APPROVED)
     return decision
 
@@ -109,7 +123,7 @@ def record_decision(
 def approved_evidence(version_id: UUID) -> tuple[ReviewEvidence, ReviewEvidence] | None:
     """Return both simulated decisions from the latest round, never a grant of authority."""
     latest = (CatalogReview.objects.filter(version_id=version_id)
-              .select_related("version").order_by("-round_no").first())
+              .select_related("version").prefetch_related("decisions").order_by("-round_no").first())
     if latest is None or latest.status != CatalogReview.Status.APPROVED or not latest.reference.strip():
         return None
 
@@ -117,7 +131,7 @@ def approved_evidence(version_id: UUID) -> tuple[ReviewEvidence, ReviewEvidence]
         decisions = complete_decisions(latest)
         if latest.identity_rule is not None:
             require_resolved(latest)
-        elif latest.baseline_id is not None:
+        elif latest.baseline_id is not None or latest.adjudications.exists():
             return None
     except ValidationError:
         return None

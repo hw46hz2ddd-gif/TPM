@@ -1,5 +1,6 @@
 """Build a review's evidence from immutable rows up to its approval boundary."""
 
+import json
 from dataclasses import dataclass
 
 from django.core.exceptions import ValidationError
@@ -66,7 +67,17 @@ def require_current(review: CatalogReview) -> None:
 
 
 def _check_findings(review: CatalogReview, cases: tuple[IdentityCase, ...]) -> None:
-    if cases:
+    remaining = {case.key: case for case in cases}
+    for row in review.adjudications.all():
+        case = remaining.pop(row.case_key, None)
+        if (case is None or row.kind != case.kind or row.pairs != []
+                or row.outcome != ("same_task" if case.kind == "same_id" else "independent")
+                or not row.reason.strip() or not row.reference.strip()
+                or json.dumps(row.sources, sort_keys=True) != json.dumps(case.sources, sort_keys=True)):
+            raise inconsistent()
+    if remaining:
+        if review.status == CatalogReview.Status.APPROVED:
+            raise inconsistent()
         raise ValidationError("尚有编号事项未完成工程裁定。", code="identity_unresolved")
 
 
@@ -74,6 +85,13 @@ def review_scope(review: CatalogReview) -> ReviewScope:
     """Replay approved catalogs once in business-decision order, excluding later approvals."""
     if review.identity_rule != RULE:
         raise inconsistent()
+    # Even a round with no cases must be tied to the actual preceding approval.
+    if review.status == CatalogReview.Status.APPROVED:
+        business = complete_decisions(review)["business"]
+        predecessor = (_approvals().filter(approval_id__lt=business.pk)
+                       .order_by("-approval_id").values_list("approval_id", flat=True).first())
+        if predecessor != review.baseline_id:
+            raise inconsistent()
     prior = []
     if review.baseline_id is not None:
         prior = list(_approvals().filter(approval_id__lte=review.baseline_id)
@@ -92,7 +110,7 @@ def review_scope(review: CatalogReview) -> ReviewScope:
                 raise inconsistent()
             cases = cases_from_history(approved.pk, last_seen, previous, rows)
             _check_findings(approved, cases)
-        elif approved.baseline_id is not None:
+        elif approved.baseline_id is not None or approved.adjudications.all():
             raise inconsistent()
         last_seen.update(rows)
         previous = rows
