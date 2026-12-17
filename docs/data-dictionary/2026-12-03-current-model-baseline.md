@@ -2,11 +2,11 @@
 
 **基线日期：** 2026-12-17
 
-**基线分支：** `codex/task12-catalog-versions`
+**基线分支：** `codex/task12-catalog-adjudication`
 
-**本次扩展起点：** `ff63eb6`
+**本次扩展起点：** `f375469`
 
-**覆盖迁移：** `assets.0001`–`0004`、`workorders.0001`–`0004`、`maintenance.0001`–`0002`
+**覆盖迁移：** `assets.0001`–`0004`、`workorders.0001`–`0004`、`maintenance.0001`–`0003`
 
 ## 1. 范围与阅读规则
 
@@ -390,6 +390,7 @@ Version 1 固定列依次为 `批准_Asset ID`、`批准_父资产 ID`、`批准
 | `workorders.0004_workorderclassification` | 建立 `WorkOrderClassification` 及7项约束 | `RunPython(backfill_work_order_classifications, noop)` 使用当前数据库别名，逐项 `get_or_create` 维修/整改分类行；反向函数为 `noop`，不单独恢复回填前语义 |
 | `maintenance.0001_initial` | 建立 `CatalogVersion`、`CatalogItem` 和 5 项约束 | 依赖用户模型，仅建空表 |
 | `maintenance.0002_catalog_reviews` | 建立 `CatalogReview`、`CatalogDecision` 和 6 项约束 | 依赖 0001 与用户模型，无数据回填 |
+| `maintenance.0003_catalog_adjudication` | 增加送审历史边界、规则版本、裁定表和两项约束 | 原轮次两字段为空，无业务数据回填，回退会丢失新字段和裁定表 |
 
 未来可以增加枚举值，但已有存储值的业务含义不得改变，不得通过新解释改变历史记录语义。未来拆分字段或重命名状态时必须提供显式数据迁移，并说明回滚或不可回滚边界。两次 `RunPython` 的反向函数均为 `noop`，不能把迁移框架的结构反向操作误写为业务数据回填可逆。
 
@@ -414,7 +415,19 @@ Version 1 固定列依次为 `批准_Asset ID`、`批准_父资产 ID`、`批准
 | `CatalogDecision` | `id`、`review`、`stage`、`passed` | 自增主键。受保护的送审外键，反向 `decisions`。每轮 engineering 和 business 各限一次。结论为布尔值 |
 | | `actor`、`decided_at`、`reference`、`reason` | 决定账号、服务器决定时间、非空证据和理由。两个模型的账号外键都受保护 |
 
-写入时先锁目录版本，校验轮号。工程通过后才能记录业务决定，任一驳回终结本轮。补证重送另起一轮，两方都要重新记录。沿决定、送审、版本追溯摘要和解析规则。账号关联用于记录历史，正式权限和证据真实性验证待独立实施。
+自 0003 起，写入前在 PostgreSQL 中先获取本厂目录的事务级咨询锁，再锁目录版本并校验轮号。工程通过后才能记录业务决定，任一驳回终结本轮。普通驳回后补证重送另起一轮，两方都要重新记录。确认编号冲突后须改表并登记新版本。沿决定、送审、版本追溯摘要和解析规则。账号关联用于记录历史，正式权限和证据真实性验证待独立实施。
+
+### 7.3 工程裁定 · maintenance.0003
+
+| 模型 | 字段 | 来源与约束 |
+| --- | --- | --- |
+| `CatalogReview` | `identity_rule`、`baseline` | 新轮规则 1，基准为当时最近通过的业务决定，外键受保护。首版无基准。旧轮两字段为空，已批准证据按原规则读取，旧待审只能驳回后重送 |
+| `CatalogAdjudication` | `id`、`review`、`case_key` | 自增主键、受保护轮次外键、服务重算的 SHA-256。按轮次和标识唯一，约束 `catalog_unique_finding` |
+| | `kind`、`outcome` | `catalog_valid_finding` 允许 same_id 对应 same_task 或 reused，renumber 对应 independent 或 renumbered，manual 只允许 reused 或 renumbered |
+| | `sources`、`pairs` | JSON 对象含 before 和 after 两侧有序条目主键，另存人工指出的旧新行主键对数组。仅用于证据，不建立任务关联。服务按冻结历史校验来源，数据库不为 JSON 内的编号建立外键 |
+| | `actor`、`decided_at`、`reason`、`reference` | 受保护的已保存账号、服务器带时区时间、非空理由与证据引用。公开接口禁止改删 |
+
+[编号裁定服务](../../apps/maintenance/catalog_adjudication.py)在工程决定前接受裁定。确认冲突与本轮驳回原子提交。换文件后由工程师核实更正。审批历史按成功业务决定的递增主键确定先后。启用前须停用旧写入服务，避免旧进程绕过串行化与编号校验。该机制不能代替正式身份授权、证据验真或对特权写入的控制。
 
 ## 8. 当前未实现边界
 
