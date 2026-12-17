@@ -63,6 +63,8 @@ if ASSET_PUBLIC_ORIGIN:
 elif not DEBUG:
     raise ImproperlyConfigured("Set ASSET_PUBLIC_ORIGIN to the canonical factory web origin.")
 
+TPM_ENVIRONMENT_ID = os.environ.get("TPM_ENVIRONMENT_ID", "").strip()
+
 _database_defaults = {
     "DB_NAME": "tpm_dev",
     "DB_USER": "tpm_dev",

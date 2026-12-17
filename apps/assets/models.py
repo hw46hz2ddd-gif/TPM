@@ -4,6 +4,7 @@ import uuid
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.db.models.functions import Now
 
 from apps.assets.services.asset_approval_evidence import (
     APPROVAL_SCHEMA_VERSION,
@@ -127,6 +128,159 @@ class Asset(models.Model):
         super().save(*args, **kwargs)
 
 
+class AssetApprovalImportRunQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("批准资产导入运行不可批量修改。")
+
+    def delete(self):
+        raise ValidationError("批准资产导入运行不可批量删除。")
+
+    def bulk_create(self, *args, **kwargs):
+        raise ValidationError("批准资产导入运行不支持批量创建。")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("批准资产导入运行不可批量修改。")
+
+    def update_or_create(self, defaults=None, create_defaults=None, **kwargs):
+        raise ValidationError("批准资产导入运行不支持 update_or_create。")
+
+
+class AssetApprovalImportRunManager(
+    models.Manager.from_queryset(AssetApprovalImportRunQuerySet)
+):
+    pass
+
+
+class AssetApprovalImportRun(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    schema_version = models.PositiveSmallIntegerField(default=1)
+    plan_digest = models.CharField(max_length=64, unique=True)
+    pristine_sha256 = models.CharField(max_length=64)
+    reviewed_sha256 = models.CharField(max_length=64)
+    approval_schema_version = models.PositiveSmallIntegerField(default=1)
+    authorization_reference = models.TextField()
+    backup_reference = models.TextField()
+    software_revision = models.TextField()
+    environment_id = models.TextField()
+    database_name = models.TextField()
+    asset_count_before = models.PositiveIntegerField()
+    asset_count_after = models.PositiveIntegerField()
+    snapshot_count_before = models.PositiveIntegerField()
+    snapshot_count_after = models.PositiveIntegerField()
+    created_asset_count = models.PositiveIntegerField()
+    created_snapshot_count = models.PositiveIntegerField()
+    approval_count = models.PositiveIntegerField()
+    duplicate_group_count = models.PositiveIntegerField()
+    criticality_a_count = models.PositiveIntegerField()
+    criticality_b_count = models.PositiveIntegerField()
+    criticality_c_count = models.PositiveIntegerField()
+    blank_parent_count = models.PositiveIntegerField()
+    blank_serial_count = models.PositiveIntegerField()
+    ordered_asset_id_digest = models.CharField(max_length=64)
+    created_at = models.DateTimeField(db_default=Now(), editable=False)
+    objects = AssetApprovalImportRunManager()
+
+    class Meta:
+        base_manager_name = "objects"
+        constraints = [
+            models.UniqueConstraint(
+                fields=("pristine_sha256", "reviewed_sha256"),
+                name="assets_import_run_hash_pair_unique",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(schema_version=1),
+                name="assets_import_run_schema_v1",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(approval_schema_version=1),
+                name="assets_import_run_approval_schema_v1",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(authorization_reference="")
+                    & ~models.Q(backup_reference="")
+                    & ~models.Q(software_revision="")
+                    & ~models.Q(environment_id="")
+                    & ~models.Q(database_name="")
+                ),
+                name="assets_import_run_references_nonblank",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    asset_count_after=models.F("asset_count_before")
+                    + models.F("created_asset_count")
+                ),
+                name="assets_import_run_asset_counts_match",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    snapshot_count_after=models.F("snapshot_count_before")
+                    + models.F("created_snapshot_count")
+                ),
+                name="assets_import_run_snapshot_counts_match",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(created_asset_count=models.F("approval_count"))
+                    & models.Q(created_snapshot_count=models.F("approval_count"))
+                ),
+                name="assets_import_run_created_counts_match",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    approval_count=models.F("criticality_a_count")
+                    + models.F("criticality_b_count")
+                    + models.F("criticality_c_count")
+                ),
+                name="assets_import_run_criticality_counts_match",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        for field_name in (
+            "plan_digest",
+            "pristine_sha256",
+            "reviewed_sha256",
+            "ordered_asset_id_digest",
+        ):
+            value = getattr(self, field_name)
+            if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None:
+                errors[field_name] = "必须是 64 位小写十六进制 SHA-256。"
+
+        for field_name in (
+            "authorization_reference",
+            "backup_reference",
+            "software_revision",
+            "environment_id",
+            "database_name",
+        ):
+            value = getattr(self, field_name)
+            normalized = value.strip() if isinstance(value, str) else ""
+            setattr(self, field_name, normalized)
+            if not normalized:
+                errors[field_name] = "不能为空。"
+
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("批准资产导入运行创建后不可修改。")
+        if kwargs.get("force_update") or kwargs.get("update_fields") is not None:
+            raise ValidationError("批准资产导入运行首次保存不接受更新选项。")
+        database = kwargs.get("using") or self._state.db
+        if type(self).objects.using(database).filter(pk=self.pk).exists():
+            raise ValidationError("批准资产导入运行已存在。")
+        self.full_clean(validate_unique=False, validate_constraints=False)
+        kwargs["force_insert"] = True
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("批准资产导入运行不可删除。")
+
+
 class AssetApprovalSnapshotQuerySet(models.QuerySet):
     def update(self, **kwargs):
         raise ValidationError("批准证据快照不可批量修改。")
@@ -174,6 +328,13 @@ class AssetApprovalSnapshot(models.Model):
         primary_key=True,
         on_delete=models.PROTECT,
         related_name="approval_snapshot",
+    )
+    import_run = models.ForeignKey(
+        AssetApprovalImportRun,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="approval_snapshots",
     )
     schema_version = models.PositiveSmallIntegerField(default=1)
     pristine_sha256 = models.CharField(max_length=64)

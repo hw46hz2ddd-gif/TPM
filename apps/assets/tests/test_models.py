@@ -90,6 +90,7 @@ class AssetModelTests(TestCase):
             {field.name for field in snapshot_model._meta.fields},
             {
                 "asset",
+                "import_run",
                 "schema_version",
                 "pristine_sha256",
                 "reviewed_sha256",
