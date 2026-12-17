@@ -2,15 +2,15 @@
 
 **基线日期：** 2026-12-17
 
-**基线分支：** `codex/task12-catalog-adjudication`
+**基线分支：** `codex/task12-template-versions`
 
-**本次扩展起点：** `f375469`
+**本次扩展起点：** `e6df036`
 
-**覆盖迁移：** `assets.0001`–`0004`、`workorders.0001`–`0004`、`maintenance.0001`–`0003`
+**覆盖迁移：** `assets.0001`–`0004`、`workorders.0001`–`0004`、`maintenance.0001`–`0004`
 
 ## 1. 范围与阅读规则
 
-本文只描述当前分支已经存在的设备台账、批准证据、导入记录、工单核心和检查目录数据结构，不承诺未来迁移保持相同结构。事实冲突时依次以已应用迁移、当前模型、当前服务/测试、既有设计与交接文档为准。
+本文只描述当前分支已经存在的设备台账、批准证据、导入记录、工单核心、检查目录和维护模板草稿数据结构，不承诺未来迁移保持相同结构。事实冲突时依次以已应用迁移、当前模型、当前服务/测试、既有设计与交接文档为准。
 
 字段表中的约定：
 
@@ -391,6 +391,7 @@ Version 1 固定列依次为 `批准_Asset ID`、`批准_父资产 ID`、`批准
 | `maintenance.0001_initial` | 建立 `CatalogVersion`、`CatalogItem` 和 5 项约束 | 依赖用户模型，仅建空表 |
 | `maintenance.0002_catalog_reviews` | 建立 `CatalogReview`、`CatalogDecision` 和 6 项约束 | 依赖 0001 与用户模型，无数据回填 |
 | `maintenance.0003_catalog_adjudication` | 增加送审历史边界、规则版本、裁定表和两项约束 | 原轮次两字段为空，无业务数据回填，回退会丢失新字段和裁定表 |
+| `maintenance.0004_template_versions` | 新建维护模板、版本、项目和步骤四张表及九项约束 | 无数据回填。回退将删除四表及其内容 |
 
 未来可以增加枚举值，但已有存储值的业务含义不得改变，不得通过新解释改变历史记录语义。未来拆分字段或重命名状态时必须提供显式数据迁移，并说明回滚或不可回滚边界。两次 `RunPython` 的反向函数均为 `noop`，不能把迁移框架的结构反向操作误写为业务数据回填可逆。
 
@@ -429,13 +430,31 @@ Version 1 固定列依次为 `批准_Asset ID`、`批准_父资产 ID`、`批准
 
 [编号裁定服务](../../apps/maintenance/catalog_adjudication.py)在工程决定前接受裁定。确认冲突与本轮驳回原子提交。换文件后由工程师核实更正。审批历史按成功业务决定的递增主键确定先后。启用前须停用旧写入服务，避免旧进程绕过串行化与编号校验。该机制不能代替正式身份授权、证据验真或对特权写入的控制。
 
+### 7.4 维护模板草稿 · maintenance.0004
+
+所有外键均为 `PROTECT`，文本必填且由服务清除首尾空白。版号、位置及计数使用 `PositiveIntegerField`，各有大于零的检查约束。模板外的三张表使用自增主键。
+
+| 模型 | 字段 | 约束及用途 |
+| --- | --- | --- |
+| `MaintenanceTemplate` | `id` | 系统分配的 UUID 主键。名称随版本保存，同名模板相互独立 |
+| `TemplateVersion` | `template`、`number` | 模板外键与递增版号联合唯一。保存新稿时锁模板并核对期望版号 |
+| | `catalog`、`review` | 引用固定的 CatalogVersion 和 CatalogReview。服务核对同一目录、同一轮双通过及编号裁定 |
+| | `name`、`scope`、`source_ref`、`source_version`、`reason` | 名称、推荐适用范围、依据文件及版本、变更原因，均为 TextField |
+| | `created_by`、`created_at`、`item_count` | 用户外键、自动记录的带时区创建时间、项目总数 |
+| `TemplateItem` | `version`、`position`、`catalog_item` | 引用 TemplateVersion 和 CatalogItem。每版位置唯一，每版目录行唯一。任务编号、说明、责任、频次和表行来自该行 |
+| | `acceptance`、`step_count` | 项目级验收要求文本和步骤总数 |
+| `TemplateStep` | `item`、`position` | 引用 TemplateItem，同一项目内位置唯一 |
+| | `action`、`standard`、`pass_criteria`、`result_requirement` | 四个 TextField 分别描述操作、检查标准、合格判定和需要记录的结果 |
+
+[内部服务](../../apps/maintenance/template_versions.py)仅追加完整草稿。每次新建都会产生独立模板，编辑时须明确提供全部内容。读取时按已存计数核对项目和步骤自 1 开始连续，并[复核目录来源](../../apps/maintenance/template_drafts.py)。数据库约束不能代替跨表来源校验。公开 ORM 禁止改写，特权写入另行治理。这里不存实际执行结果或批准决定。回退 0004 将删除全部模板草稿和明细。
+
 ## 8. 当前未实现边界
 
 以下能力未实现，不在当前模型基线中，也不能从现有字段推断：
 
 - 真实责任人目录、人员身份和账号映射；`owner_name` 仍是自由文本。
 - 风险因子、评分规则版本、阈值、审批和变更历史。
-- 维护计划、计划步骤、触发器和设备适用关系。
+- 模板送审与生效、逐设备计划及其执行步骤、触发器和设备适用关系。
 - MES 设备映射、运行小时/次数读数和时效状态。
 - 操作点检记录、检查项实例及点检来源外键。
 - 通知、提醒、接收人和送达记录。

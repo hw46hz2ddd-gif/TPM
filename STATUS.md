@@ -1,9 +1,13 @@
 # Project Status
 
+[PR #17](https://github.com/hw46hz2ddd-gif/TPM/pull/17) merged on 2026-12-17 at [`e6df036`](https://github.com/hw46hz2ddd-gif/TPM/commit/e6df03687c5d459b68a49eed7f722d4079486697). The eight commits add engineering adjudication and approval checks across catalog history. Confirmed ID reuse or renumbering requires a corrected version and human review. The merge tree matches reviewed head `4046693`.
+
 [PR #16](https://github.com/hw46hz2ddd-gif/TPM/pull/16) merged read-only catalog comparison at [`f375469`](https://github.com/hw46hz2ddd-gif/TPM/commit/f375469de726176e22aa042249e3df9b9ea4744b). [PR #15](https://github.com/hw46hz2ddd-gif/TPM/pull/15) merged Task 12 catalog version and review history at [`6569108`](https://github.com/hw46hz2ddd-gif/TPM/commit/6569108a7a609dc8aef7449aa547634c22886142). PR #14 merged the Task 12 read-only template check into `main@ff63eb6` after PR #9 delivered the Task 11 risk-scoring core at `2d51931`. The Task 12 design was approved on 2026-12-17. The 279-item candidate list still needs engineering review and business approval before use. None of the 70 reviewed assets has been imported. Task 5 inputs remain deferred.
 Last updated: 2026-12-17
 
 ## Current baseline
+
+- The [phase five plan](docs/superpowers/plans/2026-12-17-maintenance-template-versions.md) is implemented on `codex/task12-template-versions`. The [draft validator](apps/maintenance/template_drafts.py) checks each explicit row and the approved catalog round. [Version services](apps/maintenance/template_versions.py) save complete drafts and read pinned or latest versions. Each step carries its own standard, pass criteria and result requirements. Acceptance is defined once per item. Migration `maintenance.0004` adds four empty tables.
 
 - The [phase four implementation](docs/superpowers/plans/2026-12-17-checklist-catalog-adjudication.md) adds frozen approval history, [engineering findings](apps/maintenance/catalog_adjudication.py) and two-stage approval checks. Migration `maintenance.0003` adds nullable review metadata and a protected findings table without changing legacy data. Confirmed conflicts require a new version. A replacement workbook requires human verification even if only its formatting changed.
 
@@ -61,7 +65,7 @@ Last updated: 2026-12-17
 
 ## Next task
 
-Review the local `codex/task12-catalog-adjudication` branch against the [approved design](docs/superpowers/specs/2026-12-17-checklist-catalog-adjudication-design.md) for integration. Next, define how a reusable template version stores ordered steps, standards and acceptance criteria for explicitly selected approved items. No real approvals, plan activation, scheduling or work-order changes are authorized.
+Review the local `codex/task12-template-versions` branch against the [approved draft design](docs/superpowers/specs/2026-12-17-maintenance-template-versions-design.md) for integration. Next, define how a specific draft is submitted, frozen, rejected or superseded. Formal permissions, plan activation, scheduling and work-order changes remain separate.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -111,6 +115,10 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- 2026-12-17 Phase five added 23 tests. SQLite passed 100 of 109 maintenance and 458 of 475 overall, with nine and seventeen PostgreSQL-only skips. Disposable PostgreSQL 16.15 passed all 109 maintenance tests and 474 of 475 overall with one SQLite-only skip. Both concurrent edits with matching and differing content produced one saved revision and one conflict. Upgrading from 0003 to 0004 preserved one synthetic catalog, four rows, one round, both decisions and their evidence. All four new tables were empty. No failures, Django issues or migration drift. The temporary server was stopped.
+
+- 2026-12-17 PR #17 recheck at `4046693` and merge `e6df036` each found 452 tests. SQLite passed 437 with 15 PostgreSQL-only skips and 86 of 93 focused tests. Disposable PostgreSQL 16.15 passed 451 with one SQLite-only skip and all 86 maintenance tests, including the three concurrency cases. No failures, Django issues or migration drift. The private cluster was stopped and removed. GitHub reported no checks or reviews. Independent review found no blocker. A follow-up can reuse the existing history maps in `catalog_history.py` to avoid a second traversal.
 
 - 2026-12-17 Phase four added 30 tests to the 422-test baseline. SQLite passed 86 of 93 focused and 437 of 452 overall, skipping seven and fifteen PostgreSQL-only cases. Disposable PostgreSQL 16.15 passed 86 of 86 maintenance and 451 of 452 overall with one SQLite-only skip. The three new races passed three additional runs. An upgrade from 0002 preserved legacy approval, blocked legacy pending passes and allowed rejection and fresh submission. No failures, Django issues or migration drift. The temporary cluster was stopped.
 - Independent review found a damaged legacy approval could disappear from frozen history and a non-integer review ID could select the wrong round. Both were reproduced and fixed. Three regression tests cover damaged or missing business decisions, later approvals remaining outside an earlier boundary and strict ID checking.

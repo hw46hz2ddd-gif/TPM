@@ -1,4 +1,4 @@
-"""Append-only catalog history. Only the service layer uses the private writer."""
+"""Catalog and template history. Only the service layer uses the private writer."""
 
 import uuid
 
@@ -11,7 +11,7 @@ from .checklist_catalog import ChecklistCadence, ChecklistResponsible
 
 class _HistoryQuerySet(models.QuerySet):
     def _deny(self, *args, **kwargs):
-        raise ValidationError("目录历史仅允许通过服务写入。")
+        raise ValidationError("历史记录仅允许通过服务写入。")
 
     update = delete = bulk_create = bulk_update = update_or_create = _deny
 
@@ -26,10 +26,10 @@ class _History(models.Model):
         default_manager_name = "objects"
 
     def save(self, *args, **kwargs):
-        raise ValidationError("目录历史仅允许通过服务写入。")
+        raise ValidationError("历史记录仅允许通过服务写入。")
 
     def delete(self, *args, **kwargs):
-        raise ValidationError("目录历史不可删除。")
+        raise ValidationError("历史记录不可删除。")
 
 
 class CatalogVersion(_History):
@@ -143,4 +143,63 @@ class CatalogAdjudication(_History):
                 ),
                 name="catalog_valid_finding",
             ),
+        ]
+
+
+class MaintenanceTemplate(_History):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+
+class TemplateVersion(_History):
+    """An immutable draft. A version number conveys no approval or activation."""
+
+    template = models.ForeignKey(MaintenanceTemplate, on_delete=models.PROTECT, related_name="versions")
+    number = models.PositiveIntegerField()
+    catalog = models.ForeignKey(CatalogVersion, on_delete=models.PROTECT, related_name="+")
+    review = models.ForeignKey(CatalogReview, on_delete=models.PROTECT, related_name="+")
+    name = models.TextField()
+    scope = models.TextField()
+    source_ref = models.TextField()
+    source_version = models.TextField()
+    reason = models.TextField()
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    item_count = models.PositiveIntegerField()
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["template", "number"], name="template_unique_number"),
+            models.CheckConstraint(condition=models.Q(number__gt=0), name="template_positive_number"),
+            models.CheckConstraint(condition=models.Q(item_count__gt=0), name="template_has_items"),
+        ]
+
+
+class TemplateItem(_History):
+    version = models.ForeignKey(TemplateVersion, on_delete=models.PROTECT, related_name="items")
+    position = models.PositiveIntegerField()
+    catalog_item = models.ForeignKey(CatalogItem, on_delete=models.PROTECT, related_name="+")
+    acceptance = models.TextField()
+    step_count = models.PositiveIntegerField()
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["version", "catalog_item"], name="template_unique_item"),
+            models.UniqueConstraint(fields=["version", "position"], name="template_item_position"),
+            models.CheckConstraint(condition=models.Q(position__gt=0), name="template_positive_item"),
+            models.CheckConstraint(condition=models.Q(step_count__gt=0), name="template_has_steps"),
+        ]
+
+
+class TemplateStep(_History):
+    item = models.ForeignKey(TemplateItem, on_delete=models.PROTECT, related_name="steps")
+    position = models.PositiveIntegerField()
+    action = models.TextField()
+    standard = models.TextField()
+    pass_criteria = models.TextField()
+    result_requirement = models.TextField()
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["item", "position"], name="template_step_position"),
+            models.CheckConstraint(condition=models.Q(position__gt=0), name="template_positive_step"),
         ]
