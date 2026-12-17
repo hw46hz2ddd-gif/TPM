@@ -7,10 +7,10 @@ from uuid import UUID
 from django.contrib.auth.models import AbstractBaseUser
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 
 from .catalog_versions import _check_actor
-from .models import MaintenanceTemplate, TemplateItem, TemplateStep, TemplateVersion
+from .models import MaintenanceTemplate, TemplateItem, TemplateReview, TemplateStep, TemplateVersion
 from .template_drafts import ItemDraft, PreparedDraft, StepDraft, TemplateDraft, prepare_draft
 
 
@@ -52,11 +52,12 @@ def _not_found() -> ValidationError:
     return ValidationError("找不到指定的模板或版本。", code="template_not_found")
 
 
-@transaction.atomic
-def revise_template(
-    template_id: UUID, draft: TemplateDraft, *, expected_number: int, actor: AbstractBaseUser
-) -> TemplateVersion:
-    _check_actor(actor)
+def _conflict() -> ValidationError:
+    return ValidationError("模板版号或送审状态已变化，请重新读取。", code="template_conflict")
+
+
+def _locked_latest(template_id: UUID, number: int) -> TemplateVersion:
+    """All writes to an existing template take its parent lock before reading state."""
     if not isinstance(template_id, UUID):
         raise _not_found()
     try:
@@ -64,11 +65,27 @@ def revise_template(
     except MaintenanceTemplate.DoesNotExist:
         raise _not_found() from None
 
-    # Read after acquiring the parent lock so a waiting editor sees the winner's revision.
-    latest = template.versions.order_by("-number").values_list("number", flat=True).first()
-    if type(expected_number) is not int or expected_number < 1 or expected_number != latest:
-        raise ValidationError("模板版号已变化或无效，请重新读取。", code="template_conflict")
-    return _append(template, expected_number + 1, prepare_draft(draft), actor)
+    latest = template.versions.order_by("-number").first()
+    if type(number) is not int or number < 1 or latest is None or number != latest.number:
+        raise _conflict()
+    return latest
+
+
+def _require_draft(version: TemplateVersion) -> None:
+    if TemplateReview.objects.filter(
+        Q(version=version) | Q(template_id=version.template_id, status=TemplateReview.Status.PENDING)
+    ).exists():
+        raise _conflict()
+
+
+@transaction.atomic
+def revise_template(
+    template_id: UUID, draft: TemplateDraft, *, expected_number: int, actor: AbstractBaseUser
+) -> TemplateVersion:
+    _check_actor(actor)
+    latest = _locked_latest(template_id, expected_number)
+    _require_draft(latest)
+    return _append(latest.template, expected_number + 1, prepare_draft(draft), actor)
 
 
 @dataclass(frozen=True)

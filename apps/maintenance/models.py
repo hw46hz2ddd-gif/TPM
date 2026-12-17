@@ -203,3 +203,40 @@ class TemplateStep(_History):
             models.UniqueConstraint(fields=["item", "position"], name="template_step_position"),
             models.CheckConstraint(condition=models.Q(position__gt=0), name="template_positive_step"),
         ]
+
+
+class TemplateReview(_History):
+    class Status(models.TextChoices):
+        PENDING = "pending", "待审"
+        EFFECTIVE = "effective", "生效"
+        REJECTED = "rejected", "已驳回"
+        SUPERSEDED = "superseded", "已替代"
+
+    template = models.ForeignKey(MaintenanceTemplate, on_delete=models.PROTECT, related_name="reviews")
+    version = models.OneToOneField(TemplateVersion, on_delete=models.PROTECT, related_name="submission")
+    baseline = models.ForeignKey(TemplateVersion, null=True, on_delete=models.PROTECT, related_name="+")
+    submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    reference = models.TextField()
+    status = models.CharField(max_length=12, choices=Status, default=Status.PENDING)
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(status__in=["pending", "effective", "rejected", "superseded"]),
+                name="template_review_valid_status",
+            ),
+            models.UniqueConstraint(fields=["template"], condition=models.Q(status="pending"),
+                                    name="template_one_pending"),
+            models.UniqueConstraint(fields=["template"], condition=models.Q(status="effective"),
+                                    name="template_one_effective"),
+        ]
+
+
+class TemplateDecision(_History):
+    review = models.OneToOneField(TemplateReview, on_delete=models.PROTECT, related_name="decision")
+    passed = models.BooleanField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    decided_at = models.DateTimeField(auto_now_add=True)
+    reason = models.TextField()
+    reference = models.TextField()
