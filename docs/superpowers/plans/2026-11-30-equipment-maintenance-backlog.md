@@ -279,7 +279,7 @@
 - [x] 用户已批准[第四阶段设计](../specs/2026-12-17-checklist-catalog-adjudication-design.md)，追溯全部批准历史，按组裁定可能改号，允许人工指出冲突并驳回。
 - [x] PR #17 已按[第四阶段实施计划](2026-12-17-checklist-catalog-adjudication.md)记录工程裁定、拦截未解决及过期的批准请求并验证并发。
 - [x] PR #18 已按[第五阶段设计](../specs/2026-12-17-maintenance-template-versions-design.md)和[实施计划](2026-12-17-maintenance-template-versions.md)实现保存和读取可复用的模板草稿。逐步记录检查标准、合格判定和结果要求，按项目验收。
-- [ ] [第六阶段设计](../specs/2026-12-17-maintenance-template-review-design.md)覆盖指定模板送审、冻结、驳回和替代。
+- [x] 按[第六阶段设计](../specs/2026-12-17-maintenance-template-review-design.md)和[实施计划](2026-12-17-maintenance-template-review.md)在独立分支实现模板送审冻结、批准替代、驳回、复制新稿及只读追溯。尚未合并，真实授权及逐设备计划另行实施。
 - [ ] 维护模板支持适用设备、项目、步骤、检查标准、验收要求、周期/运行量阈值和责任人；首期统一应用 5 个工作日宽限期。
 - [ ] 支持迁移现有维护计划并标出缺失项，供设备工程师审核补充。
 - [ ] 按 `Responsible=Operator` 筛选源工作簿对应频次检查表项目，支持按设备配置点检计划并生成可查询任务及逾期状态；`Maintenance` 项目进入预防性维护工单。
