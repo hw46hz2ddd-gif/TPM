@@ -104,7 +104,7 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 - PR #9 reconciliation with `main@f7c12fa`: PASS (22/22 focused risk-scoring tests; 377 tests discovered in the full SQLite suite, 369 passed and eight PostgreSQL-only tests skipped; Django system check reported zero issues; migration drift reported `No changes detected`; staged `git diff --check` and `./scripts/codex-check` passed). The net branch diff remains limited to the pure risk-scoring package, its tests, design/plan, and scoped project documentation.
 - Task 11 risk-scoring TDD evidence: the provisional-score tests first failed because `apps.risk.scoring` did not exist; combined-score tests first failed because the public result types/function did not exist; malformed factor, weight, and grade-band cases then failed before their validation guards were implemented; final-review regressions reproduced threshold misclassification and context-rounded invalid weight totals before exact arithmetic was added.
 - `DEBUG=true uv run python manage.py test apps.risk.tests.test_scoring --settings=config.test_settings --verbosity 2`: PASS (22 risk-scoring tests).
-- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1`: PASS (221 tests).
+- `DEBUG=true uv run python manage.py test --settings=config.test_settings --verbosity 1`: PASS (377 discovered; 369 passed; 8 PostgreSQL-only skipped).
 - `DEBUG=true uv run python manage.py check --settings=config.test_settings`: PASS (`System check identified no issues (0 silenced).`).
 - `DEBUG=true uv run python manage.py makemigrations --check --dry-run --settings=config.test_settings`: PASS (`No changes detected`).
 - `git diff --check`: PASS.
