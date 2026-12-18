@@ -1,8 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from queue import Queue
 from threading import Barrier
+from time import monotonic, sleep
 
-from django.db import connections
+from django.db import connection, connections, transaction
 from openpyxl import Workbook
 
 
@@ -41,3 +43,37 @@ def race(first, second):
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [pool.submit(worker, action) for action in (first, second)]
         return [future.result(timeout=20) for future in futures]
+
+
+def while_locked(first, second):
+    """Keep the winner uncommitted until PostgreSQL sees the other transaction waiting."""
+    ready = Queue()
+
+    def worker():
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SET lock_timeout = '6s'")
+                cursor.execute("SET statement_timeout = '10s'")
+                cursor.execute("SELECT pg_backend_pid()")
+                ready.put(cursor.fetchone()[0])
+            return second()
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with transaction.atomic():
+            first()
+            future = pool.submit(worker)
+            pid = ready.get(timeout=5)
+            deadline = monotonic() + 4
+            with connection.cursor() as cursor:
+                while True:
+                    cursor.execute("SELECT pg_backend_pid() = ANY(pg_blocking_pids(%s))", [pid])
+                    if cursor.fetchone()[0]:
+                        break
+                    if future.done():
+                        raise AssertionError("Competing operation completed before lock release") from future.exception()
+                    if monotonic() >= deadline:
+                        raise AssertionError("No lock wait observed")
+                    sleep(0.01)
+        return future.result(timeout=10)

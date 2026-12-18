@@ -1,17 +1,14 @@
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from queue import Queue
-from time import monotonic, sleep
 from unittest import skipUnless
 
-from django.db import connection, connections, transaction
+from django.db import connection
 from django.test import TransactionTestCase
 
 from apps.maintenance.asset_plan_drafts import InvalidSelection, PlanConflict
 from apps.maintenance.asset_plan_history import read_asset_plan_draft
 from apps.maintenance.models import AssetPlanVersion
 from apps.maintenance.template_reviews import copy_template_draft, effective_template
-from apps.maintenance.tests.catalog_fixtures import race
+from apps.maintenance.tests.catalog_fixtures import race, while_locked
 from apps.maintenance.tests.test_asset_plan_drafts import PlanFixture
 
 
@@ -56,39 +53,6 @@ class DraftRaceTests(PlanFixture, TransactionTestCase):
         self.assertEqual(read_asset_plan_draft(other.pk).templates, (second, self.choice))
         self.assertEqual(self.counts(), (2, 2, 4, 4))
 
-    def while_locked(self, first, second):
-        """Keep the winner uncommitted until PostgreSQL sees the other transaction waiting."""
-        ready = Queue()
-
-        def worker():
-            try:
-                with connection.cursor() as cursor:
-                    cursor.execute("SET lock_timeout = '6s'")
-                    cursor.execute("SET statement_timeout = '10s'")
-                    cursor.execute("SELECT pg_backend_pid()")
-                    ready.put(cursor.fetchone()[0])
-                return second()
-            finally:
-                connections.close_all()
-
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            with transaction.atomic():
-                first()
-                future = pool.submit(worker)
-                pid = ready.get(timeout=5)
-                deadline = monotonic() + 4
-                with connection.cursor() as cursor:
-                    while True:
-                        cursor.execute("SELECT pg_backend_pid() = ANY(pg_blocking_pids(%s))", [pid])
-                        if cursor.fetchone()[0]:
-                            break
-                        if future.done():
-                            future.result()
-                            self.fail("The competing operation completed before the template lock was released")
-                        self.assertLess(monotonic(), deadline, "No template lock wait observed")
-                        sleep(0.01)
-            return future.result(timeout=10)
-
     def pending(self):
         copy_template_draft(self.key, number=1, actor=self.actor, reason="换版")
         self.submit(2)
@@ -102,12 +66,12 @@ class DraftRaceTests(PlanFixture, TransactionTestCase):
             except InvalidSelection as error:
                 return [issue.code for issue in error.preview.issues]
 
-        self.assertEqual(self.while_locked(lambda: self.resolve(2), save_old), ["template_changed"])
+        self.assertEqual(while_locked(lambda: self.resolve(2), save_old), ["template_changed"])
         self.assertEqual(self.counts(), (0, 0, 0, 0))
 
     def test_save_wins_before_approval(self):
         self.pending()
-        self.while_locked(lambda: self.save(self.choice), lambda: self.resolve(2, actor=self.peer))
+        while_locked(lambda: self.save(self.choice), lambda: self.resolve(2, actor=self.peer))
         draft = read_asset_plan_draft(self.asset.pk)
         self.assertEqual(draft.items[0].number, 1)
         self.assertEqual(draft.replacements[0].current_number, 2)
@@ -116,6 +80,6 @@ class DraftRaceTests(PlanFixture, TransactionTestCase):
         self.save(self.choice)
         self.pending()
         other = self.publish(self.draft, self.daily)
-        self.while_locked(lambda: self.save(other, expected_number=1), lambda: self.resolve(2, actor=self.peer))
+        while_locked(lambda: self.save(other, expected_number=1), lambda: self.resolve(2, actor=self.peer))
         self.assertEqual(effective_template(self.key).number, 2)
         self.assertEqual(read_asset_plan_draft(self.asset.pk).templates, (other,))

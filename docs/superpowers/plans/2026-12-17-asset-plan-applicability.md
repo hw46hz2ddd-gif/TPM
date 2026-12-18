@@ -33,7 +33,7 @@
 
 **Interfaces:** ApplicabilityReview(version, number, actor, created_at, reason, item_count) 和 ApplicabilityItem(review, plan_item, status, note, origin)。origin 为最后明确判断的复核记录外键，默认待确认时为空。
 
-- [ ] **1. 写 R12 测试。** 在已保存的勾选稿上验证稿内复核号、复核内明细唯一，序号和行数为正，状态枚举和外键保护。验证公开 ORM。
+- [x] **1. 写 R12 测试。** 在已保存的勾选稿上验证稿内复核号、复核内明细唯一，序号和行数为正，状态枚举和外键保护。验证公开 ORM。
 ```python
 def test_history_is_protected(self):
     with self.assertRaises(ValidationError):
@@ -41,10 +41,10 @@ def test_history_is_protected(self):
     with self.assertRaises(ProtectedError):
         PlanItem._writer.filter(pk=self.row.pk).delete()
 ```
-- [ ] **2. 验红。** `"$PY" -B manage.py test apps.maintenance.tests.test_asset_plan_applicability --settings=config.test_settings -v 1`，预期缺少模型。
-- [ ] **3. 实现。** 继承 _History，各外键用 PROTECT。状态限定 pending、applicable、excluded。用 `"$PY" -B manage.py makemigrations maintenance --name asset_plan_applicability --settings=config.test_settings` 生成迁移，仅建表和约束。
-- [ ] **4. 验绿。** 重跑步骤 2 及 `"$PY" -B manage.py makemigrations --check --dry-run --settings=config.test_settings`，无失败或漂移。
-- [ ] **5. 提交。** 仅提交本项文件，说明为 `Protect per-draft applicability reviews and their item origins`。
+- [x] **2. 验红。** `"$PY" -B manage.py test apps.maintenance.tests.test_asset_plan_applicability --settings=config.test_settings -v 1`，预期缺少模型。
+- [x] **3. 实现。** 继承 _History，各外键用 PROTECT。状态限定 pending、applicable、excluded。用 `"$PY" -B manage.py makemigrations maintenance --name asset_plan_applicability --settings=config.test_settings` 生成迁移，仅建表和约束。
+- [x] **4. 验绿。** 重跑步骤 2 及 `"$PY" -B manage.py makemigrations --check --dry-run --settings=config.test_settings`，无失败或漂移。
+- [x] **5. 提交。** 仅提交本项文件，说明为 `Protect per-draft applicability reviews and their item origins`。
 
 ### Task 2: 读取本稿并分次保存判断
 
@@ -52,7 +52,7 @@ def test_history_is_protected(self):
 
 **Interfaces:** 在 asset_plan_applicability 暴露 Judgment(plan_item_id, status, note="")、read_applicability(asset_id, *, draft_number=None, review_number=None)、save_applicability(asset_id, *, draft_number, expected_number, changes, actor, reason)。读写均返回冻结的 ApplicabilityResult，含 draft、number、summary、items、分责任统计、未决项目和提示。每行提供固定来源、明细标识、状态、说明和原判断。
 
-- [ ] **1. 写 R01–R04、R07、R08、R10、R12、R14 测试。** 两账号逐行保存和重申，改回待确认，清空备注，核对两种责任及 Other 提示。覆盖两种序号、空选、重复行、混合非法行、串稿、失效账号、换版及明细写入异常。
+- [x] **1. 写 R01–R04、R07、R08、R10、R12、R14 测试。** 两账号逐行保存和重申，改回待确认，清空备注，核对两种责任及 Other 提示。覆盖两种序号、空选、重复行、混合非法行、串稿、失效账号、换版及明细写入异常。
 ```python
 def test_partial_review_retains_the_original_actor(self):
     first = self.review(Judgment(self.m, "excluded", "未安装过滤器"))
@@ -60,10 +60,10 @@ def test_partial_review_retains_the_original_actor(self):
     self.assertEqual((first.number, second.number), (1, 2))
     self.assertEqual(second.items[0].origin, first.summary)
 ```
-- [ ] **2. 验红。** `"$PY" -B manage.py test apps.maintenance.tests.test_asset_plan_applicability --settings=config.test_settings -v 1`，预期缺少复核接口和行为。
-- [ ] **3. 实现。** 读取时按固定稿和请求的复核定位。原稿无记录时生成待确认视图。写入按设备、计划、模板 UUID、账号顺序加锁，重验当前稿和序号，拒绝已替代模板。冲突带当前两项序号，校验错误指出输入位置。合并同稿判断，显式提交行记录新来源，追加完整明细。按责任统计，未配置维护计划或 Other 仅提示。
-- [ ] **4. 验绿。** 双后端重跑步骤 2，核对验证失败无残留、摘要和原判断人准确。
-- [ ] **5. 提交。** 仅提交本项服务及测试，说明为 `Save partial applicability judgments as complete draft reviews`。
+- [x] **2. 验红。** `"$PY" -B manage.py test apps.maintenance.tests.test_asset_plan_applicability --settings=config.test_settings -v 1`，预期缺少复核接口和行为。
+- [x] **3. 实现。** 读取时按固定稿和请求的复核定位。原稿无记录时生成待确认视图。写入按设备、计划、模板 UUID、账号顺序加锁，重验当前稿和序号，拒绝已替代模板。冲突带当前两项序号，校验错误指出输入位置。合并同稿判断，显式提交行记录新来源，追加完整明细。按责任统计，未配置维护计划或 Other 仅提示。
+- [x] **4. 验绿。** 双后端重跑步骤 2，核对验证失败无残留、摘要和原判断人准确。
+- [x] **5. 提交。** 仅提交本项服务及测试，说明为 `Save partial applicability judgments as complete draft reviews`。
 
 ### Task 3: 核验原判断并对照紧邻上稿
 
@@ -71,17 +71,17 @@ def test_partial_review_retains_the_original_actor(self):
 
 **Interfaces:** 增加 applicability_history(asset_id, *, draft_number=None)，返回倒序摘要及缺号范围。read_applicability 和 save_applicability 共用原判断核验。当前稿的 previous 信息与每行判断分开，标出上稿号、复核号、来源变化和不可用原因。
 
-- [ ] **1. 写 R05–R09、R12、R13 测试。** 同来源重选、换版、换目录、改号、间隔一稿、设备改号和上稿未复核。用内部写入口模拟错行、未来或循环来源、缺号、损坏明细及缺批准证据。捕获查询检查大小清单。
+- [x] **1. 写 R05–R09、R12、R13 测试。** 同来源重选、换版、换目录、改号、间隔一稿、设备改号和上稿未复核。用内部写入口模拟错行、未来或循环来源、缺号、损坏明细及缺批准证据。捕获查询检查大小清单。
 ```python
 def test_damaged_prior_row_only_blocks_its_dependents(self):
     self.assertTrue(self.history().reviews[-1].damaged)
     self.assertEqual(self.read().number, 2)
     self.assertEqual(self.review(Judgment(self.m, "pending"), expected_number=2).number, 3)
 ```
-- [ ] **2. 验红。** `"$PY" -B manage.py test apps.maintenance.tests.test_asset_plan_applicability --settings=config.test_settings -v 1`，预期尚无历史及对照或无法拦截损坏。
-- [ ] **3. 实现。** 批量核验目标快照和实际沿用的原判断，要求同稿同项、原行明确提交、状态与说明相同。损坏处给出两项序号和原因。历史摘要单独检查每次并标出缺口。只取上一勾选稿最后一次复核，以同设备稳定任务匹配，不跨越缺项，不复制结论。仅上稿对照损坏时允许本稿继续。
-- [ ] **4. 验绿。** 重跑步骤 2 和 `"$PY" -B manage.py test apps.maintenance.tests --settings=config.test_settings -v 1`，无失败，仅读取且无逐行查询增长。
-- [ ] **5. 提交。** 仅提交本项服务及测试，说明为 `Trace actual judgments and compare the preceding draft without inheritance`。
+- [x] **2. 验红。** `"$PY" -B manage.py test apps.maintenance.tests.test_asset_plan_applicability --settings=config.test_settings -v 1`，预期尚无历史及对照或无法拦截损坏。
+- [x] **3. 实现。** 批量核验目标快照和实际沿用的原判断，要求同稿同项、原行明确提交、状态与说明相同。损坏处给出两项序号和原因。历史摘要单独检查每次并标出缺口。只取上一勾选稿最后一次复核，以同设备稳定任务匹配，不跨越缺项，不复制结论。仅上稿对照损坏时允许本稿继续。
+- [x] **4. 验绿。** 重跑步骤 2 和 `"$PY" -B manage.py test apps.maintenance.tests --settings=config.test_settings -v 1`，无失败，仅读取且无逐行查询增长。
+- [x] **5. 提交。** 仅提交本项服务及测试，说明为 `Trace actual judgments and compare the preceding draft without inheritance`。
 
 ### Task 4: 验证并发、迁移和回归
 
@@ -89,13 +89,20 @@ def test_damaged_prior_row_only_blocks_its_dependents(self):
 
 **Interfaces:** 使用前三项的公开读写接口、原勾选保存和模板批准服务。迁移测试只在一次性测试库执行。
 
-- [ ] **1. 写 R11、R12 集成测试。** 两连接、不同账号竞争首存和同序号续存，验证另存勾选及换版各自先后。使用 MigrationExecutor 比对 0006 前后既有记录，确认升级到 0007 两表为空并恢复最新迁移。
+- [x] **1. 写 R11、R12 集成测试。** 两连接、不同账号竞争首存和同序号续存，验证另存勾选及换版各自先后。使用 MigrationExecutor 比对 0006 前后既有记录，确认升级到 0007 两表为空并恢复最新迁移。
 ```python
 def test_concurrent_first_reviews(self):
     self.assertCountEqual(self.compete(0), ["saved", "conflict"])
     self.assertEqual(ApplicabilityReview.objects.count(), 1)
 ```
-- [ ] **2. 验证测试有效。** 在隔离副本去掉复核模板锁，使用 PostgreSQL 执行 `"$PY" -B manage.py test apps.maintenance.tests.test_asset_plan_applicability_races --settings=config.settings -v 1`，确认换版竞争能失败，正式分支保留锁。
-- [ ] **3. 验绿。** 正式实现重跑竞争三轮，运行 `"$PY" -B manage.py test apps.maintenance.tests.test_asset_plan_applicability_migration --settings=config.settings -v 1`，无失败。若复现真实问题先补回归再修复。
-- [ ] **4. 全量回归。** 按 Global Constraints 分别追加两端设置，运行 `"$PY" -B manage.py test apps.maintenance.tests`、`"$PY" -B manage.py test`、`"$PY" -B manage.py check` 和 `"$PY" -B manage.py makemigrations --check --dry-run`，记录通过及跳过数，无漂移。
-- [ ] **5. 提交和复核。** 更新验证记录，检查全部 R01–R14、`./scripts/codex-check` 和 `git diff --check`。提交 `Verify applicability review races and migration boundaries`，独立复核全部分支改动。
+- [x] **2. 验证测试有效。** 在隔离副本去掉复核模板锁，使用 PostgreSQL 执行 `"$PY" -B manage.py test apps.maintenance.tests.test_asset_plan_applicability_races --settings=config.settings -v 1`，确认换版竞争能失败，正式分支保留锁。
+- [x] **3. 验绿。** 正式实现重跑竞争三轮，运行 `"$PY" -B manage.py test apps.maintenance.tests.test_asset_plan_applicability_migration --settings=config.settings -v 1`，无失败。若复现真实问题先补回归再修复。
+- [x] **4. 全量回归。** 按 Global Constraints 分别追加两端设置，运行 `"$PY" -B manage.py test apps.maintenance.tests`、`"$PY" -B manage.py test`、`"$PY" -B manage.py check` 和 `"$PY" -B manage.py makemigrations --check --dry-run`，记录通过及跳过数，无漂移。
+- [x] **5. 提交和复核。** 更新验证记录，检查全部 R01–R14、`./scripts/codex-check` 和 `git diff --check`。提交 `Verify applicability review races and migration boundaries`，独立复核全部分支改动。
+
+## 执行和验证记录
+
+- 已按确认的方式在本会话逐项 TDD。初始基线 563 项。模型缺失、复核接口缺失、缺少上一稿对照和错误放行损坏的原判断均先由失败测试复现。见[复核测试](../../../apps/maintenance/tests/test_asset_plan_applicability.py)。
+- [并发用例](../../../apps/maintenance/tests/test_asset_plan_applicability_races.py)覆盖首存、同序号不同项、勾选另存及模板批准两种先后。仅在独立副本移除模板锁，两项换版用例按预期失败。正式实现 6 项各通过三轮。
+- [迁移用例](../../../apps/maintenance/tests/test_asset_plan_applicability_migration.py)核对 0006 到 0007 的原维护记录和设备编号，新增两表为空。未访问真实工作簿或业务库。
+- SQLite 维护专项 202 通过、26 跳过，全量 560 通过、34 跳过。隔离 PostgreSQL 16.15 维护专项 228 全通过，全量 593 通过、1 跳过。跳过项均为另一后端专用。两端 Django 系统检查和迁移漂移检查均通过。
