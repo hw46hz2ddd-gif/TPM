@@ -36,6 +36,7 @@ class Migration(migrations.Migration):
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('status', models.CharField(choices=[('pending', '待确认'), ('applicable', '适用'), ('excluded', '不适用')], max_length=10)),
                 ('note', models.TextField(blank=True)),
+                ('is_explicit', models.BooleanField()),
                 ('plan_item', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='+', to='maintenance.planitem')),
                 ('origin', models.ForeignKey(null=True, on_delete=django.db.models.deletion.PROTECT, related_name='+', to='maintenance.applicabilityreview')),
                 ('review', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='items', to='maintenance.applicabilityreview')),

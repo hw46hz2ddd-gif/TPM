@@ -4,7 +4,8 @@ from dataclasses import replace
 from uuid import UUID
 
 from django.core.exceptions import ValidationError
-from django.db.models import F
+from django.db.models import F, Window
+from django.db.models.functions import RowNumber
 
 from .applicability_results import (
     ApplicabilityResult, HistoryEntry, PreviousDraft, PreviousMatch, ReviewHistory, Status, result_for, summarize,
@@ -30,7 +31,7 @@ def _valid_header(review, version):
             and review.reason and review.reason == review.reason.strip() and "\x00" not in review.reason)
 
 
-def _problem(version, review, ids, entries, originals):
+def _problem(version, review, ids, entries, latest):
     if not _valid_header(review, version):
         return "复核保存信息不完整"
     if entries.keys() != ids:
@@ -41,6 +42,10 @@ def _problem(version, review, ids, entries, originals):
                 or (entry.status != Status.PENDING and not entry.note)):
             return "判断状态或逐项说明不完整"
         origin = entry.origin
+        original = latest.get(pk)
+        if (entry.is_explicit != (entry.origin_id == review.pk)
+                or entry.origin_id != (original.review_id if original else None)):
+            return "来源与本稿最近一次明确提交的判断不一致"
         if origin is None:
             if entry.status != Status.PENDING or entry.note:
                 return "没有原判断的项目只能是空白待确认项"
@@ -49,9 +54,8 @@ def _problem(version, review, ids, entries, originals):
             explicit = True
             continue
         # Only the original decision on this row matters. An unrelated row may be damaged.
-        original = originals.get((origin.pk, pk))
         if (not _valid_header(origin, version) or origin.number >= review.number
-                or origin.created_at > review.created_at or original is None
+                or origin.created_at > review.created_at
                 or original.origin_id != origin.pk
                 or (original.status, original.note) != (entry.status, entry.note)):
             return "原判断缺失、归属错误或内容不一致"
@@ -63,11 +67,14 @@ def snapshot(version, review, rows) -> dict[int, ApplicabilityItem]:
         return {}
     entries = {i.plan_item_id: i for i in review.items.select_related("origin")}
     ids = {row.pk for row in rows}
-    origins = {i.origin_id for i in entries.values() if i.origin_id}
-    originals = {(i.review_id, i.plan_item_id): i for i in ApplicabilityItem.objects.filter(
-        review_id__in=origins, plan_item_id__in=ids, origin_id=F("review_id"),
-    )}
-    problem = _problem(version, review, ids, entries, originals)
+    # Check the most recent submission as of the requested review, even after a reaffirmation.
+    submissions = ApplicabilityItem.objects.filter(
+        review__version=version, review__number__lte=review.number, plan_item_id__in=ids, is_explicit=True,
+    ).annotate(position=Window(
+        RowNumber(), partition_by=F("plan_item_id"), order_by=F("review__number").desc(),
+    )).filter(position=1)
+    latest = {item.plan_item_id: item for item in submissions}
+    problem = _problem(version, review, ids, entries, latest)
     if problem:
         raise ValidationError(
             "第 %(draft_number)s 稿第 %(review_number)s 次复核无法核实，%(reason)s。",
@@ -94,13 +101,18 @@ def applicability_history(asset_id: UUID, *, draft_number: int | None = None) ->
 
     ids = {row.pk for row in rows}
     grouped = {r.pk: {} for r in reviews}
-    originals = {}
     for entry in ApplicabilityItem.objects.filter(review_id__in=grouped).select_related("origin"):
         grouped[entry.review_id][entry.plan_item_id] = entry
-        originals[entry.review_id, entry.plan_item_id] = entry
-    records = tuple(HistoryEntry(summarize(r), _problem(version, r, ids, grouped[r.pk], originals))
-                    for r in reviews)
-    return ReviewHistory(version.number, records, tuple(missing))
+
+    # Walk once in review order so a later decision cannot change an earlier diagnostic.
+    latest = {}
+    records = []
+    for review in reversed(reviews):
+        entries = grouped[review.pk]
+        latest.update((pk, item) for pk, item in entries.items() if item.is_explicit)
+        problem = _problem(version, review, ids, entries, latest)
+        records.append(HistoryEntry(summarize(review), problem))
+    return ReviewHistory(version.number, tuple(reversed(records)), tuple(missing))
 
 
 def _changed_fields(old, new):

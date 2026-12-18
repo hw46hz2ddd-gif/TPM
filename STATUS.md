@@ -81,7 +81,7 @@ Last updated: 2026-12-17
 
 ## Next task
 
-Integrate the local phase nine branch after review. Maintenance exemptions, trigger configuration, approval, production permissions and dispatch remain separate. Item-level exclusions cannot grant an asset-level exemption.
+Decide whether to open a PR for the local phase nine branch. Independent review found two integrity issues. The fixes now check the most recent explicit submission for each row and roll back saves dated before the draft or a retained judgment. One minor issue remains. Invalid draft and review numbers share an error message. Maintenance exemptions, trigger configuration, approval, production permissions and dispatch remain separate. Item-level exclusions cannot grant an asset-level exemption.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -132,7 +132,7 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 
 ## Verification
 
-- 2026-12-17 phase nine added 31 tests. SQLite passed 202 of 228 maintenance tests and 560 of 594 overall with 26 and 34 PostgreSQL-only skips. Isolated PostgreSQL 16.15 passed all 228 maintenance tests and 593 of 594 overall with one SQLite-only skip. The six new races passed three consecutive runs. Upgrading 0006 to 0007 preserved existing synthetic records and left both new tables empty. Both backends reported zero Django issues and no migration drift.
+- 2026-12-18 phase nine added 36 tests, including five that reproduced the independent review findings before the fixes. SQLite passed 207 of 233 maintenance tests and 565 of 599 overall with 26 and 34 PostgreSQL-only skips. Isolated PostgreSQL 16.15 passed all 233 maintenance tests and 598 of 599 overall with one SQLite-only skip. The six new races passed three consecutive runs. Upgrading 0006 to 0007 preserved existing synthetic records and left both new tables empty. Both backends reported zero Django issues and no migration drift.
 
 - 2026-12-17 the reviewed PR #21 head `b9f4f64` and merged tree `12c539f` produced identical results on both backends. The independent reviewer rechecked both fixes, ran all 27 SQLite draft and migration tests, and confirmed that rejected replacements leave the original approval intact. Six PostgreSQL race tests each passed three additional runs on the reviewed head. The temporary server was stopped. GitHub reported no check runs, commit statuses, workflows, reviews or discussion threads.
 

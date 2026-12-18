@@ -504,11 +504,12 @@ Version 1 固定列依次为 `批准_Asset ID`、`批准_父资产 ID`、`批准
 | | `item_count` | 该稿全部明细数量，约束 `applicability_has_items` 限制为正整数 |
 | `ApplicabilityItem` | `review`、`plan_item` | 关联复核和原 PlanItem，反向复核明细名为 `items`。约束 `applicability_unique_item` 限制同次同项唯一 |
 | | `status`、`note` | `applicability_valid_status` 限制为 pending、applicable、excluded。待确认的备注可空，适用依据和不适用理由由服务逐行校验为非空文本 |
+| | `is_explicit` | 布尔值，独立记录本次是否明确提交该行。即使结论与说明未变，重申也记为真 |
 | | `origin` | 可空的 ApplicabilityReview 外键。未明确提交的初始待确认项为空，明确判断指向本次，沿用时指向同稿中实际作出该判断的原记录 |
 
 保存时按设备、计划、模板 UUID、账号顺序取锁，核对勾选稿号和复核序号。模板已替代时须先重选或移除。仅勾选行可复核。新稿默认为待确认，紧邻上稿的结论和说明只供对照。复核不改变勾选稿号，也不批准、豁免或派单。
 
-[历史核验](../../apps/maintenance/applicability_history.py)检查目标快照及实际沿用的原判断，损坏和缺号在摘要中标明。早期无关行损坏不阻止独立完整的后续复核。回退 0007 会丢失复核历史，已有业务数据须单独评估并备份。
+[历史核验](../../apps/maintenance/applicability_history.py)按目标复核序号核对每行最近一次明确提交的记录及实际沿用的判断，损坏和缺号在摘要中标明。早期无关行损坏不阻止独立完整的后续复核。若保存时间早于勾选稿或实际沿用的判断，整次保存回滚。回退 0007 会丢失复核历史，已有业务数据须单独评估并备份。
 
 ## 8. 当前未实现边界
 

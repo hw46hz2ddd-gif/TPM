@@ -1,4 +1,5 @@
 from dataclasses import FrozenInstanceError, replace
+from datetime import timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -57,7 +58,7 @@ class ApplicabilitySchemaTests(ApplicabilityFixture, TestCase):
         ])
         self.item, = ApplicabilityItem._writer.bulk_create([
             ApplicabilityItem(review=self.header, plan_item=self.row, status="applicable",
-                              note="手册", origin=self.header)
+                              note="手册", origin=self.header, is_explicit=True)
         ])
 
     def test_schema_rejects_duplicates_zeroes_and_invalid_states(self):
@@ -65,8 +66,8 @@ class ApplicabilitySchemaTests(ApplicabilityFixture, TestCase):
             ApplicabilityReview(**self.fields, number=1, item_count=2),
             ApplicabilityReview(**self.fields, number=0, item_count=2),
             ApplicabilityReview(**self.fields, number=2, item_count=0),
-            ApplicabilityItem(review=self.header, plan_item=self.row, status="pending"),
-            ApplicabilityItem(review=self.header, plan_item=self.operator, status="unknown"),
+            ApplicabilityItem(review=self.header, plan_item=self.row, status="pending", is_explicit=False),
+            ApplicabilityItem(review=self.header, plan_item=self.operator, status="unknown", is_explicit=False),
         ):
             with self.subTest(obj=invalid), self.assertRaises(IntegrityError), transaction.atomic():
                 type(invalid)._writer.bulk_create([invalid])
@@ -203,6 +204,26 @@ class ReviewTests(ApplicabilityFixture, TestCase):
         self.assertEqual(self.read().draft.replacements[0].current_number, 3)
         self.reject("review_stale_template", change, expected_number=2)
 
+    def test_clock_before_draft_rolls_back_first_review(self):
+        change = Judgment(self.m, "applicable", "手册")
+        with patch.object(timezone, "now", return_value=self.version.created_at - timedelta(seconds=1)):
+            self.reject("review_time_conflict", change)
+        self.assertEqual(self.read().number, 0)
+        self.assertEqual(self.review(change), self.read())
+
+    def test_clock_before_inherited_origin_rolls_back_only_new_review(self):
+        start = self.version.created_at
+        with patch.object(timezone, "now", return_value=start + timedelta(seconds=2)):
+            first = self.review(Judgment(self.m, "applicable", "手册"))
+        change = Judgment(self.o, "pending", "待查")
+        with patch.object(timezone, "now", return_value=start + timedelta(seconds=1)):
+            self.reject("review_time_conflict", change, expected_number=1)
+        self.assertEqual(self.read(), first)
+        with patch.object(timezone, "now", return_value=first.summary.created_at):
+            second = self.review(change, expected_number=1)
+        self.assertEqual(second.number, 2)
+        self.assertEqual(second, self.read())
+
     def test_database_error_leaves_no_snapshot_or_gap(self):
         change = Judgment(self.m, "applicable", "手册")
         self.review(change)
@@ -295,6 +316,28 @@ class ReviewIntegrityTests(ApplicabilityFixture, TestCase):
         self.assertEqual((params["draft_number"], params["review_number"]), (1, number))
         self.assertTrue(params["reason"])
         self.assertTrue(self.history().reviews[0].damaged)
+
+    def test_older_identical_judgment_cannot_replace_last_reaffirmation(self):
+        second = self.review(Judgment(self.m, "applicable", "图纸"), expected_number=1, actor=self.peer)
+        third = self.review(Judgment(self.o, "pending"), expected_number=2)
+        self.assertEqual(third.items[0].origin, second.summary)
+        ApplicabilityItem._writer.filter(review__number=3, plan_item_id=self.m).update(
+            origin=ApplicabilityReview.objects.get(number=1))
+        self.blocked_review(3)
+        self.assertEqual(self.read(review_number=2), second)
+        self.assertEqual([r.damaged for r in self.history().reviews], [True, False, False])
+
+    def test_inherited_row_cannot_be_reassigned_to_current_reviewer(self):
+        self.review(Judgment(self.o, "pending"), expected_number=1, actor=self.peer)
+        ApplicabilityItem._writer.filter(review__number=2, plan_item_id=self.m).update(
+            origin=ApplicabilityReview.objects.get(number=2))
+        self.blocked_review(2)
+
+    def test_explicit_pending_cannot_lose_its_origin_when_carried_forward(self):
+        self.review(Judgment(self.m, "pending"), expected_number=1)
+        self.review(Judgment(self.o, "pending"), expected_number=2)
+        ApplicabilityItem._writer.filter(review__number=3, plan_item_id=self.m).update(origin=None)
+        self.blocked_review(3)
 
     def test_damaged_prior_row_only_blocks_its_dependents(self):
         self.review(Judgment(self.m, "pending"), expected_number=1)

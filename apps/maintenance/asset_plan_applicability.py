@@ -72,7 +72,13 @@ def _append(version, number, actor, reason, rows, judgments, previous):
             status, note, origin = old.status, old.note, old.origin
         else:
             status, note, origin = Status.PENDING, "", None
-        entries[row.pk] = ApplicabilityItem(review=review, plan_item=row, status=status, note=note, origin=origin)
+        entries[row.pk] = ApplicabilityItem(
+            review=review, plan_item=row, status=status, note=note, origin=origin, is_explicit=change is not None,
+        )
+    if review.created_at < version.created_at or any(
+        item.origin_id and item.origin.created_at > review.created_at for item in entries.values()
+    ):
+        raise ValidationError("复核时间早于勾选稿或沿用的判断，请核对系统时间后重试。", code="review_time_conflict")
     ApplicabilityItem._writer.bulk_create(list(entries.values()))
     return review, entries
 

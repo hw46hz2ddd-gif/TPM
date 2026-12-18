@@ -31,7 +31,7 @@
 
 **Files:** 修改 `models.py`，新建 `migrations/0007_asset_plan_applicability.py`、`tests/test_asset_plan_applicability.py`。
 
-**Interfaces:** ApplicabilityReview(version, number, actor, created_at, reason, item_count) 和 ApplicabilityItem(review, plan_item, status, note, origin)。origin 为最后明确判断的复核记录外键，默认待确认时为空。
+**Interfaces:** ApplicabilityReview(version, number, actor, created_at, reason, item_count) 和 ApplicabilityItem(review, plan_item, status, note, origin, is_explicit)。origin 为最后明确判断的复核记录外键，默认待确认时为空。独立复核后补入 is_explicit，单独记录本次是否明确提交该行。
 
 - [x] **1. 写 R12 测试。** 在已保存的勾选稿上验证稿内复核号、复核内明细唯一，序号和行数为正，状态枚举和外键保护。验证公开 ORM。
 ```python
@@ -105,4 +105,6 @@ def test_concurrent_first_reviews(self):
 - 已按确认的方式在本会话逐项 TDD。初始基线 563 项。模型缺失、复核接口缺失、缺少上一稿对照和错误放行损坏的原判断均先由失败测试复现。见[复核测试](../../../apps/maintenance/tests/test_asset_plan_applicability.py)。
 - [并发用例](../../../apps/maintenance/tests/test_asset_plan_applicability_races.py)覆盖首存、同序号不同项、勾选另存及模板批准两种先后。仅在独立副本移除模板锁，两项换版用例按预期失败。正式实现 6 项各通过三轮。
 - [迁移用例](../../../apps/maintenance/tests/test_asset_plan_applicability_migration.py)核对 0006 到 0007 的原维护记录和设备编号，新增两表为空。未访问真实工作簿或业务库。
-- SQLite 维护专项 202 通过、26 跳过，全量 560 通过、34 跳过。隔离 PostgreSQL 16.15 维护专项 228 全通过，全量 593 通过、1 跳过。跳过项均为另一后端专用。两端 Django 系统检查和迁移漂移检查均通过。
+- 独立复核发现同一判断重申后可能错误追溯到更早的账号，以及系统时间回拨时可能保存无法重读的记录。新增 5 项回归先失败再通过。按同稿同明细截至目标序号的最后一次明确提交核对来源，覆盖误指更早的判断、误指本次、丢失待确认判断人。保存时间早于勾选稿或实际沿用的判断时整次回滚，原记录可读且可重试。
+- 修复后共新增 36 项。SQLite 维护专项 207 通过、26 跳过，全量 565 通过、34 跳过。隔离 PostgreSQL 16.15 维护专项 233 全通过，全量 598 通过、1 跳过。跳过项均为另一后端专用。两端 Django 系统检查和迁移漂移检查均通过。
+- 轻微待办：无效勾选稿号和复核序号目前共用错误提示，后续可分别指出字段。

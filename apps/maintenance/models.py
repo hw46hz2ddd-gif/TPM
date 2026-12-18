@@ -316,6 +316,8 @@ class ApplicabilityItem(_History):
     plan_item = models.ForeignKey(PlanItem, on_delete=models.PROTECT, related_name="+")
     status = models.CharField(max_length=10, choices=Status)
     note = models.TextField(blank=True)
+    # Independent of origin so an inherited row cannot claim a new author by changing its FK.
+    is_explicit = models.BooleanField()
     # The review that last explicitly judged this row, including an explicit return to pending.
     origin = models.ForeignKey(ApplicabilityReview, null=True, on_delete=models.PROTECT, related_name="+")
 
