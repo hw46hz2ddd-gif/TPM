@@ -71,7 +71,7 @@ Last updated: 2026-12-17
 
 ## Next task
 
-Review the [phase seven design draft](docs/superpowers/specs/2026-12-17-asset-plan-selection-design.md) for read-only selection of checklist items for one asset. The user selected preview without saving a plan. A matching task in an unselected source is informational, even when its standards differ. Two selected sources for one task require an explicit choice. Approval of the design is pending. Plan persistence, activation, real permissions and dispatch remain separate.
+The user approved the [phase seven design](docs/superpowers/specs/2026-12-17-asset-plan-selection-design.md). Follow the [implementation plan](docs/superpowers/plans/2026-12-17-asset-plan-selection.md) to validate sources, explain differences and recheck versions. A matching task in an unselected source is informational, even when its standards differ. Two selected sources for one task require an explicit choice. Plan persistence, activation, real permissions and dispatch remain separate.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
