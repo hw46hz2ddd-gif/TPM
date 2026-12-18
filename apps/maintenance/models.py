@@ -389,3 +389,47 @@ class ExemptionCounter(_History):
 
     class Meta(_History.Meta):
         constraints = [models.CheckConstraint(condition=models.Q(number__gt=0), name="exemption_counter_positive")]
+
+
+class TriggerCounter(_History):
+    version = models.OneToOneField(AssetPlanVersion, on_delete=models.PROTECT, related_name="trigger_counter")
+    number = models.PositiveIntegerField()
+
+    class Meta(_History.Meta):
+        constraints = [models.CheckConstraint(condition=models.Q(number__gt=0), name="trigger_positive_counter")]
+
+
+class TriggerBatch(_History):
+    version = models.ForeignKey(AssetPlanVersion, on_delete=models.PROTECT, related_name="trigger_batches")
+    asset_uuid = models.UUIDField()
+    draft_number = models.PositiveIntegerField()
+    number = models.PositiveIntegerField()
+    review = models.ForeignKey(ApplicabilityReview, on_delete=models.PROTECT, related_name="+")
+    review_number = models.PositiveIntegerField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    change_reason = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    item_count = models.PositiveIntegerField()
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["version", "number"], name="trigger_unique_batch"),
+            models.CheckConstraint(condition=models.Q(number__gt=0, draft_number__gt=0, review_number__gt=0,
+                                                       item_count__gt=0), name="trigger_positive_numbers"),
+        ]
+
+
+class TriggerEntry(_History):
+    batch = models.ForeignKey(TriggerBatch, on_delete=models.PROTECT, related_name="entries")
+    plan_item = models.ForeignKey(PlanItem, on_delete=models.PROTECT, related_name="+")
+    origin = models.ForeignKey(ApplicabilityReview, on_delete=models.PROTECT, related_name="+")
+    previous = models.ForeignKey("self", on_delete=models.PROTECT, null=True, related_name="+")
+    action = models.CharField(max_length=10)
+    parameters = models.JSONField()
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["batch", "plan_item"], name="trigger_unique_change"),
+            models.CheckConstraint(condition=models.Q(action__in=["save", "reconfirm", "clear"]),
+                                   name="trigger_valid_action"),
+        ]

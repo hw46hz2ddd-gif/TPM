@@ -55,11 +55,11 @@ def test_fixed_calendar(self):
 
 **Interfaces** 继承 `_History`。新增 `TriggerCounter(version, number)`、`TriggerBatch(version, asset_uuid, draft_number, number, review, review_number, actor, change_reason, created_at, item_count)`、`TriggerEntry(batch, plan_item, origin, previous, action, parameters)`。origin 指向本行原判断的 ApplicabilityReview，previous 指向同一勾选行上次变更。parameters 为规范 JSON 对象。
 
-- [ ] 1. 写 `test_upgrade_preserves_reviews_and_exemptions`，断言 0008 的合成勾选、复核和豁免逐表不变，0009 仅增三张空表。`test_protection`、`test_constraints` 断言公开改删、删除被引用记录、重复编号、同批同行、非法动作及零号均失败。
-- [ ] 2. 运行 `$PY manage.py test apps.maintenance.tests.test_trigger_storage apps.maintenance.tests.test_exemption_storage --settings=config.test_settings`，确认缺少模型或表。
-- [ ] 3. 用 PROTECT、一稿一个计数器、稿内批号唯一、批内勾选行唯一、正数与动作约束实现存储。运行 `$PY manage.py makemigrations maintenance --name asset_plan_triggers --settings=config.test_settings`，检查无既有表数据变更。
-- [ ] 4. 重跑第 2 步，复现旧迁移测试把所有后续表算入 0008 的失败。将其断言限定在 0007 升至 0008，保留清理时恢复最新迁移。重跑两个模块及 `$PY manage.py makemigrations --check --dry-run --settings=config.test_settings`，要求通过且无漂移。
-- [ ] 5. 本地提交 `Protect per-draft trigger batches, item changes and counters`。
+- [x] 1. 写 `test_upgrade_preserves_reviews_and_exemptions`，断言 0008 的合成勾选、复核和豁免逐表不变，0009 仅增三张空表。`test_protection`、`test_constraints` 断言公开改删、删除被引用记录、重复编号、同批同行、非法动作及零号均失败。
+- [x] 2. 运行 `$PY manage.py test apps.maintenance.tests.test_trigger_storage apps.maintenance.tests.test_exemption_storage --settings=config.test_settings`，确认缺少模型或表。
+- [x] 3. 用 PROTECT、一稿一个计数器、稿内批号唯一、批内勾选行唯一、正数与动作约束实现存储。运行 `$PY manage.py makemigrations maintenance --name asset_plan_triggers --settings=config.test_settings`，检查无既有表数据变更。
+- [x] 4. 重跑第 2 步，复现旧迁移测试把所有后续表算入 0008 的失败。将其断言限定在 0007 升至 0008，保留清理时恢复最新迁移。重跑两个模块及 `$PY manage.py makemigrations --check --dry-run --settings=config.test_settings`，要求通过且无漂移。
+- [x] 5. 本地提交 `Protect per-draft trigger batches, item changes and counters`。
 
 ### Task 3: 当前勾选与可填写范围（T01–T04、T12、T17）
 
