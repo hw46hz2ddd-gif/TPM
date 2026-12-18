@@ -1,7 +1,6 @@
 """Persist full, verified asset selections. A save never approves a plan."""
 
 from dataclasses import dataclass
-from datetime import datetime
 from uuid import UUID
 
 from django.contrib.auth.models import AbstractBaseUser
@@ -10,6 +9,7 @@ from django.db import transaction
 
 from apps.assets.models import Asset
 
+from .asset_plan_history import DraftSummary, _inconsistent, _restore, _summary
 from .asset_plan_selection import AssetRef, SelectionIssue, SelectionPreview, TemplateChoice, preview_asset_selection
 from .catalog_versions import _check_actor
 from .checklist_catalog import task_key
@@ -18,17 +18,6 @@ from .models import (
 )
 from .selection_comparison import SelectionSource
 from .template_reviews import _lock_actor, _text
-
-
-@dataclass(frozen=True)
-class DraftSummary:
-    number: int
-    catalog_id: UUID
-    round_no: int
-    created_by_id: int
-    created_at: datetime
-    reason: str
-    item_count: int
 
 
 @dataclass(frozen=True)
@@ -52,11 +41,6 @@ class PlanConflict(ValidationError):
                          params={"current_number": current_number})
 
 
-def _summary(version: AssetPlanVersion) -> DraftSummary:
-    return DraftSummary(version.number, version.catalog_id, version.review.round_no, version.created_by_id,
-                        version.created_at, version.reason, version.item_count)
-
-
 def _lock_asset(asset_id: UUID) -> Asset:
     if isinstance(asset_id, UUID):
         asset = Asset.objects.select_for_update().filter(pk=asset_id).first()
@@ -65,12 +49,14 @@ def _lock_asset(asset_id: UUID) -> Asset:
     raise ValidationError("找不到指定设备。", code="asset_not_found")
 
 
-def _lock_sources(templates) -> set[UUID]:
+def _lock_sources(templates, current: AssetPlanVersion | None) -> set[UUID]:
     ids = {
         choice.template_id for choice in templates
         if isinstance(choice, TemplateChoice) and isinstance(choice.template_id, UUID)
         and isinstance(choice.item_ids, tuple) and choice.item_ids
     }
+    if current:
+        ids.update(current.items.values_list("template_item__version__template_id", flat=True))
     return set(MaintenanceTemplate.objects.select_for_update().filter(pk__in=ids)
                .order_by("pk").values_list("pk", flat=True))
 
@@ -128,17 +114,23 @@ def save_asset_plan_draft(
     # Lock the asset even if it has no plan yet. Concurrent first saves share this row.
     asset = _lock_asset(asset_id)
     plan = AssetPlan.objects.select_for_update().filter(asset=asset).first()
-    current = plan.versions.order_by("-number").first() if plan else None
+    current = plan.versions.select_related("review").order_by("-number").first() if plan else None
+    if plan and current is None:
+        raise _inconsistent(0, "计划缺失全部修订")
     number = current.number if current else 0
-    if expected_number != number or current:
+    if expected_number != number:
         raise PlanConflict(number)
 
-    locked = _lock_sources(templates if isinstance(templates, tuple) else ())
+    locked = _lock_sources(templates if isinstance(templates, tuple) else (), current)
     _lock_actor(actor)
+    if current:
+        # The latest draft must be readable even if every old selection is being removed.
+        _restore(AssetRef(asset.pk, asset.asset_code, asset.name), current)
     preview = preview_asset_selection(asset_id, catalog_id=catalog_id, templates=templates)
     if not preview.is_valid or not preview.items:
         raise InvalidSelection(preview)
     review, resolved = _resolve(preview, locked)
-    plan, = AssetPlan._writer.bulk_create([AssetPlan(asset=asset)])
+    if plan is None:
+        plan, = AssetPlan._writer.bulk_create([AssetPlan(asset=asset)])
     version = _append(plan, number + 1, review, resolved, actor, reason)
     return SavedDraft(preview.asset, _summary(version), preview.items, preview.warnings)

@@ -3,14 +3,20 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models.deletion import ProtectedError
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from apps.maintenance.asset_plan_drafts import save_asset_plan_draft
+from apps.maintenance.asset_plan_history import asset_plan_history, read_asset_plan_draft
 from apps.maintenance.asset_plan_selection import TemplateChoice
-from apps.maintenance.models import AssetPlan, AssetPlanVersion, AssetTask, CatalogDecision, PlanItem
+from apps.maintenance.models import (
+    AssetPlan, AssetPlanVersion, AssetTask, CatalogDecision, PlanItem, TemplateDecision, TemplateReview,
+)
+from apps.maintenance.template_reviews import copy_template_draft
+from apps.maintenance.template_versions import revise_template
 from apps.maintenance.tests.test_asset_plan_selection import SelectionFixture
 
 
@@ -156,3 +162,207 @@ class FirstSaveTests(PlanFixture, TestCase):
         self.assertEqual(self.counts(), (0, 0, 0, 0))
         self.assertEqual(self.save(self.choice).summary.number, 1)
         self.assertEqual(self.rejected("plan_conflict", self.choice).current_number, 1)
+
+
+class PlanRevisionTests(PlanFixture, TestCase):
+    def test_only_selected_templates_reopen_with_pinned_alternatives(self):
+        comparison = self.publish(self.draft)
+        other = self.publish(self.draft, self.daily)
+        result = self.save(self.choice, comparison, other)
+        draft = read_asset_plan_draft(self.asset.pk)
+        self.assertEqual(draft.summary, result.summary)
+        self.assertEqual(draft.templates, (self.choice, other))
+        self.assertEqual(draft.replacements, ())
+        self.assertEqual(draft.groups, self.preview(self.choice, other).groups)
+        self.assertEqual([row.source.id for row in draft.items], [self.weekly, self.daily])
+        self.assertEqual(draft.items[0].steps[1].action, "查看窗口")
+        self.assertEqual(draft.items[1].source.item.sheet_name, "Checklist - Daily")
+        self.assertEqual(draft.items[0].acceptance, "复核结果")
+        with self.assertRaises(FrozenInstanceError):
+            draft.templates = ()
+        again = self.save(*draft.templates, expected_number=1, reason="再次复核")
+        self.assertEqual(again.summary.number, 2)
+        self.assertEqual(self.counts(), (1, 2, 2, 4))
+        self.assertEqual(asset_plan_history(self.asset.pk), (again.summary, result.summary))
+        self.assertEqual(read_asset_plan_draft(self.asset.pk, number=1), draft)
+        self.assertEqual(read_asset_plan_draft(self.asset.pk).summary, again.summary)
+        self.assertEqual(self.rejected("plan_conflict", other, expected_number=1).current_number, 2)
+
+    def test_identity_survives_removal_reselection_and_asset_renumbering(self):
+        second = self.make_asset("B")
+        self.save(self.choice)
+        original = PlanItem.objects.get().task_id
+        self.save(self.choice, asset_id=second.pk)
+        self.asset.asset_code = "A2"
+        self.asset.save()
+        daily = replace(self.choice, item_ids=(self.daily,))
+        self.save(daily, expected_number=1)
+        self.save(self.publish(self.draft, self.weekly), expected_number=2)
+        self.assertEqual(self.counts(), (2, 4, 3, 4))
+        self.assertEqual(PlanItem.objects.get(version__number=3).task_id, original)
+        self.assertNotEqual(PlanItem.objects.get(task__asset=second).task_id, original)
+        self.assertEqual(read_asset_plan_draft(self.asset.pk, number=1).asset.asset_code, "A2")
+        self.assertEqual(read_asset_plan_draft(self.asset.pk, number=2).templates, (daily,))
+        self.assertEqual(len(asset_plan_history(second.pk)), 1)
+
+    def test_explicit_catalog_change_requires_new_rows(self):
+        self.save(replace(self.choice, item_ids=(self.daily,)))
+        original = PlanItem.objects.get().task_id
+        other = self.catalog(("001", "读数"), ("1", "观察"))
+        self.approve(other)
+        draft = self.content(other)
+        one = other.items.get(task_id="1").pk
+        extra = replace(draft.items[1], catalog_item_id=one)
+        changed = self.publish(replace(draft, items=(*draft.items, extra)), draft.items[1].catalog_item_id, one)
+        wrong = replace(changed, item_ids=(self.daily,))
+        exc = self.rejected("plan_selection_invalid", wrong, catalog_id=other.pk, expected_number=1)
+        self.blocked(exc.preview, "unknown_item")
+        self.save(changed, catalog_id=other.pk, expected_number=1)
+        self.assertEqual(PlanItem.objects.get(version__number=2, position=1).task_id, original)
+        self.assertNotEqual(PlanItem.objects.get(version__number=2, position=2).task_id, original)
+        self.assertEqual(read_asset_plan_draft(self.asset.pk, number=1).summary.catalog_id, self.catalog_a.pk)
+        self.assertEqual(read_asset_plan_draft(self.asset.pk).summary.catalog_id, other.pk)
+
+    def test_replacement_preserves_original_requirements_and_requires_reselection(self):
+        self.save(self.choice)
+        copy_template_draft(self.key, number=1, actor=self.actor, reason="新依据")
+        weekly = replace(self.draft.items[0], acceptance="新版验收")
+        revise_template(self.key, replace(self.draft, items=(weekly,)), expected_number=2, actor=self.actor)
+        self.submit(3)
+        self.save(self.choice, expected_number=1)
+        self.assertEqual(read_asset_plan_draft(self.asset.pk).replacements, ())
+        self.resolve(3)
+        old = read_asset_plan_draft(self.asset.pk)
+        change, = old.replacements
+        self.assertEqual((change.template_id, change.number, change.current_number), (self.key, 1, 3))
+        self.assertEqual(old.items[0].acceptance, "复核结果")
+        self.blocked(self.rejected("plan_selection_invalid", *old.templates, expected_number=2).preview,
+                     "template_changed")
+        self.save(replace(self.choice, number=3), expected_number=2)
+        self.assertEqual(read_asset_plan_draft(self.asset.pk).items[0].acceptance, "新版验收")
+        self.assertEqual(read_asset_plan_draft(self.asset.pk, number=2), old)
+        self.assertEqual(AssetTask.objects.count(), 1)
+
+    def test_removing_superseded_source_is_allowed(self):
+        other = self.publish(self.draft, self.daily)
+        self.save(self.choice, other)
+        copy_template_draft(self.key, number=1, actor=self.actor, reason="调整")
+        self.submit(2)
+        self.resolve(2)
+        self.save(other, expected_number=1)
+        self.assertEqual(read_asset_plan_draft(self.asset.pk).templates, (other,))
+
+    def test_bad_reads_never_fall_back(self):
+        self.assertEqual(asset_plan_history(self.asset.pk), ())
+        self.assert_error("plan_not_found", read_asset_plan_draft, self.asset.pk)
+        self.save(self.choice)
+        for key in (uuid4(), str(self.asset.pk), None):
+            self.assert_error("asset_not_found", read_asset_plan_draft, key)
+            self.assert_error("asset_not_found", asset_plan_history, key)
+        for number in (True, 1.0, "1", 0, -1, 2, 2**80):
+            self.assert_error("plan_not_found", read_asset_plan_draft, self.asset.pk, number=number)
+
+    def test_plan_missing_its_entire_history_cannot_be_treated_as_new(self):
+        AssetPlan._writer.bulk_create([AssetPlan(asset=self.asset)])
+        self.rejected("plan_inconsistent", self.choice)
+
+    def test_invalid_or_interrupted_edit_leaves_the_last_draft_unchanged(self):
+        self.save(self.choice)
+        original = read_asset_plan_draft(self.asset.pk)
+        self.rejected("plan_selection_invalid", expected_number=1)
+        self.rejected("plan_selection_invalid", self.choice, self.publish(self.draft, self.weekly), expected_number=1)
+        daily = replace(self.choice, item_ids=(self.daily,))
+        with patch.object(PlanItem._writer, "bulk_create", side_effect=IntegrityError("中断")):
+            with self.assertRaises(IntegrityError):
+                self.save(daily, expected_number=1)
+        self.assertEqual(self.counts(), (1, 1, 1, 1))
+        self.assertEqual(read_asset_plan_draft(self.asset.pk), original)
+        self.assertEqual(self.save(daily, expected_number=1).summary.number, 2)
+
+    def test_read_cost_is_independent_of_row_and_step_count(self):
+        other = self.make_asset("B")
+        daily = self.draft.items[1]
+        small = self.publish(replace(self.draft, items=(daily,)), self.daily)
+        extra = replace(daily, catalog_item_id=self.catalog_a.items.get(task_id="O-1").pk, steps=daily.steps * 9)
+        large = self.publish(replace(self.draft, items=(*self.draft.items, extra)),
+                             extra.catalog_item_id, self.daily, self.weekly)
+        self.save(small)
+        self.save(large, asset_id=other.pk)
+
+        def capture(asset):
+            with CaptureQueriesContext(connection) as queries:
+                draft = read_asset_plan_draft(asset.pk)
+                self.assertEqual(asset_plan_history(asset.pk), (draft.summary,))
+            for sql in queries:
+                self.assertTrue(sql["sql"].lstrip().upper().startswith("SELECT "), sql)
+                self.assertNotIn("FOR UPDATE", sql["sql"].upper())
+            return len(queries)
+
+        self.assertEqual(capture(self.asset), capture(other))
+
+
+class PlanIntegrityTests(PlanFixture, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.other = self.publish(self.draft, self.daily)
+        self.save(self.other)
+        self.save(self.choice, expected_number=1)
+        self.latest = AssetPlanVersion.objects.get(number=2)
+        self.row = self.latest.items.get()
+
+    def verify_blocked(self):
+        self.assertEqual([s.number for s in asset_plan_history(self.asset.pk)], [2, 1])
+        self.assertEqual(read_asset_plan_draft(self.asset.pk, number=1).templates, (self.other,))
+        with self.assertRaises(ValidationError) as raised:
+            read_asset_plan_draft(self.asset.pk)
+        self.assertEqual(raised.exception.code, "plan_inconsistent")
+        failure = self.rejected("plan_inconsistent", self.other, expected_number=2)
+        self.assertEqual(failure.params["number"], 2)
+        self.assertTrue(failure.params["reason"])
+
+    def test_missing_row_blocks_even_complete_replacement_until_restored(self):
+        PlanItem._writer.filter(pk=self.row.pk).delete()
+        self.verify_blocked()
+        PlanItem._writer.bulk_create([self.row])
+        self.assertEqual(self.save(self.other, expected_number=2).summary.number, 3)
+
+    def test_foreign_task_and_wrong_key_or_position(self):
+        second = self.make_asset("B")
+        self.save(self.choice, asset_id=second.pk)
+        foreign = AssetTask.objects.get(asset=second)
+        wrong = AssetTask.objects.get(asset=self.asset, task_key="001")
+        row = PlanItem._writer.filter(pk=self.row.pk)
+        for changes in (dict(task=foreign), dict(task=wrong), dict(position=2)):
+            with self.subTest(changes=changes):
+                row.update(**changes)
+                self.verify_blocked()
+                row.update(task_id=self.row.task_id, position=1)
+
+    def test_inconsistent_catalog_or_approval_evidence(self):
+        other = self.catalog(("001", "读数"), ("1", "另一项"))
+        self.approve(other)
+        version = AssetPlanVersion._writer.filter(pk=self.latest.pk)
+        version.update(review=other.reviews.get())
+        self.verify_blocked()
+        version.update(review=self.first.review)
+        TemplateDecision._writer.filter(review__template_id=self.key).update(reference="")
+        self.verify_blocked()
+
+    def test_broken_approval_chain_after_replacement(self):
+        copy_template_draft(self.key, number=1, actor=self.actor, reason="修订")
+        self.submit(2)
+        self.resolve(2)
+        TemplateReview._writer.filter(template_id=self.key, status="effective").update(baseline=None)
+        self.verify_blocked()
+
+    def test_one_template_cannot_supply_two_versions_in_a_draft(self):
+        copy_template_draft(self.key, number=1, actor=self.actor, reason="修订")
+        self.submit(2)
+        self.resolve(2)
+        second = TemplateReview.objects.get(template_id=self.key, status="effective").version
+        task = AssetTask.objects.get(asset=self.asset, task_key="001")
+        PlanItem._writer.bulk_create([
+            PlanItem(version=self.latest, task=task, template_item=second.items.get(position=2), position=2)
+        ])
+        AssetPlanVersion._writer.filter(pk=self.latest.pk).update(item_count=2)
+        self.verify_blocked()
