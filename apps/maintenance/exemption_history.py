@@ -85,9 +85,12 @@ def _record_problem(version, event, excluded):
         return "记录时间或变更原因错误"
     if event.review_id:
         review = event.review
-        if (review is None or not _valid_header(review, version)
-                or review.number != event.review_number or event.created_at < review.created_at):
+        if (review is None or review.version_id != version.pk or review.number != event.review_number
+                or not 0 < review.number < 2**31 or not version.created_at <= review.created_at <= event.created_at):
             return "记录所指复核的归属、序号或时间错误"
+        # Withdrawal attests to the target and the withdrawal itself, not the old review's rationale.
+        if event.action != Action.WITHDRAW and not _valid_header(review, version):
+            return "原复核保存信息不完整"
     elif event.review_number:
         return "缺少原复核"
     if event.action == Action.WITHDRAW:
@@ -104,9 +107,13 @@ def basis(items):
 
 
 def verify_chain(asset, version, chain, draft, rows):
-    head, events = chain
+    head, claims = chain
+    # A foreign claim is evidence of a conflict, never a predecessor in this draft.
+    events = [event for event in claims if event.version_id == version.pk]
+    disputed = [HistoryEntry(event.number, None, "记录与设备或稿号归属不符")
+                for event in claims if event.version_id != version.pk]
     evidence = _evidence(version, draft, rows, events) if draft and events else {}
-    problem = ""
+    problem = disputed[0].problem if disputed else ""
     missing = []
     entries = []
     prior = None
@@ -122,7 +129,9 @@ def verify_chain(asset, version, chain, draft, rows):
         if not issue and prior and entries[-1].record and event.action in (Action.CORRECT, Action.RECONFIRM):
             changed = basis(entries[-1].record.excluded) != basis(excluded)
             if changed != (event.action == Action.RECONFIRM):
+                # Both bases are verifiable, so this is a contradictory transition, not missing evidence.
                 issue = "操作与维护依据变化不符"
+                problem = problem or issue
         record = None
         if not issue:
             record = Record(event.number, event.review_number, event.action, event.actor_id, event.created_at,
@@ -134,7 +143,9 @@ def verify_chain(asset, version, chain, draft, rows):
         missing.append((expected, head))
     if head != len(events) or expected != head + 1 or missing:
         problem = problem or "独立序号与现有记录不一致"
-    return ExemptionHistory(version.number, head, tuple(reversed(entries)), tuple(reversed(missing)), problem)
+    entries.extend(disputed)
+    entries.sort(key=lambda entry: entry.number, reverse=True)
+    return ExemptionHistory(version.number, head, tuple(entries), tuple(reversed(missing)), problem)
 
 
 def exemption_history(asset_id: UUID, *, draft_number: int | None = None) -> ExemptionHistory:
@@ -153,8 +164,9 @@ def read_exemption_record(asset_id: UUID, *, number: int, draft_number: int | No
     if type(number) is int and 0 < number < 2**31:
         matches = [e for e in history.entries if e.number == number]
         if matches:
-            if len(matches) == 1 and matches[0].record:
-                return matches[0].record
+            verified = [entry.record for entry in matches if entry.record]
+            if len(verified) == 1:
+                return verified[0]
             raise ValidationError("第 %(draft_number)s 稿第 %(number)s 条记录无法核实。",
                                   code="exemption_inconsistent",
                                   params={"draft_number": history.draft_number, "number": number})

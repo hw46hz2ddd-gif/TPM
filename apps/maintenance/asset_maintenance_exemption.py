@@ -3,6 +3,7 @@
 from dataclasses import replace
 from uuid import UUID
 
+from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractBaseUser
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -16,7 +17,7 @@ from .checklist_catalog import ChecklistResponsible
 from .exemption_history import basis, exemption_history, load_chain, read_exemption_record, verify_chain
 from .exemption_results import ExemptionResult, PreviousDraft
 from .models import AssetPlan, ExemptionCounter, ExemptionRecord
-from .template_reviews import _lock_actor, _text
+from .template_reviews import _text
 
 __all__ = ["read_exemption", "save_exemption", "exemption_history", "read_exemption_record"]
 
@@ -138,7 +139,9 @@ def save_exemption(
         raise ValidationError("请先建勾选稿。", code="plan_not_found")
     version = _require_version(ref, None)
     _lock_sources((), version)
-    _lock_actor(actor)
+    users = get_user_model().objects.select_for_update(no_key=True)
+    if not users.filter(pk=actor.pk, is_active=True).exists():
+        raise ValidationError("请使用已保存且启用的账号。", code="invalid_actor", params={"path": "actor"})
     chain = load_chain(ref, version)
     review = review_for(version)
     head, events = chain

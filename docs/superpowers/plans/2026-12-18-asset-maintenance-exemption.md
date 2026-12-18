@@ -69,7 +69,7 @@
 
 **Interfaces** 用任务 1–3 的表、资格和历史。产出 `save_exemption(asset_id: UUID, *, draft_number: int, expected_review_number: int, expected_number: int, action: str, actor: AbstractBaseUser, change_reason: str, reason: str = "", reference: str = "") -> ExemptionResult`。动作 `record` 用于初次和撤回后，`correct` 用于当前理由，`reconfirm` 用于依据变化，`withdraw` 仅需变更原因。
 
-- [x] 1. 写 `test_lifecycle`、`test_validation`、`test_conflict`、`test_atomic_counter`、`test_time`、`test_damaged_dependencies`。断言操作号连续、撤回不恢复、失效理由可撤回、已变更依据须重确认。校验字段定位、布尔、越界、账号删除、过期三号和重放。验证历史追加后序号推进失败整笔回滚，早期依据损坏的三种后续写入结果。
+- [x] 1. 写 `test_lifecycle`、`test_validation`、`test_conflict`、`test_atomic_counter`、`test_time`、`test_damaged_dependencies`。断言操作号连续、撤回不恢复、失效理由可撤回、已变更依据须重确认。校验字段定位、布尔、越界、账号删除或停用、过期三号和重放。验证历史追加后序号推进失败整笔回滚，早期依据损坏的三种后续写入结果。
 - [x] 2. 运行 `$PY manage.py test apps.maintenance.tests.test_exemption_writes --settings=config.test_settings`，确认缺少事务写入。
 - [x] 3. 实现 `save_exemption`。锁设备、计划、UUID 有序模板和账号。重读三号，冲突以 `exemption_conflict` 返回 `draft_number, review_number, number`。核实资格、链、操作、文本、时序和 2**31-1 上限。写事件并创建或条件推进独立序号。
 - [x] 4. 重跑第 2 步应全绿。确认没有改变勾选稿、复核、点检或工单。
@@ -86,6 +86,13 @@
 - [x] 3. 仅在复现失败后调整对应锁序或批量读取。重跑第 2 步应全绿。
 - [x] 4. 执行下方两端验收，记录实测数量、跳过原因、回退风险和下一步。
 - [x] 5. 本地提交 `Verify exemption races, query bounds and phase ten acceptance`。
+
+## 独立复核后的回归
+
+- [x] E09、E13 用 `test_foreign_claim_never_becomes_the_local_predecessor` 验证两种插入顺序。争议记录脱敏，独立可核实的本稿明细仍按号可查，禁止继续写入。
+- [x] E13 用 `test_proven_action_contradiction_breaks_the_chain` 验证两次依据均可查明时，错误的操作关系阻止续编。
+- [x] E16 用 `test_withdrawal_does_not_rely_on_old_review_text` 验证旧复核说明损坏时，独立撤回仍有自己的原因与时序。
+- [x] E11 用 `test_disabled_actor_cannot_append_even_with_a_stale_user_object` 验证服务锁内核对数据库中的启用状态，保留既有署名。
 
 ## 双后端验收
 

@@ -174,3 +174,29 @@ class HistoryTests(ApplicabilityFixture, TestCase):
 
     def detail(self, number):
         return read_exemption_record(self.asset.pk, number=number)
+
+    def test_foreign_claim_never_becomes_the_local_predecessor(self):
+        def submit(asset, number):
+            save_exemption(asset.pk, draft_number=1, expected_review_number=0, expected_number=number,
+                           action="correct" if number else "record", actor=self.peer, change_reason="核对",
+                           reason=asset.asset_code, reference="手册")
+
+        for foreign_first in (True, False):
+            with self.subTest(foreign_first=foreign_first):
+                local = self.make_asset(f"local-{foreign_first}")
+                foreign = self.make_asset(f"foreign-{foreign_first}")
+                for asset in (local, foreign):
+                    self.save(replace(self.choice, item_ids=(self.daily,)), asset_id=asset.pk)
+                for asset in ((foreign, local) if foreign_first else (local, foreign)):
+                    submit(asset, 0)
+                submit(local, 1)
+                ExemptionRecord._writer.filter(asset_uuid=foreign.pk).update(asset_uuid=local.pk)
+                self.assertEqual(read_exemption(local.pk).state, "damaged")
+                self.assertEqual(read_exemption(foreign.pk).state, "damaged")
+                log = self.log(local.pk)
+                self.assertEqual([entry.record.number for entry in log.entries if entry.record], [2, 1])
+                disputed, = [entry for entry in log.entries if entry.problem]
+                self.assertEqual((disputed.number, disputed.record), (1, None))
+                for number in (1, 2):
+                    self.assertEqual(read_exemption_record(local.pk, number=number).reason, local.asset_code)
+                self.assert_error("exemption_inconsistent", submit, local, 2)

@@ -230,3 +230,31 @@ class WriteTests(ExemptionFixture, TestCase):
         self.damage_origin()
         self.assertEqual(self.write("record", 2, 2).number, 3)
         self.assertTrue(self.log().entries[-1].problem)
+
+    def test_withdrawal_does_not_rely_on_old_review_text(self):
+        self.write()
+        self.write("withdraw", 1)
+        self.review(self.exclude, expected_number=1)
+        ApplicabilityReview._writer.filter(number=1).update(reason=" ")
+        self.assertEqual(self.view().state, "withdrawn")
+        withdrawal, original = self.log().entries
+        self.assertTrue(original.problem)
+        self.assertEqual(withdrawal.record.change_reason, "核对配置")
+        self.assertEqual(self.write("record", 2, 2).number, 3)
+
+    def test_proven_action_contradiction_breaks_the_chain(self):
+        self.write()
+        self.write("correct", 1)
+        self.write("correct", 2)
+        ExemptionRecord._writer.filter(number=2).update(action="reconfirm")
+        self.assertTrue(self.log().entries[1].problem)
+        self.assertEqual(self.view().state, "damaged")
+        self.assertIsNone(self.view().current)
+        self.refused("exemption_inconsistent", "correct", 3)
+
+    def test_disabled_actor_cannot_append_even_with_a_stale_user_object(self):
+        self.write()
+        type(self.peer).objects.filter(pk=self.peer.pk).update(is_active=False)
+        self.refused("invalid_actor", "withdraw", 1)
+        self.assertEqual(self.view().current.actor_id, self.peer.pk)
+        self.assertEqual(self.write("withdraw", 1, actor=self.actor).state, "withdrawn")
