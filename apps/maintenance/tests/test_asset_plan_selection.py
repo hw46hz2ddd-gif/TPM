@@ -97,6 +97,24 @@ class SelectionSourceTests(SelectionFixture, TestCase):
             self.blocked(self.preview(replace(self.choice, number=bad, item_ids=())), "invalid_selection")
             self.blocked(self.preview(replace(self.choice, item_ids=(bad,))), "invalid_selection")
 
+    def test_invalid_template_id_still_reports_each_independent_input_error(self):
+        invalid = TemplateChoice("bad", 0, (False, self.daily, self.daily))
+        missing = TemplateChoice([], -1)
+        result = self.preview(invalid, missing, self.choice)
+        self.blocked(result, "invalid_selection")
+        self.assertEqual([(i.code, i.path, i.first_path) for i in result.issues], [
+            ("invalid_selection", "templates[0].template_id", None),
+            ("invalid_selection", "templates[0].number", None),
+            ("invalid_selection", "templates[0].item_ids[0]", None),
+            ("duplicate_item", "templates[0].item_ids[2]", "templates[0].item_ids[1]"),
+            ("invalid_selection", "templates[1].template_id", None),
+            ("invalid_selection", "templates[1].number", None),
+            ("invalid_selection", "templates[1].item_ids", None),
+        ])
+        self.assertTrue(all(i.template_id is None for i in result.issues))
+        self.assertEqual(result.groups[0].reference.template_id, self.key)
+        self.assertEqual(result.warnings, ())
+
     def test_missing_selection_is_not_comparison(self):
         self.blocked(self.preview(), "empty_selection")
         self.blocked(self.preview(replace(self.choice, item_ids=[])), "empty_selection")

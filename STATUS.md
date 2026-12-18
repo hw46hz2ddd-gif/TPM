@@ -73,7 +73,7 @@ Last updated: 2026-12-17
 
 ## Next task
 
-Review the local phase seven branch `codex/task12-asset-plan-selection` against `main@121f386` for integration. No push or PR is authorized for this branch yet. A later design must define draft persistence, applicability, exclusions, triggers and validation at save time. The final preview query checks all loaded versions together, but a later approval can invalidate the result. Activation, real permissions and dispatch remain separate.
+Phase seven is implemented and reviewed on local branch `codex/task12-asset-plan-selection` based on `main@121f386`. Integration is pending. A later design must define draft persistence, applicability, exclusions, triggers and validation at save time. The final preview query checks all loaded versions together, but a later approval can invalidate the result. Activation, real permissions and dispatch remain separate.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -124,7 +124,7 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 
 ## Verification
 
-- 2026-12-17 phase seven added 22 tests. SQLite passed 149 of 163 maintenance tests and 507 of 529 overall, skipping 14 and 22 PostgreSQL-only cases. Isolated PostgreSQL 16.15 passed all 163 maintenance tests and 528 of 529 overall with one SQLite-only skip. Both version replacement races ran on distinct PostgreSQL connections. Query capture verified SELECT-only access and equal query counts with more rows and steps. Both Django checks reported zero issues and no migration drift.
+- 2026-12-17 phase seven added 23 tests. Independent review found incomplete diagnostics on malformed template UUIDs. The regression now verifies all independent field errors in one result. SQLite passed 150 of 164 maintenance tests and 508 of 530 overall, skipping 14 and 22 PostgreSQL-only cases. Isolated PostgreSQL 16.15 passed all 164 maintenance tests and 529 of 530 overall with one SQLite-only skip. Both version replacement races ran on distinct PostgreSQL connections and passed three extra runs. Query capture verified SELECT-only access and equal query counts with more rows and steps. Both Django checks reported zero issues and no migration drift.
 
 - 2026-12-17 PR #19 recheck on separate exports of `74ead96` and merge `121f386` gave the same results on each. SQLite passed 129 of 141 maintenance tests and 487 of 507 overall with 12 and 20 PostgreSQL-only skips. PostgreSQL 16.15 passed 141 of 141 maintenance tests and 506 of 507 overall with one SQLite-only skip. Zero failures, Django issues or migration changes. Repository and whitespace checks passed. The isolated database was stopped and removed. Both independent reviews recommended integration. GitHub showed no automated checks or formal reviews and confirmed the merge.
 

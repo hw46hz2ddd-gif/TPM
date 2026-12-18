@@ -76,7 +76,7 @@
 
 ## 验收场景
 
-以下均为待实施的合成测试。预览只覆盖[验收矩阵 AC-05](../../acceptance/2026-12-01-must-acceptance-matrix.md)的来源和责任识别。
+以下场景已通过合成测试，结果见[实施记录](../plans/2026-12-17-asset-plan-selection.md#执行记录)。预览只覆盖[验收矩阵 AC-05](../../acceptance/2026-12-01-must-acceptance-matrix.md)的来源和责任识别。
 
 | 编号 | 设置与动作 | 预期结果 |
 | --- | --- | --- |

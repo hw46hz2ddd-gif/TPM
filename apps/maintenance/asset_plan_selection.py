@@ -99,15 +99,17 @@ def _sources(index: int, snapshot: TemplateSnapshot, positions: dict[int, int]):
         )
 
 
-def _positions(choice: TemplateChoice, path: str, issues: list[SelectionIssue]) -> dict[int, int]:
+def _positions(
+    item_ids: tuple[int, ...], template_id: UUID | None, path: str, issues: list[SelectionIssue],
+) -> dict[int, int]:
     positions = {}
-    for index, key in enumerate(choice.item_ids):
+    for index, key in enumerate(item_ids):
         field = f"{path}.item_ids[{index}]"
         if type(key) is not int or key <= 0:
-            issues.append(SelectionIssue("invalid_selection", field, choice.template_id))
+            issues.append(SelectionIssue("invalid_selection", field, template_id))
         elif key in positions:
             first = f"{path}.item_ids[{positions[key]}]"
-            issues.append(SelectionIssue("duplicate_item", field, choice.template_id, first))
+            issues.append(SelectionIssue("duplicate_item", field, template_id, first))
         else:
             positions[key] = index
     return positions
@@ -152,12 +154,14 @@ def _read_choices(
     loaded = {}
     for index, choice in enumerate(templates):
         path = f"templates[{index}]"
-        if not isinstance(choice, TemplateChoice) or not isinstance(choice.template_id, UUID):
+        if not isinstance(choice, TemplateChoice):
             issues.append(SelectionIssue("invalid_selection", path))
             continue
-        key = choice.template_id
-        first = seen.setdefault(key, path)
-        if first != path:
+        key = choice.template_id if isinstance(choice.template_id, UUID) else None
+        first = seen.setdefault(key, path) if key is not None else None
+        if key is None:
+            issues.append(SelectionIssue("invalid_selection", f"{path}.template_id"))
+        elif first != path:
             issues.append(SelectionIssue("duplicate_template", path, key, first))
         valid_number = type(choice.number) is int and choice.number > 0
         if not valid_number:
@@ -165,8 +169,8 @@ def _read_choices(
         if not isinstance(choice.item_ids, tuple):
             issues.append(SelectionIssue("invalid_selection", f"{path}.item_ids", key))
             continue
-        positions = _positions(choice, path, issues)
-        if first != path or not valid_number or catalog is None:
+        positions = _positions(choice.item_ids, key, path, issues)
+        if key is None or first != path or not valid_number or catalog is None:
             continue
         try:
             snapshot = _load(choice, catalog)
