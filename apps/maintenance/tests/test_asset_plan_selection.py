@@ -1,13 +1,17 @@
 from dataclasses import FrozenInstanceError, replace
+from unittest.mock import patch
 from uuid import uuid4
 
+from django.apps import apps
+from django.db import DatabaseError, connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 from apps.assets.models import Asset
 from apps.maintenance.asset_plan_selection import TemplateChoice, preview_asset_selection
 from apps.maintenance.models import CatalogDecision, TemplateReview, TemplateStep
 from apps.maintenance.selection_comparison import compare_selections
-from apps.maintenance.template_reviews import copy_template_draft, decide_template, submit_template
+from apps.maintenance.template_reviews import copy_template_draft, decide_template, effective_template, submit_template
 from apps.maintenance.template_versions import create_template
 from apps.maintenance.tests.test_template_reviews import ReviewFixture
 
@@ -141,7 +145,9 @@ class SelectionSourceTests(SelectionFixture, TestCase):
         copy_template_draft(self.key, number=2, actor=self.actor, reason="重提")
         self.submit(3)
         self.resolve(3)
-        self.blocked(self.preview(self.choice), "template_changed")
+        stale = self.preview(self.choice)
+        self.blocked(stale, "template_changed")
+        self.assertEqual(stale.issues[0].item_paths, ("templates[0].item_ids[0]",))
         self.assertEqual(self.preview(replace(self.choice, number=3)).items[0].number, 3)
 
     def test_damaged_unselected_step_invalidates_its_entire_template(self):
@@ -282,3 +288,57 @@ class SelectionComparisonTests(SelectionFixture, TestCase):
         self.blocked(result, "template_not_found")
         self.assertEqual([i.code for i in result.issues], ["template_not_found", "requirements_conflict"])
         self.assertEqual(len(result.groups[0].entries), 2)
+
+
+class SelectionQueryTests(SelectionFixture, TestCase):
+    @staticmethod
+    def business_rows():
+        return {
+            model._meta.label: list(model.objects.order_by("pk").values())
+            for model in apps.get_models() if model._meta.app_label in ("assets", "maintenance", "workorders")
+        }
+
+    def test_read_only_query_count(self):
+        weekly, daily = self.draft.items
+        small = self.publish(replace(self.draft, items=(daily,)), self.daily)
+        extra = replace(daily, catalog_item_id=self.catalog_a.items.get(task_id="M-1").pk, steps=daily.steps * 8)
+        large = self.publish(replace(self.draft, items=(weekly, daily, extra)), self.weekly, self.daily,
+                             extra.catalog_item_id)
+        before = self.business_rows()
+
+        def capture(choice):
+            with CaptureQueriesContext(connection) as queries:
+                result = self.preview(choice)
+            self.assertTrue(result.is_valid)
+            self.assertEqual(len(result.items), len(choice.item_ids))
+            self.assertGreater(len(queries), 0)
+            for query in queries:
+                sql = query["sql"].strip().upper()
+                self.assertTrue(sql.startswith("SELECT "), sql)
+                self.assertNotIn("FOR UPDATE", sql)
+                self.assertNotIn("FOR NO KEY UPDATE", sql)
+            return len(queries)
+
+        self.assertEqual(capture(small), capture(large))
+        self.assertEqual(before, self.business_rows())
+
+    def test_one_snapshot_per_template_and_one_final_query(self):
+        other = self.publish(self.draft)
+        with patch("apps.maintenance.asset_plan_selection.effective_template", wraps=effective_template) as read:
+            with CaptureQueriesContext(connection) as queries:
+                result = self.preview(self.choice, other, self.choice)
+        self.blocked(result, "duplicate_template")
+        self.assertEqual(read.call_count, 2)
+        final_sql = queries[-1]["sql"].lower().replace("-", "")
+        self.assertIn(TemplateReview._meta.db_table, final_sql)
+        for key in (self.key, other.template_id):
+            self.assertIn(key.hex, final_sql)
+
+    def test_database_errors_propagate_even_for_comparisons(self):
+        other = self.publish(self.draft)
+        failure = DatabaseError("模拟连接中断")
+        with patch("apps.maintenance.asset_plan_selection.effective_template",
+                   side_effect=[effective_template(self.key), failure]):
+            with self.assertRaises(DatabaseError) as raised:
+                self.preview(self.choice, other)
+        self.assertIs(raised.exception, failure)

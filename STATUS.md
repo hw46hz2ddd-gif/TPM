@@ -11,6 +11,8 @@ Last updated: 2026-12-17
 
 ## Current baseline
 
+- The approved [phase seven design](docs/superpowers/specs/2026-12-17-asset-plan-selection-design.md) and [implementation plan](docs/superpowers/plans/2026-12-17-asset-plan-selection.md) cover a [read-only service](apps/maintenance/asset_plan_selection.py) for one asset. It checks the approved catalog, effective versions and explicit row IDs. [Task comparisons](apps/maintenance/selection_comparison.py) explain every available same-ID alternative. Two selected sources for one task block the whole selection, even when identical. Only an explicitly empty list permits an unavailable source to be treated as a comparison warning.
+
 - The [phase six plan](docs/superpowers/plans/2026-12-17-maintenance-template-review.md) was merged in PR #19. [Template reviews](apps/maintenance/template_reviews.py) freeze edits on submission and record a separate decision. Only approval replaces the effective version. Rejected or effective versions can be copied into a fresh draft. Migration `maintenance.0005` leaves old drafts intact. This internal workflow uses synthetic accounts and provides no production authorization.
 
 - The [phase five plan](docs/superpowers/plans/2026-12-17-maintenance-template-versions.md) was merged in PR #18. The [draft validator](apps/maintenance/template_drafts.py) checks each explicit row and the approved catalog round. [Version services](apps/maintenance/template_versions.py) save complete drafts and read pinned or latest versions. Each step carries its own standard, pass criteria and result requirements. Acceptance is defined once per item. Migration `maintenance.0004` adds four empty tables.
@@ -71,7 +73,7 @@ Last updated: 2026-12-17
 
 ## Next task
 
-The user approved the [phase seven design](docs/superpowers/specs/2026-12-17-asset-plan-selection-design.md). Follow the [implementation plan](docs/superpowers/plans/2026-12-17-asset-plan-selection.md) to validate sources, explain differences and recheck versions. A matching task in an unselected source is informational, even when its standards differ. Two selected sources for one task require an explicit choice. Plan persistence, activation, real permissions and dispatch remain separate.
+Review the local phase seven branch `codex/task12-asset-plan-selection` against `main@121f386` for integration. No push or PR is authorized for this branch yet. A later design must define draft persistence, applicability, exclusions, triggers and validation at save time. The final preview query checks all loaded versions together, but a later approval can invalidate the result. Activation, real permissions and dispatch remain separate.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -121,6 +123,8 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- 2026-12-17 phase seven added 22 tests. SQLite passed 149 of 163 maintenance tests and 507 of 529 overall, skipping 14 and 22 PostgreSQL-only cases. Isolated PostgreSQL 16.15 passed all 163 maintenance tests and 528 of 529 overall with one SQLite-only skip. Both version replacement races ran on distinct PostgreSQL connections. Query capture verified SELECT-only access and equal query counts with more rows and steps. Both Django checks reported zero issues and no migration drift.
 
 - 2026-12-17 PR #19 recheck on separate exports of `74ead96` and merge `121f386` gave the same results on each. SQLite passed 129 of 141 maintenance tests and 487 of 507 overall with 12 and 20 PostgreSQL-only skips. PostgreSQL 16.15 passed 141 of 141 maintenance tests and 506 of 507 overall with one SQLite-only skip. Zero failures, Django issues or migration changes. Repository and whitespace checks passed. The isolated database was stopped and removed. Both independent reviews recommended integration. GitHub showed no automated checks or formal reviews and confirmed the merge.
 

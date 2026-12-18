@@ -280,7 +280,8 @@
 - [x] PR #17 已按[第四阶段实施计划](2026-12-17-checklist-catalog-adjudication.md)记录工程裁定、拦截未解决及过期的批准请求并验证并发。
 - [x] PR #18 已按[第五阶段设计](../specs/2026-12-17-maintenance-template-versions-design.md)和[实施计划](2026-12-17-maintenance-template-versions.md)实现保存和读取可复用的模板草稿。逐步记录检查标准、合格判定和结果要求，按项目验收。
 - [x] 按[第六阶段设计](../specs/2026-12-17-maintenance-template-review-design.md)和[实施计划](2026-12-17-maintenance-template-review.md)实现模板送审冻结、批准替代、驳回、复制新稿及只读追溯。[PR #19](https://github.com/hw46hz2ddd-gif/TPM/pull/19) 已合并，包含批准历史、异常待审和已删除账号三项复核修复。
-- [ ] 审阅[第七阶段逐设备选项预览设计](../specs/2026-12-17-asset-plan-selection-design.md)。只读核对生效版、同目录来源及勾选冲突，未选同号项目只提示差异。暂不保存设备计划或派单。
+- [x] 按已批准的[第七阶段设计](../specs/2026-12-17-asset-plan-selection-design.md)和[实施计划](2026-12-17-asset-plan-selection.md)实现逐设备只读预览。未选同号来源仅提示，同号多选必须取舍。批量复核生效版，过期选择要求刷新。
+- [ ] 后续另行设计设备计划草稿、适用性与排除理由、触发配置以及保存时的重新校验。预览不保存计划或派单。
 - [ ] 维护模板支持适用设备、项目、步骤、检查标准、验收要求、周期/运行量阈值和责任人；首期统一应用 5 个工作日宽限期。
 - [ ] 支持迁移现有维护计划并标出缺失项，供设备工程师审核补充。
 - [ ] 按 `Responsible=Operator` 筛选源工作簿对应频次检查表项目，支持按设备配置点检计划并生成可查询任务及逾期状态；`Maintenance` 项目进入预防性维护工单。

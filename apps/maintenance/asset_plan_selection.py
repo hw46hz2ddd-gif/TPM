@@ -4,11 +4,13 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from django.core.exceptions import ValidationError
+from django.db.models import F
 
 from apps.assets.models import Asset
 
 from .catalog_reviews import approved_evidence
 from .checklist_catalog import ChecklistCadence, ChecklistResponsible
+from .models import TemplateReview
 from .selection_comparison import SelectionSource, TaskGroup, compare_selections
 from .template_reviews import effective_template
 from .template_validation import CatalogIdentity
@@ -47,6 +49,7 @@ class SelectionIssue:
     template_id: UUID | None = None
     first_path: str | None = None
     task_key: str | None = None
+    item_paths: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -123,9 +126,30 @@ def _load(choice: TemplateChoice, catalog: ApprovedCatalog) -> TemplateSnapshot:
     return snapshot
 
 
-def _read_choices(templates, catalog, issues, warnings):
+def _unavailable(
+    choice: TemplateChoice, path: str, code: str, issues: list[SelectionIssue], warnings: list[SelectionIssue],
+) -> None:
+    # Keep the input locations without displaying any unverified template content.
+    paths = tuple(f"{path}.item_ids[{i}]" for i in range(len(choice.item_ids)))
+    target = warnings if choice.item_ids == () else issues
+    target.append(SelectionIssue(code, path, choice.template_id, item_paths=paths))
+
+
+def _current_numbers(keys: list[UUID]) -> dict[UUID, int]:
+    # One statement gives all loaded templates a common observation point.
+    # A future save must still revalidate in its own transaction.
+    return dict(TemplateReview.objects.filter(
+        template_id__in=keys, status=TemplateReview.Status.EFFECTIVE,
+        version__template_id=F("template_id"), decision__passed=True,
+    ).values_list("template_id", "version__number"))
+
+
+def _read_choices(
+    templates: tuple[TemplateChoice, ...], catalog: ApprovedCatalog | None,
+    issues: list[SelectionIssue], warnings: list[SelectionIssue],
+) -> tuple[SelectionSource, ...]:
     seen = {}
-    sources = []
+    loaded = {}
     for index, choice in enumerate(templates):
         path = f"templates[{index}]"
         if not isinstance(choice, TemplateChoice) or not isinstance(choice.template_id, UUID):
@@ -147,14 +171,21 @@ def _read_choices(templates, catalog, issues, warnings):
         try:
             snapshot = _load(choice, catalog)
         except ValidationError as error:
-            # Only an explicitly empty selection may fail as a comparison warning.
-            target = warnings if choice.item_ids == () else issues
-            target.append(SelectionIssue(error.code, path, key))
+            _unavailable(choice, path, error.code, issues, warnings)
             continue
         members = {s.id for s in snapshot.prepared.sources}
         for item_id, offset in positions.items():
             if item_id not in members:
                 issues.append(SelectionIssue("unknown_item", f"{path}.item_ids[{offset}]", key))
+        loaded[index] = (snapshot, positions)
+
+    current = _current_numbers([snapshot.template_id for snapshot, _ in loaded.values()])
+    sources = []
+    for index, (snapshot, positions) in loaded.items():
+        key = snapshot.template_id
+        if current.get(key) != snapshot.number:
+            _unavailable(templates[index], f"templates[{index}]", "template_changed", issues, warnings)
+            continue
         sources.extend(_sources(index, snapshot, positions))
     return tuple(sources)
 
@@ -178,6 +209,7 @@ def _diagnose(group: TaskGroup, issues: list[SelectionIssue], warnings: list[Sel
 def preview_asset_selection(
     asset_id: UUID, *, catalog_id: UUID, templates: tuple[TemplateChoice, ...],
 ) -> SelectionPreview:
+    """Verify an explicit selection without saving a draft or pinning future approvals."""
     issues = []
     warnings = []
     if not isinstance(templates, (tuple, list)):
