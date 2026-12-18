@@ -1,8 +1,11 @@
 from dataclasses import replace
 
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 from apps.maintenance import asset_plan_triggers as service
+from apps.maintenance.asset_plan_applicability import Judgment, save_applicability
 from apps.maintenance.catalog_versions import register_catalog
 from apps.maintenance.tests.test_catalog_comparison import workbook_bytes
 from apps.maintenance.models import (
@@ -175,3 +178,31 @@ class HistoryTests(HistoryFixture, TestCase):
         TriggerCounter._writer.update(number=2)
         self.assertEqual(dict(self.view(number=1).items[0].values)["basis"], "手册1")
         self.assertIn("history_inconsistent", self.view().blockers)
+
+    def test_bounded_queries(self):
+        def count(action):
+            with CaptureQueriesContext(connection) as queries:
+                action()
+            self.assertTrue(all(q["sql"].startswith("SELECT") for q in queries))
+            return len(queries)
+
+        before = count(self.view), count(self.log)
+        for _ in range(3):
+            self.event(self.m, "weekly")
+            self.event(self.other, "quarterly")
+        self.assertEqual((count(self.view), count(self.log)), before)
+
+        def size(code, choice):
+            asset = self.make_asset(code)
+            self.save(choice, asset_id=asset.pk)
+            version = AssetPlanVersion.objects.get(plan__asset=asset)
+            changes = tuple(Judgment(pk, "applicable", "手册") for pk in version.items.values_list("pk", flat=True))
+            save_applicability(asset.pk, draft_number=1, expected_number=0, actor=self.actor,
+                               reason="复核", changes=changes)
+            return count(lambda: service.read_triggers(asset.pk))
+
+        many = self.draft.items[0]
+        items = tuple(replace(many, steps=many.steps * 3, catalog_item_id=self.catalog_a.items.get(task_id=key).pk)
+                      for key in ("Straße", "M-1", "M02"))
+        large = self.publish(replace(self.draft, items=items), *(i.catalog_item_id for i in items))
+        self.assertEqual(size("small", self.choice), size("large", large))

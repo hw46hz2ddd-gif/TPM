@@ -104,11 +104,11 @@ def test_fixed_calendar(self):
 
 **Interfaces** 调用任务 3–5 的查询和保存，复用 `tests/catalog_fixtures.py` 的 `race(first, second)` 和 `while_locked(first, second)`，用 `CaptureQueriesContext` 核对只读查询。
 
-- [ ] 1. 写 `test_disjoint_items_share_counter`、`test_review_race`、`test_new_draft_race`、`test_template_approval_race`、`test_disable_actor_race`。独立连接观察锁等待与两种先后顺序。不同项同预期号只能成功一次，后者返回当前三个号。先写成功的证据仍能按号回看。
-- [ ] 2. 写 `test_bounded_queries`、`test_read_during_commit`。固定模板数，增加项目、步骤与批次后 SELECT 数量不增长。读取中另一连接提交须看到一致结果，不能误报损坏。
-- [ ] 3. 在私有 PostgreSQL 运行 `$PY manage.py test apps.maintenance.tests.test_trigger_races apps.maintenance.tests.test_trigger_history`。对已通过的新断言用局部测试替身反证去掉关键锁或逐行读取会失败。仅对复现问题最小修正，恢复后重跑全绿。
-- [ ] 4. 逐项核对 T01–T17。执行下列双后端验收，记录实测数量、回退风险和剩余依赖。请求独立整分支复核，新增问题先写回归测试。
-- [ ] 5. 本地提交 `Verify trigger concurrency, query bounds and phase eleven acceptance`。
+- [x] 1. 写 `test_disjoint_items_share_counter`、`test_review_race`、`test_new_draft_race`、`test_template_approval_race`、`test_disable_actor_race`。独立连接观察锁等待与两种先后顺序。不同项同预期号只能成功一次，后者返回当前三个号。先写成功的证据仍能按号回看。
+- [x] 2. 写 `test_bounded_queries`、`test_read_during_commit`。固定模板数，增加项目、步骤与批次后 SELECT 数量不增长。读取中另一连接提交须看到一致结果，不能误报损坏。
+- [x] 3. 在私有 PostgreSQL 运行 `$PY manage.py test apps.maintenance.tests.test_trigger_races apps.maintenance.tests.test_trigger_history`。对已通过的新断言用局部测试替身反证去掉关键锁或逐行读取会失败。仅对复现问题最小修正，恢复后重跑全绿。
+- [x] 4. 逐项核对 T01–T17。执行下列双后端验收，记录实测数量、回退风险和剩余依赖。请求独立整分支复核，新增问题先写回归测试。
+- [x] 5. 本地提交 `Verify trigger concurrency, query bounds and phase eleven acceptance`。
 
 ## 双后端验收
 
