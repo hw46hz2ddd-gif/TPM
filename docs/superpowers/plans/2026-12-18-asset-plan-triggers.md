@@ -92,11 +92,11 @@ def test_fixed_calendar(self):
 
 **Interfaces** 导出 `save_triggers(asset_id: UUID, *, draft_number: int, expected_review_number: int, expected_number: int, changes: tuple[TriggerChange, ...], actor: AbstractBaseUser, change_reason: str) -> TriggerResult`。从 `asset_plan_triggers.py` 导出 `TriggerChange` 并复用前四项服务。冲突报 `trigger_conflict` 并返回 `draft_number, review_number, number`，字段错误定位到 `changes[i]` 和具体字段。
 
-- [ ] 1. 写 `test_partial_batch_and_correction`、`test_reconfirm_or_clear`、`test_operator_refresh`。覆盖设计 §5 合成示例。验证补录点检的过期返回 `exc.params == {"draft_number": 1, "review_number": 2, "number": 1}`。复核号过期即使仅改点检也须刷新，刷新后旧判断仍有效。再次明确适用的行仅可重确认或清空，允许相同内容、明确删掉部分和排除后恢复。
-- [ ] 2. 写 `test_invalid_batch_is_atomic`、`test_counter_rollback`、`test_clock_boundaries`、`test_damaged_item_cannot_be_bypassed`、`test_no_side_effects`。混入外来、重复、点检、待确认、受损行或非法字段均零写入。触发计数器写失败也不留半批。等时允许，倒退拒绝。校验账号删除或停用、布尔号、上限、空原因、过期稿与模板替代。豁免、点检和工单保持原状。
-- [ ] 3. 运行 `$PY manage.py test apps.maintenance.tests.test_trigger_writes --settings=config.test_settings`，确认缺少写服务。
-- [ ] 4. 用 `transaction.atomic` 依次锁设备、计划、按 UUID 排序的模板和启用账号，锁后重取三个号。核对整稿与被改行后才写批次，批量追加明细，最后有条件推进计数器。未经核验的前条不能清空或重确认。任何异常回滚。重跑第 3 步和任务 1–4 的模块应全绿。
-- [ ] 5. 本地提交 `Save atomic trigger changes under one shared configuration number`。
+- [x] 1. 写 `test_partial_batch_and_correction`、`test_reconfirm_or_clear`、`test_operator_refresh`。覆盖设计 §5 合成示例。验证补录点检的过期返回 `exc.params == {"draft_number": 1, "review_number": 2, "number": 1}`。复核号过期即使仅改点检也须刷新，刷新后旧判断仍有效。再次明确适用的行仅可重确认或清空，允许相同内容、明确删掉部分和排除后恢复。
+- [x] 2. 写 `test_invalid_batch_is_atomic`、`test_counter_rollback`、`test_clock_boundaries`、`test_damaged_item_cannot_be_bypassed`、`test_no_side_effects`。混入外来、重复、点检、待确认、受损行或非法字段均零写入。触发计数器写失败也不留半批。等时允许，倒退拒绝。校验账号删除或停用、布尔号、上限、空原因、过期稿与模板替代。豁免、点检和工单保持原状。
+- [x] 3. 运行 `$PY manage.py test apps.maintenance.tests.test_trigger_writes --settings=config.test_settings`，确认缺少写服务。
+- [x] 4. 用 `transaction.atomic` 依次锁设备、计划、按 UUID 排序的模板和启用账号，锁后重取三个号。核对整稿与被改行后才写批次，批量追加明细，最后有条件推进计数器。未经核验的前条不能清空或重确认。任何异常回滚。重跑第 3 步和任务 1–4 的模块应全绿。
+- [x] 5. 本地提交 `Save atomic trigger changes under one shared configuration number`。
 
 ### Task 6: 竞争顺序、查询次数与交接（T13、T16、全量验收）
 
