@@ -1,5 +1,7 @@
 # Project Status
 
+[PR #21](https://github.com/hw46hz2ddd-gif/TPM/pull/21) merged Task 12 phase eight into `main` at [`12c539f`](https://github.com/hw46hz2ddd-gif/TPM/commit/12c539fbb577a9ce421b1d36f8c88f7826e03b67) on 2026-12-17 (New York). Its tree matches all eight commits through reviewed head [`b9f4f64`](https://github.com/hw46hz2ddd-gif/TPM/commit/b9f4f64436aa231a0a1b5961b8e56355531a9ff4). Drafts now check that a template was effective at save time and that revision numbers are continuous. Superseded templates retain their original requirements.
+
 [PR #20](https://github.com/hw46hz2ddd-gif/TPM/pull/20) merged Task 12 phase seven into `main` at [`01c4732`](https://github.com/hw46hz2ddd-gif/TPM/commit/01c473203d1d8706cc97e4a0a0bab89b89724428) on 2026-12-17 (New York). Its tree matches all seven reviewed commits ending at [`417e5c6`](https://github.com/hw46hz2ddd-gif/TPM/commit/417e5c64fe4634968f749cc7e6238d1e24b11eb0). The preview returns checked input locations when the catalog is missing or lacks valid approval evidence. It never loads unverified template content in those cases.
 
 [PR #19](https://github.com/hw46hz2ddd-gif/TPM/pull/19) merged into `main` at [`121f386`](https://github.com/hw46hz2ddd-gif/TPM/commit/121f386b95ee7d2df1c04b3581b904a0d3c5bc77) on 2026-12-17 (New York). Its tree matches the nine reviewed commits ending at [`74ead96`](https://github.com/hw46hz2ddd-gif/TPM/commit/74ead96d7ed90ea3562be7d39d39e385249d4584). Template approvals now verify the preceding approvals, stranded submissions can be explicitly rejected and review writes reject deleted actors.
@@ -13,7 +15,7 @@ Last updated: 2026-12-17
 
 ## Current baseline
 
-- Task 12 phase eight is in [PR #21](https://github.com/hw46hz2ddd-gif/TPM/pull/21) against `01c4732`. The [approved design](docs/superpowers/specs/2026-12-17-asset-plan-drafts-design.md) and [implementation plan](docs/superpowers/plans/2026-12-17-asset-plan-drafts.md) cover [atomic saves](apps/maintenance/asset_plan_drafts.py) and [revision history](apps/maintenance/asset_plan_history.py). Each save revalidates the latest draft and the requested sources. Only checked rows are pinned. A superseded version retains its original standards. Damage blocks further saves while summaries remain readable. Migration `maintenance.0006` adds four empty tables.
+- Task 12 phase eight merged in [PR #21](https://github.com/hw46hz2ddd-gif/TPM/pull/21). The [approved design](docs/superpowers/specs/2026-12-17-asset-plan-drafts-design.md) and [implementation plan](docs/superpowers/plans/2026-12-17-asset-plan-drafts.md) cover [atomic saves](apps/maintenance/asset_plan_drafts.py) and [revision history](apps/maintenance/asset_plan_history.py). Each save revalidates the latest draft and the requested sources. Only checked rows are pinned. A superseded version retains its original standards. Damage blocks further saves while summaries remain readable. Migration `maintenance.0006` adds four empty tables.
 
 - The approved [phase seven design](docs/superpowers/specs/2026-12-17-asset-plan-selection-design.md) and [implementation plan](docs/superpowers/plans/2026-12-17-asset-plan-selection.md) cover a [read-only service](apps/maintenance/asset_plan_selection.py) for one asset. It checks the approved catalog, effective versions and explicit row IDs. [Task comparisons](apps/maintenance/selection_comparison.py) explain every available same-ID alternative. Two selected sources for one task block the whole selection, even when identical. Only an explicitly empty list permits an unavailable source to be treated as a comparison warning.
 
@@ -77,7 +79,7 @@ Last updated: 2026-12-17
 
 ## Next task
 
-Review and integrate the local phase eight branch before designing applicability and exclusion reasons. Drafts do not establish applicability, grant exemptions, activate schedules or dispatch work. Production permissions remain open.
+Design Task 12 phase nine for the items checked in a saved asset draft. The engineer must select an item before recording a reason to exclude it. Unchecked items and comparison-only sources have no applicability decision. Drafts do not grant exemptions, activate schedules or dispatch work. Production permissions remain open.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -127,6 +129,8 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- 2026-12-17 the reviewed PR #21 head `b9f4f64` and merged tree `12c539f` produced identical results on both backends. The independent reviewer rechecked both fixes, ran all 27 SQLite draft and migration tests, and confirmed that rejected replacements leave the original approval intact. Six PostgreSQL race tests each passed three additional runs on the reviewed head. The temporary server was stopped. GitHub reported no check runs, commit statuses, workflows, reviews or discussion threads.
 
 - 2026-12-17 PR #21 review reproduced references to the wrong approved version and gaps in revision numbers. Four regression tests now cover both ends of the effective interval, a future approval at first save and a gap in the history. SQLite passed 177 of 197 maintenance tests and 535 of 563 overall with 20 and 28 PostgreSQL-only skips. PostgreSQL 16.15 passed all 197 maintenance tests and 562 of 563 overall with one SQLite-only skip. Both backends reported zero Django issues and no migration drift.
 
