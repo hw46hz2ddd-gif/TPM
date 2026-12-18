@@ -27,6 +27,11 @@ class TemplateChoice:
         if isinstance(self.item_ids, list):
             object.__setattr__(self, "item_ids", tuple(self.item_ids))
 
+    def item_paths(self, path: str) -> tuple[str, ...]:
+        if not isinstance(self.item_ids, tuple):
+            return ()
+        return tuple(f"{path}.item_ids[{i}]" for i in range(len(self.item_ids)))
+
 
 @dataclass(frozen=True)
 class AssetRef:
@@ -132,9 +137,8 @@ def _unavailable(
     choice: TemplateChoice, path: str, code: str, issues: list[SelectionIssue], warnings: list[SelectionIssue],
 ) -> None:
     # Keep the input locations without displaying any unverified template content.
-    paths = tuple(f"{path}.item_ids[{i}]" for i in range(len(choice.item_ids)))
     target = warnings if choice.item_ids == () else issues
-    target.append(SelectionIssue(code, path, choice.template_id, item_paths=paths))
+    target.append(SelectionIssue(code, path, choice.template_id, item_paths=choice.item_paths(path)))
 
 
 def _current_numbers(keys: list[UUID]) -> dict[UUID, int]:
@@ -229,7 +233,11 @@ def preview_asset_selection(
         issues.append(SelectionIssue("asset_not_found", "asset_id"))
     catalog = _catalog(catalog_id)
     if catalog is None:
-        issues.append(SelectionIssue("catalog_unapproved", "catalog_id"))
+        paths = tuple(
+            path for index, choice in enumerate(templates) if isinstance(choice, TemplateChoice)
+            for path in choice.item_paths(f"templates[{index}]")
+        )
+        issues.append(SelectionIssue("catalog_unapproved", "catalog_id", item_paths=paths))
     sources = _read_choices(templates, catalog, issues, warnings)
     groups = compare_selections(sources)
     for group in groups:

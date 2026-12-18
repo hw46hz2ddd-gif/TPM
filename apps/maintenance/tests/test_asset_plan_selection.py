@@ -183,7 +183,19 @@ class SelectionSourceTests(SelectionFixture, TestCase):
 
     def test_missing_catalog_decision_blocks_preview(self):
         CatalogDecision._writer.filter(stage="business").delete()
-        self.blocked(self.preview(self.choice), "catalog_unapproved")
+        selected = replace(self.choice, item_ids=(self.weekly, self.daily))
+        choices = (selected, TemplateChoice(uuid4(), 1, ()), TemplateChoice(uuid4(), 1, (self.daily,)))
+        for catalog_id in (None, self.catalog_a.pk):
+            with self.subTest(catalog_id=catalog_id), patch(
+                "apps.maintenance.asset_plan_selection.effective_template"
+            ) as read:
+                result = preview_asset_selection(self.asset.pk, catalog_id=catalog_id, templates=choices)
+                self.blocked(result, "catalog_unapproved")
+                self.assertEqual(result.issues[0].item_paths, (
+                    "templates[0].item_ids[0]", "templates[0].item_ids[1]", "templates[2].item_ids[0]",
+                ))
+                self.assertEqual((result.groups, result.warnings), ((), ()))
+                read.assert_not_called()
 
     def test_operator_only_and_other_cadence(self):
         other = self.catalog_a.items.get(task_id="O-1").pk
