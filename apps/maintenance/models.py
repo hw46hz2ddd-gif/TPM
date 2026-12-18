@@ -329,3 +329,63 @@ class ApplicabilityItem(_History):
                 name="applicability_valid_status",
             ),
         ]
+
+
+class ExemptionRecord(_History):
+    """Draft evidence only. Each action retains its own checked review and author."""
+
+    class Action(models.TextChoices):
+        RECORD = "record", "记录"
+        CORRECT = "correct", "更正"
+        RECONFIRM = "reconfirm", "重新确认"
+        WITHDRAW = "withdraw", "撤回"
+
+    version = models.ForeignKey(AssetPlanVersion, on_delete=models.PROTECT, related_name="exemptions")
+    asset_uuid = models.UUIDField()
+    draft_number = models.PositiveIntegerField()
+    number = models.PositiveIntegerField()
+    review = models.ForeignKey(ApplicabilityReview, null=True, on_delete=models.PROTECT, related_name="+")
+    review_number = models.PositiveIntegerField()
+    previous = models.ForeignKey("self", null=True, on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=10, choices=Action)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    reason = models.TextField(blank=True)
+    reference = models.TextField(blank=True)
+    change_reason = models.TextField()
+
+    class Meta(_History.Meta):
+        indexes = [models.Index(fields=["asset_uuid", "draft_number"], name="exemption_ownership")]
+        constraints = [
+            models.UniqueConstraint(fields=["version", "number"], name="exemption_unique_number"),
+            models.CheckConstraint(
+                condition=models.Q(draft_number__gt=0) & ~models.Q(change_reason=""),
+                name="exemption_draft_and_change",
+            ),
+            models.CheckConstraint(
+                condition=(models.Q(number=1, previous__isnull=True, action="record")
+                           | models.Q(number__gt=1, previous__isnull=False)),
+                name="exemption_predecessor",
+            ),
+            models.CheckConstraint(
+                condition=(models.Q(review_number=0, review__isnull=True)
+                           | models.Q(review_number__gt=0, review__isnull=False)),
+                name="exemption_review_pair",
+            ),
+            models.CheckConstraint(
+                condition=(models.Q(action="withdraw", reason="", reference="")
+                           | (models.Q(action__in=["record", "correct", "reconfirm"])
+                              & ~models.Q(reason="") & ~models.Q(reference=""))),
+                name="exemption_action_content",
+            ),
+        ]
+
+
+class ExemptionCounter(_History):
+    """Evidence of the last committed number even if the final event disappears."""
+
+    version = models.OneToOneField(AssetPlanVersion, on_delete=models.PROTECT, related_name="exemption_counter")
+    number = models.PositiveIntegerField()
+
+    class Meta(_History.Meta):
+        constraints = [models.CheckConstraint(condition=models.Q(number__gt=0), name="exemption_counter_positive")]
