@@ -1,9 +1,13 @@
 from dataclasses import replace
 
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
-from apps.maintenance.asset_maintenance_exemption import exemption_history, read_exemption, read_exemption_record
-from apps.maintenance.asset_plan_applicability import Judgment
+from apps.maintenance.asset_maintenance_exemption import (
+    exemption_history, read_exemption, read_exemption_record, save_exemption,
+)
+from apps.maintenance.asset_plan_applicability import Judgment, save_applicability
 from apps.maintenance.models import (
     ApplicabilityItem, ApplicabilityReview, AssetPlanVersion, ExemptionCounter, ExemptionRecord,
 )
@@ -133,6 +137,34 @@ class HistoryTests(ApplicabilityFixture, TestCase):
         self.damage_origin()
         self.assertEqual(self.view().state, "damaged")
         self.assertTrue(all(entry.problem for entry in self.log().entries))
+
+    def test_query_growth(self):
+        def queries(asset, count):
+            with CaptureQueriesContext(connection) as captured:
+                self.assertEqual(read_exemption(asset.pk).number, count)
+                self.assertEqual(len(exemption_history(asset.pk).entries), count)
+            for query in captured:
+                self.assertTrue(query["sql"].lstrip().startswith("SELECT "), query)
+                self.assertNotIn("FOR UPDATE", query["sql"].upper())
+            return len(captured)
+
+        small = queries(self.asset, 1)
+        asset = self.make_asset("B")
+        daily = self.draft.items[1]
+        extra = replace(daily, catalog_item_id=self.catalog_a.items.get(task_id="M-1").pk, steps=daily.steps * 12)
+        big = self.publish(replace(self.draft, items=(*self.draft.items, extra)),
+                           self.weekly, self.daily, extra.catalog_item_id)
+        self.save(big, asset_id=asset.pk)
+        items = read_exemption(asset.pk).pending
+        self.assertEqual(len(items), 2)
+        for index in range(4):
+            save_applicability(asset.pk, draft_number=1, expected_number=index, actor=self.actor,
+                               changes=tuple(Judgment(item.plan_item_id, "excluded", "不含") for item in items),
+                               reason="现场")
+            save_exemption(asset.pk, draft_number=1, expected_review_number=index + 1, expected_number=index,
+                           action="record" if not index else "reconfirm", actor=self.peer,
+                           reason="仅点检", reference="核对表", change_reason="重核")
+        self.assertEqual(queries(asset, 4), small)
 
     def damage_origin(self):
         ApplicabilityItem._writer.filter(review__number=1, plan_item_id=self.m).update(note="")
