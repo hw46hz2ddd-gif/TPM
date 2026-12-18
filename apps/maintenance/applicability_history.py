@@ -46,7 +46,7 @@ def _valid_header(review, version):
             and review.reason and review.reason == review.reason.strip() and "\x00" not in review.reason)
 
 
-def _problem(version, review, ids, entries, latest):
+def _problem(version, review, ids, entries, latest, *, require_explicit=True):
     if not _valid_header(review, version):
         return "复核保存信息不完整"
     if entries.keys() != ids:
@@ -74,7 +74,7 @@ def _problem(version, review, ids, entries, latest):
                 or original.origin_id != origin.pk
                 or (original.status, original.note) != (entry.status, entry.note)):
             return "原判断缺失、归属错误或内容不一致"
-    return "" if explicit else "本次没有明确提交的项目"
+    return "" if explicit or not require_explicit else "本次没有明确提交的项目"
 
 
 def snapshot(version, review, rows) -> dict[int, ApplicabilityItem]:
