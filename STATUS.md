@@ -13,7 +13,7 @@ Last updated: 2026-12-17
 
 ## Current baseline
 
-- Task 12 phase eight is implemented locally on `codex/task12-asset-plan-drafts` against `01c4732`. The [approved design](docs/superpowers/specs/2026-12-17-asset-plan-drafts-design.md) and [implementation plan](docs/superpowers/plans/2026-12-17-asset-plan-drafts.md) cover [atomic saves](apps/maintenance/asset_plan_drafts.py) and [revision history](apps/maintenance/asset_plan_history.py). Each save revalidates the latest draft and the requested sources. Only checked rows are pinned. A superseded version retains its original standards. Damage blocks further saves while summaries remain readable. Migration `maintenance.0006` adds four empty tables.
+- Task 12 phase eight is in [PR #21](https://github.com/hw46hz2ddd-gif/TPM/pull/21) against `01c4732`. The [approved design](docs/superpowers/specs/2026-12-17-asset-plan-drafts-design.md) and [implementation plan](docs/superpowers/plans/2026-12-17-asset-plan-drafts.md) cover [atomic saves](apps/maintenance/asset_plan_drafts.py) and [revision history](apps/maintenance/asset_plan_history.py). Each save revalidates the latest draft and the requested sources. Only checked rows are pinned. A superseded version retains its original standards. Damage blocks further saves while summaries remain readable. Migration `maintenance.0006` adds four empty tables.
 
 - The approved [phase seven design](docs/superpowers/specs/2026-12-17-asset-plan-selection-design.md) and [implementation plan](docs/superpowers/plans/2026-12-17-asset-plan-selection.md) cover a [read-only service](apps/maintenance/asset_plan_selection.py) for one asset. It checks the approved catalog, effective versions and explicit row IDs. [Task comparisons](apps/maintenance/selection_comparison.py) explain every available same-ID alternative. Two selected sources for one task block the whole selection, even when identical. Only an explicitly empty list permits an unavailable source to be treated as a comparison warning.
 
@@ -127,6 +127,8 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- 2026-12-17 PR #21 review reproduced references to the wrong approved version and gaps in revision numbers. Four regression tests now cover both ends of the effective interval, a future approval at first save and a gap in the history. SQLite passed 177 of 197 maintenance tests and 535 of 563 overall with 20 and 28 PostgreSQL-only skips. PostgreSQL 16.15 passed all 197 maintenance tests and 562 of 563 overall with one SQLite-only skip. Both backends reported zero Django issues and no migration drift.
 
 - 2026-12-17 phase eight added 29 tests. SQLite passed 173 of 193 maintenance tests and 531 of 559 overall with 20 and 28 PostgreSQL-only skips. Isolated PostgreSQL 16.15 passed all 193 maintenance tests and 558 of 559 overall with one SQLite-only skip. The six new races passed three extra runs. The 0005 to 0006 upgrade preserved existing synthetic records and inferred no selections. Both backends reported zero Django issues and no migration drift.
 

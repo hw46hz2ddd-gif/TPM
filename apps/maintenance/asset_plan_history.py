@@ -78,14 +78,21 @@ def _pinned_rows(version, index, rows):
         raise _inconsistent(version.number, "模板版本或目录审批轮次不符")
     try:
         status = template_status(key, number=template.number)
-        if status.status not in (TemplateReview.Status.EFFECTIVE, TemplateReview.Status.SUPERSEDED):
-            raise _inconsistent(version.number, "所选模板未获批准")
         # Check the chain up to today's approval as well as the original one.
-        if _effective(key) is None:
-            raise _inconsistent(version.number, "缺少当前生效版")
+        current = _effective(key)
         snapshot = read_template(key, number=template.number)
     except ValidationError as exc:
         raise _inconsistent(version.number, "模板内容或审批记录不完整") from exc
+
+    if current is None or status.status not in (TemplateReview.Status.EFFECTIVE, TemplateReview.Status.SUPERSEDED):
+        raise _inconsistent(version.number, "缺少有效的模板批准记录")
+    # The direct successor bounds the interval even after several replacements.
+    # Equal timestamps cannot distinguish two operations at the same clock precision.
+    replaced_before_save = status.status == TemplateReview.Status.SUPERSEDED and TemplateReview.objects.filter(
+        template_id=key, baseline=template, decision__passed=True, decision__decided_at__lt=version.created_at,
+    ).exists()
+    if status.decision.at > version.created_at or replaced_before_save:
+        raise _inconsistent(version.number, "保存时所选模板版本尚未生效或已被替代")
 
     ids = tuple(row.template_item.catalog_item_id for row in rows)
     positions = {item_id: i for i, item_id in enumerate(ids)}
@@ -101,6 +108,10 @@ def _pinned_rows(version, index, rows):
 
 
 def _restore(asset: AssetRef, version: AssetPlanVersion) -> PlanDraft:
+    # Positive, unique revision numbers make the count sufficient to detect gaps.
+    history = AssetPlanVersion.objects.filter(plan_id=version.plan_id, number__lte=version.number)
+    if history.count() != version.number:
+        raise _inconsistent(version.number, "修订号不连续")
     rows = list(version.items.select_related("task", "template_item__version").order_by("position"))
     if not rows or len(rows) != version.item_count:
         raise _inconsistent(version.number, "明细数量不符")

@@ -65,7 +65,7 @@ def _resolve(preview: SelectionPreview, locked: set[UUID]):
     """Resolve each checked row to its precise template item, never just its task key."""
     catalog = preview.catalog
     review = CatalogReview.objects.get(version_id=catalog.id, round_no=catalog.round_no)
-    candidates = TemplateItem.objects.select_related("version", "catalog_item").filter(
+    candidates = TemplateItem.objects.select_related("version__submission__decision", "catalog_item").filter(
         version__template_id__in=locked, version__review=review, version__catalog_id=catalog.id,
         version__submission__status=TemplateReview.Status.EFFECTIVE,
         catalog_item_id__in=[row.source.id for row in preview.items],
@@ -92,6 +92,8 @@ def _append(plan, number, review, resolved, actor, reason):
         reason=reason, item_count=len(resolved),
     )
     AssetPlanVersion._writer.bulk_create([version])
+    if any(item.version.submission.decision.decided_at > version.created_at for item in resolved.values()):
+        raise ValidationError("模板批准时间晚于草稿保存时间。", code="plan_source_invalid")
     PlanItem._writer.bulk_create([
         PlanItem(version=version, task=tasks[key], template_item=item, position=i)
         for i, (key, item) in enumerate(resolved.items(), 1)

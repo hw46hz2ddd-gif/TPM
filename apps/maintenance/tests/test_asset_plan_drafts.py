@@ -1,4 +1,5 @@
 from dataclasses import FrozenInstanceError, replace
+from datetime import timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -162,6 +163,22 @@ class FirstSaveTests(PlanFixture, TestCase):
         self.assertEqual(self.counts(), (0, 0, 0, 0))
         self.assertEqual(self.save(self.choice).summary.number, 1)
         self.assertEqual(self.rejected("plan_conflict", self.choice).current_number, 1)
+
+    def test_cannot_save_before_approval_time(self):
+        TemplateDecision._writer.filter(review__template_id=self.key).update(
+            decided_at=timezone.now() + timedelta(days=1)
+        )
+        self.rejected("plan_source_invalid", self.choice)
+        self.assertEqual(self.counts(), (0, 0, 0, 0))
+        # A coarse clock may record approval and save at the same instant.
+        instant = timezone.now()
+        TemplateDecision._writer.filter(review__template_id=self.key).update(decided_at=instant)
+        with patch.object(timezone, "now", return_value=instant):
+            self.save(self.choice)
+            copy_template_draft(self.key, number=1, actor=self.actor, reason="换版")
+            self.submit(2)
+            self.resolve(2)
+        self.assertEqual(read_asset_plan_draft(self.asset.pk).templates, (self.choice,))
 
 
 class PlanRevisionTests(PlanFixture, TestCase):
@@ -366,3 +383,39 @@ class PlanIntegrityTests(PlanFixture, TestCase):
         ])
         AssetPlanVersion._writer.filter(pk=self.latest.pk).update(item_count=2)
         self.verify_blocked()
+
+    def publish_new_standard(self):
+        copy_template_draft(self.key, number=1, actor=self.actor, reason="调整标准")
+        item = replace(self.draft.items[0], acceptance="新版验收")
+        changed = revise_template(self.key, replace(self.draft, items=(item,)), expected_number=2, actor=self.actor)
+        self.submit(3)
+        self.resolve(3)
+        return changed.items.get()
+
+    def test_cannot_repoint_old_draft_to_later_approval(self):
+        new_item = self.publish_new_standard()
+        self.assertEqual(read_asset_plan_draft(self.asset.pk).items[0].acceptance, "复核结果")
+        PlanItem._writer.filter(pk=self.row.pk).update(template_item=new_item)
+        self.verify_blocked()
+
+    def test_cannot_repoint_new_draft_to_already_superseded_approval(self):
+        self.publish_new_standard()
+        self.save(replace(self.choice, number=3), expected_number=2)
+        self.assertEqual(read_asset_plan_draft(self.asset.pk).items[0].acceptance, "新版验收")
+        copy_template_draft(self.key, number=3, actor=self.actor, reason="再次换版")
+        self.submit(4)
+        self.resolve(4)
+        self.assertEqual(read_asset_plan_draft(self.asset.pk, number=2).items[0].acceptance, "复核结果")
+        PlanItem._writer.filter(version__number=3).update(template_item=self.row.template_item)
+        self.assert_error("plan_inconsistent", read_asset_plan_draft, self.asset.pk)
+        self.rejected("plan_inconsistent", self.other, expected_number=3)
+
+    def test_missing_revision_blocks_later_drafts_but_keeps_summaries(self):
+        AssetPlanVersion._writer.filter(pk=self.latest.pk).update(number=3)
+        self.assertEqual([s.number for s in asset_plan_history(self.asset.pk)], [3, 1])
+        self.assertEqual(read_asset_plan_draft(self.asset.pk, number=1).templates, (self.other,))
+        self.assert_error("plan_inconsistent", read_asset_plan_draft, self.asset.pk)
+        error = self.rejected("plan_inconsistent", self.other, expected_number=3)
+        self.assertEqual(error.params["number"], 3)
+        AssetPlanVersion._writer.filter(pk=self.latest.pk).update(number=2)
+        self.assertEqual(self.save(self.other, expected_number=2).summary.number, 3)
