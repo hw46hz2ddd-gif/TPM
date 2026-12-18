@@ -240,3 +240,51 @@ class TemplateDecision(_History):
     decided_at = models.DateTimeField(auto_now_add=True)
     reason = models.TextField()
     reference = models.TextField()
+
+
+class AssetPlan(_History):
+    """A single revision history shared by inspection and maintenance selections."""
+
+    asset = models.OneToOneField("assets.Asset", on_delete=models.PROTECT, related_name="maintenance_plan")
+
+
+class AssetPlanVersion(_History):
+    plan = models.ForeignKey(AssetPlan, on_delete=models.PROTECT, related_name="versions")
+    number = models.PositiveIntegerField()
+    catalog = models.ForeignKey(CatalogVersion, on_delete=models.PROTECT, related_name="+")
+    review = models.ForeignKey(CatalogReview, on_delete=models.PROTECT, related_name="+")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    reason = models.TextField()
+    item_count = models.PositiveIntegerField()
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["plan", "number"], name="plan_unique_revision"),
+            models.CheckConstraint(condition=models.Q(number__gt=0), name="plan_positive_revision"),
+            models.CheckConstraint(condition=models.Q(item_count__gt=0), name="plan_has_selections"),
+        ]
+
+
+class AssetTask(_History):
+    asset = models.ForeignKey("assets.Asset", on_delete=models.PROTECT, related_name="+")
+    task_key = models.TextField()
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["asset", "task_key"], name="plan_asset_task_identity"),
+        ]
+
+
+class PlanItem(_History):
+    version = models.ForeignKey(AssetPlanVersion, on_delete=models.PROTECT, related_name="items")
+    task = models.ForeignKey(AssetTask, on_delete=models.PROTECT, related_name="+")
+    template_item = models.ForeignKey(TemplateItem, on_delete=models.PROTECT, related_name="+")
+    position = models.PositiveIntegerField()
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["version", "task"], name="plan_unique_task"),
+            models.UniqueConstraint(fields=["version", "position"], name="plan_unique_position"),
+            models.CheckConstraint(condition=models.Q(position__gt=0), name="plan_positive_position"),
+        ]
