@@ -79,12 +79,12 @@ def test_fixed_calendar(self):
 
 **Interfaces** 使用任务 1–3 的规则、存储和当前读取。导出 `trigger_history(asset_id: UUID, *, draft_number: int | None = None) -> TriggerHistory`，含最新号、倒序批次、缺号区间和问题。每批记录复核号、操作者、时间、原因、变更行和前后值。任务 3 的 `number` 指定历史批号，使用当批复核与截至该批的每行末次操作。
 
-- [ ] 1. 用私有写入构造历史。写 `test_restore_at_number`、`test_only_adjacent_draft`、`test_only_resubmitted_item_needs_confirmation`。断言第 2 批只改 M02 时 M01 仍保留第 1 批作者。新稿从零开始，仅按相同 AssetTask 对照上稿。覆盖任务改号、设备改号、责任或模板变化、上稿清空、缺记录和损坏。
-- [ ] 2. 写 `test_missing_tail`、`test_moved_batch_and_entry`、`test_damaged_origin`。缺末批、单独丢计数器、错挂或前条关系错误阻止全稿续写。争议不显示参数、理由或人名。整稿完整但 M01 最后依据损坏仅影响 M01，早已有独立重确认或清空时可用后续结果。
-- [ ] 3. 运行 `$PY manage.py test apps.maintenance.tests.test_trigger_history --settings=config.test_settings`，确认缺失指定批次还原或核验行为。
-- [ ] 4. 一次查询固定独立序号和批次 ID，按该集合批量取变更与原复核，交叉检查设备、稿、批次、明细及前条。按复核序逐项核实最近明确判断，复用 `applicability_history._problem` 的单行校验。仅对当前复核强制完整快照，历史按实际依赖判断，缺大号段用区间。
-- [ ] 5. 合并当前与历史查询。以 `(plan_item_id, origin.number)` 判重确认，待判断或排除时旧参数只留在历史。清空不能退回旧值。上稿核验失败只返回对照不可用。重跑第 3 步应全绿。
-- [ ] 6. 本地提交 `Restore checked trigger history and isolate item-level evidence damage`。
+- [x] 1. 用私有写入构造历史。写 `test_restore_at_number`、`test_only_adjacent_draft`、`test_only_resubmitted_item_needs_confirmation`。断言第 2 批只改 M02 时 M01 仍保留第 1 批作者。新稿从零开始，仅按相同 AssetTask 对照上稿。覆盖任务改号、设备改号、责任或模板变化、上稿清空、缺记录和损坏。
+- [x] 2. 写 `test_missing_tail`、`test_moved_batch_and_entry`、`test_damaged_origin`。缺末批、单独丢计数器、错挂或前条关系错误阻止全稿续写。争议不显示参数、理由或人名。整稿完整但 M01 最后依据损坏仅影响 M01，早已有独立重确认或清空时可用后续结果。
+- [x] 3. 运行 `$PY manage.py test apps.maintenance.tests.test_trigger_history --settings=config.test_settings`，确认缺失指定批次还原或核验行为。
+- [x] 4. 一次查询固定独立序号和批次 ID，按该集合批量取变更与原复核，交叉检查设备、稿、批次、明细及前条。按复核序逐项核实最近明确判断，复用 `applicability_history._problem` 的单行校验。仅对当前复核强制完整快照，历史按实际依赖判断，缺大号段用区间。
+- [x] 5. 合并当前与历史查询。以 `(plan_item_id, origin.number)` 判重确认，待判断或排除时旧参数只留在历史。清空不能退回旧值。上稿核验失败只返回对照不可用。重跑第 3 步应全绿。
+- [x] 6. 本地提交 `Restore checked trigger history and isolate item-level evidence damage`。
 
 ### Task 5: 按稿原子追加与明确重确认（T02、T08–T15、T17）
 
