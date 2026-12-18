@@ -33,9 +33,9 @@
 
 **Interfaces** 输入 `TriggerChange(plan_item_id: int, action: str, values: dict, remove: tuple[str, ...] = ())`。纯函数 `assess(cadence: ChecklistCadence, values: dict) -> Assessment` 返回冻结的规范参数键值对 `values`、`missing`、`external`。由 `validate_change(cadence, change: TriggerChange, previous: dict, *, needs_confirmation: bool) -> Assessment` 校验操作。动作仅 `save`、`reconfirm`、`clear`。错误为带 `path` 的 `ValidationError`。
 
-- [ ] 1. 写 `test_fixed_calendar`、`test_other_rules`、`test_shift_and_manufacturer`、`test_condition`。断言日周月不可改组，Other 未填时 `missing == ("rule",)`，季度缺 `first_due`、`basis`、`calendar`。每班填齐仍有排班和跨日归属待核，纯状态无需日期。遍历设计 §4 全部频次。
-- [ ] 2. 写 `test_runtime_and_dual`、`test_unit_change`、`test_aware_round_trip`、`test_explicit_removal`。断言 0 基准有效、500 小时仅示例、未知不能补零、1.5 次和 NaN 非法，保留过去的带时区时点。漏传旧值、同字段同时删填、未变普通提交和待重确认时普通保存均失败。
-- [ ] 3. 运行 `$PY manage.py test apps.maintenance.tests.test_trigger_rules --settings=config.test_settings`，确认缺少规则服务。按以上用例逐组红绿验证。首个用例从以下断言开始。
+- [x] 1. 写 `test_fixed_calendar`、`test_other_rules`、`test_shift_and_manufacturer`、`test_condition`。断言日周月不可改组，Other 未填时 `missing == ("rule",)`，季度缺 `first_due`、`basis`、`calendar`。每班填齐仍有排班和跨日归属待核，纯状态无需日期。遍历设计 §4 全部频次。
+- [x] 2. 写 `test_runtime_and_dual`、`test_unit_change`、`test_aware_round_trip`、`test_explicit_removal`。断言 0 基准有效、500 小时仅示例、未知不能补零、1.5 次和 NaN 非法，保留过去的带时区时点。漏传旧值、同字段同时删填、未变普通提交和待重确认时普通保存均失败。
+- [x] 3. 运行 `$PY manage.py test apps.maintenance.tests.test_trigger_rules --settings=config.test_settings`，确认缺少规则服务。按以上用例逐组红绿验证。首个用例从以下断言开始。
 
 ```python
 def test_fixed_calendar(self):
@@ -45,9 +45,9 @@ def test_fixed_calendar(self):
     self.assertIn("calendar", result.external)
 ```
 
-- [ ] 4. 在 `trigger_rules.py` 实现 §4 的字段表和验证。规则用 `calendar/shift/condition/runtime/dual/manufacturer`。日历用 `frequency, first_due, basis, calendar`，每班另填 `shift, shift_basis` 并省略频次。状态用 `signal, source, condition, reset`。厂家用 `model, document, revision, page, underlying` 加底层规则。运行量用 `unit, threshold, baseline, sampled_at, source`，单位为 `hours/starts`。时间使用带时区 datetime，数值使用 int 或 Decimal。`Assessment.values` 使用不可变键值对，`previous` 使用上次完整参数。规范化后转无损文本保存（带偏移 ISO 时间、可用时的 IANA 时区名、十进制原值），校验时按字段还原，避免 JSON 浮点舍入。
-- [ ] 5. 按 §5 检查保留值与显式删除的并集覆盖旧字段。重确认允许同值或删除部分，清空仅限有值且不带参数。重跑第 3 步应全绿。
-- [ ] 6. 本地提交 `Validate partial maintenance trigger parameters and explain gaps`。
+- [x] 4. 在 `trigger_rules.py` 实现 §4 的字段表和验证。规则用 `calendar/shift/condition/runtime/dual/manufacturer`。日历用 `frequency, first_due, basis, calendar`，每班另填 `shift, shift_basis` 并省略频次。状态用 `signal, source, condition, reset`。厂家用 `model, document, revision, page, underlying` 加底层规则。运行量用 `unit, threshold, baseline, sampled_at, source`，单位为 `hours/starts`。时间使用带时区 datetime，数值使用 int 或 Decimal。`Assessment.values` 使用不可变键值对，`previous` 使用上次完整参数。规范化后转无损文本保存（带偏移 ISO 时间、可用时的 IANA 时区名、十进制原值），校验时按字段还原，避免 JSON 浮点舍入。
+- [x] 5. 按 §5 检查保留值与显式删除的并集覆盖旧字段。重确认允许同值或删除部分，清空仅限有值且不带参数。重跑第 3 步应全绿。
+- [x] 6. 本地提交 `Validate partial maintenance trigger parameters and explain gaps`。
 
 ### Task 2: 三张受保护的空表（T14、T15）
 
