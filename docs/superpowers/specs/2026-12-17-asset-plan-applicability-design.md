@@ -1,6 +1,6 @@
 # Task 12 第九阶段 · 逐项适用性与排除理由
 
-2026-12-17 · 设计草案，待审阅。基线为 [PR #21](https://github.com/hw46hz2ddd-gif/TPM/pull/21) 合并后的 [`main@12c539f`](https://github.com/hw46hz2ddd-gif/TPM/commit/12c539fbb577a9ce421b1d36f8c88f7826e03b67)。
+2026-12-17 · 用户已批准设计，见[实施计划](../plans/2026-12-17-asset-plan-applicability.md)。基线为 [PR #21](https://github.com/hw46hz2ddd-gif/TPM/pull/21) 合并后的 [`main@12c539f`](https://github.com/hw46hz2ddd-gif/TPM/commit/12c539fbb577a9ce421b1d36f8c88f7826e03b67)。
 
 ## 工程师要回答的问题
 
@@ -40,7 +40,7 @@ O03 在第 2 稿首次出现，也待确认。乙中未勾选的 M01 仅参与�
 
 ## 逐项判断
 
-以下是建议的具体规则，供审阅。两类责任均按相同规则逐项复核，仍从固定目录行取得责任、频次、原 Task ID、中文说明和行号。按稿内顺序展示来源、标准、验收要求和有序步骤，避免仅凭名称作决定。
+两类责任均按相同规则逐项复核，仍从固定目录行取得责任、频次、原 Task ID、中文说明和行号。按稿内顺序展示来源、标准、验收要求和有序步骤，避免仅凭名称作决定。
 
 | 项目状态 | 记录要求 | 后续含义 |
 | --- | --- | --- |
