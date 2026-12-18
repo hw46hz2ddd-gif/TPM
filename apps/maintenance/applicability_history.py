@@ -22,9 +22,11 @@ def _reviews(version):
               .values("review_id").annotate(total=Count("pk")).filter(total=version.item_count)
               .values("review_id"))
     foreign = ApplicabilityItem.objects.filter(review_id=OuterRef("pk")).exclude(plan_item__version=version)
-    return ApplicabilityReview.objects.annotate(has_foreign_items=Exists(foreign)).filter(
+    # A stray item can also be a full set for a one-item draft. At the same number,
+    # verify this draft's own unique header first and keep the other claim as a diagnostic.
+    return ApplicabilityReview.objects.annotate(has_foreign_items=Exists(foreign), local_header=Q(version=version)).filter(
         Q(version=version) | Q(pk__in=claims, has_foreign_items=False)
-    ).order_by("-number", "pk")
+    ).order_by("-number", "-local_header", "pk")
 
 
 def review_for(version: AssetPlanVersion, number: int | None = None) -> ApplicabilityReview | None:
@@ -128,7 +130,8 @@ def applicability_history(asset_id: UUID, *, draft_number: int | None = None) ->
     records = []
     for review in reversed(reviews):
         entries = grouped[review.pk]
-        latest.update((pk, item) for pk, item in entries.items() if item.is_explicit)
+        if review.local_header:
+            latest.update((pk, item) for pk, item in entries.items() if item.is_explicit)
         problem = _problem(version, review, ids, entries, latest)
         records.append(_history_entry(review, version, problem))
     return ReviewHistory(version.number, tuple(reversed(records)), tuple(missing))

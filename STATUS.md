@@ -132,7 +132,7 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 
 ## Verification
 
-- 2026-12-18 phase nine added 42 tests, including six added during PR review. SQLite passed 213 of 239 maintenance tests and 571 of 605 overall with 26 and 34 PostgreSQL-only skips. Isolated PostgreSQL 16.15 passed all 239 maintenance tests and 604 of 605 overall with one SQLite-only skip. The six new races passed three consecutive runs. Upgrading 0006 to 0007 preserved existing synthetic records and left both new tables empty. Both backends reported zero Django issues and no migration drift.
+- 2026-12-18 phase nine added 43 tests, including seven added during PR review. SQLite passed 214 of 240 maintenance tests and 572 of 606 overall with 26 and 34 PostgreSQL-only skips. Isolated PostgreSQL 16.15 passed all 240 maintenance tests and 605 of 606 overall with one SQLite-only skip. The six new races passed three consecutive runs. Upgrading 0006 to 0007 preserved existing synthetic records and left both new tables empty. Both backends reported zero Django issues and no migration drift.
 
 - 2026-12-17 the reviewed PR #21 head `b9f4f64` and merged tree `12c539f` produced identical results on both backends. The independent reviewer rechecked both fixes, ran all 27 SQLite draft and migration tests, and confirmed that rejected replacements leave the original approval intact. Six PostgreSQL race tests each passed three additional runs on the reviewed head. The temporary server was stopped. GitHub reported no check runs, commit statuses, workflows, reviews or discussion threads.
 

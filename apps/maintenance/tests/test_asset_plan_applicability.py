@@ -445,6 +445,29 @@ class ReviewIntegrityTests(ApplicabilityFixture, TestCase):
         self.assertEqual(read_applicability(other.pk).number, 0)
         self.assertEqual(applicability_history(other.pk).reviews, ())
 
+    def test_same_number_keeps_the_verified_local_review_in_either_creation_order(self):
+        for first in ("A", "B"):
+            with self.subTest(first=first):
+                assets = {key: self.make_asset(key + first) for key in ("A", "B")}
+                rows = {}
+                saved = {}
+                for key in (first, "A" if first == "B" else "B"):
+                    asset = assets[key]
+                    self.save(self.choice, asset_id=asset.pk)
+                    rows[key] = PlanItem.objects.get(version__plan__asset=asset)
+                    saved[key] = save_applicability(
+                        asset.pk, draft_number=1, expected_number=0, actor=self.peer, reason=key,
+                        changes=(Judgment(rows[key].pk, "applicable", key),),
+                    )
+                ApplicabilityItem._writer.filter(plan_item=rows["A"]).update(plan_item=rows["B"])
+                self.assert_error("review_inconsistent", read_applicability, assets["A"].pk)
+                self.assertEqual(read_applicability(assets["B"].pk), saved["B"])
+                local, disputed = applicability_history(assets["B"].pk).reviews
+                self.assertEqual(local.summary, saved["B"].summary)
+                self.assertFalse(local.damaged)
+                self.assertTrue(disputed.damaged)
+                self.assertIsNone(disputed.summary.actor_id)
+
     def test_last_representable_review_number_cannot_overflow(self):
         limit = 2**31 - 1
         ApplicabilityReview._writer.update(number=limit)
