@@ -88,9 +88,10 @@ def save_applicability(
     asset_id: UUID, *, draft_number: int, expected_number: int, changes: tuple[Judgment, ...],
     actor: AbstractBaseUser, reason: str,
 ) -> ApplicabilityResult:
-    if (type(draft_number) is not int or not 0 < draft_number < 2**31
-            or type(expected_number) is not int or not 0 <= expected_number < 2**31):
-        raise ValidationError("勾选稿号或复核序号无效。", code="invalid_number")
+    if type(draft_number) is not int or not 0 < draft_number < 2**31:
+        raise ValidationError("勾选稿号无效。", code="invalid_number", params={"path": "draft_number"})
+    if type(expected_number) is not int or not 0 <= expected_number < 2**31:
+        raise ValidationError("预期复核序号无效。", code="invalid_number", params={"path": "expected_number"})
     reason = _text(reason)
     _check_actor(actor)
     if isinstance(changes, list):
@@ -112,6 +113,8 @@ def save_applicability(
     if draft.replacements:
         raise ValidationError("模板已换版，请先更新勾选稿。", code="review_stale_template")
     previous = snapshot(version, latest, rows)
+    if number == 2**31 - 1:
+        raise ValidationError("本稿复核序号已达上限。", code="review_number_exhausted")
     judgments = _changes(changes, rows)
     review, entries = _append(version, number + 1, actor, reason, rows, judgments, previous)
     return with_previous(result_for(draft, rows, review, entries), rows)

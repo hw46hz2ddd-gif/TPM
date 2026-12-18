@@ -4,18 +4,31 @@ from dataclasses import replace
 from uuid import UUID
 
 from django.core.exceptions import ValidationError
-from django.db.models import F, Window
+from django.db.models import Count, Exists, F, OuterRef, Q, Window
 from django.db.models.functions import RowNumber
 
 from .applicability_results import (
-    ApplicabilityResult, HistoryEntry, PreviousDraft, PreviousMatch, ReviewHistory, Status, result_for, summarize,
+    ApplicabilityResult, HistoryEntry, PreviousDraft, PreviousMatch, ReviewHistory, Status, UnverifiedSummary,
+    result_for, summarize,
 )
 from .asset_plan_history import _require_asset, _require_version, _restore_with_items
 from .models import ApplicabilityItem, ApplicabilityReview, AssetPlanVersion
 
 
+def _reviews(version):
+    # A misplaced header must not make the prior judgment current again. Only a complete
+    # set of this draft's unique items can claim a header filed under a different draft.
+    claims = (ApplicabilityItem.objects.filter(plan_item__version=version, review__item_count=version.item_count)
+              .values("review_id").annotate(total=Count("pk")).filter(total=version.item_count)
+              .values("review_id"))
+    foreign = ApplicabilityItem.objects.filter(review_id=OuterRef("pk")).exclude(plan_item__version=version)
+    return ApplicabilityReview.objects.annotate(has_foreign_items=Exists(foreign)).filter(
+        Q(version=version) | Q(pk__in=claims, has_foreign_items=False)
+    ).order_by("-number", "pk")
+
+
 def review_for(version: AssetPlanVersion, number: int | None = None) -> ApplicabilityReview | None:
-    reviews = version.applicability_reviews.order_by("-number")
+    reviews = _reviews(version)
     if number is None:
         return reviews.first()
     if type(number) is int and 0 < number < 2**31:
@@ -84,10 +97,16 @@ def snapshot(version, review, rows) -> dict[int, ApplicabilityItem]:
     return entries
 
 
+def _history_entry(review, version, problem):
+    if review.version_id != version.pk or review.has_foreign_items:
+        return HistoryEntry(UnverifiedSummary(review.number), "复核与勾选稿归属不符")
+    return HistoryEntry(summarize(review), problem)
+
+
 def applicability_history(asset_id: UUID, *, draft_number: int | None = None) -> ReviewHistory:
     asset = _require_asset(asset_id)
     version = _require_version(asset, draft_number)
-    reviews = list(version.applicability_reviews.order_by("-number"))
+    reviews = list(_reviews(version))
     missing = []
     for newer, older in zip(reviews, [*reviews[1:], None]):
         start = older.number + 1 if older else 1
@@ -96,7 +115,7 @@ def applicability_history(asset_id: UUID, *, draft_number: int | None = None) ->
     try:
         _, rows = _restore_with_items(asset, version)
     except ValidationError:
-        records = tuple(HistoryEntry(summarize(r), "勾选稿无法核实") for r in reviews)
+        records = tuple(_history_entry(r, version, "勾选稿无法核实") for r in reviews)
         return ReviewHistory(version.number, records, tuple(missing))
 
     ids = {row.pk for row in rows}
@@ -111,7 +130,7 @@ def applicability_history(asset_id: UUID, *, draft_number: int | None = None) ->
         entries = grouped[review.pk]
         latest.update((pk, item) for pk, item in entries.items() if item.is_explicit)
         problem = _problem(version, review, ids, entries, latest)
-        records.append(HistoryEntry(summarize(review), problem))
+        records.append(_history_entry(review, version, problem))
     return ReviewHistory(version.number, tuple(reversed(records)), tuple(missing))
 
 

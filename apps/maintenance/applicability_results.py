@@ -64,8 +64,19 @@ class PreviousDraft:
 
 
 @dataclass(frozen=True)
+class UnverifiedSummary:
+    """Only the number is safe to display when a review's ownership is disputed."""
+
+    number: int
+    actor_id: None = None
+    created_at: None = None
+    reason: None = None
+    item_count: None = None
+
+
+@dataclass(frozen=True)
 class HistoryEntry:
-    summary: ReviewSummary
+    summary: ReviewSummary | UnverifiedSummary
     problem: str = ""
 
     @property

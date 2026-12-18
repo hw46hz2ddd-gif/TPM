@@ -165,6 +165,12 @@ class ReviewTests(ApplicabilityFixture, TestCase):
         for actor in (None, self.peer, type(self.actor)()):
             self.reject("invalid_actor", change, actor=actor)
 
+    def test_invalid_number_names_the_input(self):
+        for field in ("draft_number", "expected_number"):
+            with self.subTest(field=field):
+                params = self.reject("invalid_number", Judgment(self.m, "pending"), **{field: True})
+                self.assertEqual(params, {"path": field})
+
     def test_replay_old_draft_and_foreign_ids(self):
         change = Judgment(self.m, "excluded", "不含组件")
         self.review(change)
@@ -387,9 +393,63 @@ class ReviewIntegrityTests(ApplicabilityFixture, TestCase):
         rows = ApplicabilityItem._writer.filter(review__version__number=2)
         rows.filter(plan_item_id=row.plan_item_id).update(origin=ApplicabilityReview.objects.get(version=self.version))
         self.assert_error("review_inconsistent", self.read)
-        rows.filter(plan_item_id=row.plan_item_id).update(origin=None)
+        rows.filter(plan_item_id=row.plan_item_id).update(origin=ApplicabilityReview.objects.get(version__number=2))
+        self.assertEqual(self.read().number, 1)
         rows.exclude(plan_item_id=row.plan_item_id).update(note="未署名的说明")
         self.assert_error("review_inconsistent", self.read)
+
+    def test_reassigned_header_cannot_restore_a_superseded_judgment(self):
+        self.review(Judgment(self.m, "excluded", "未装配"), expected_number=1)
+        other = self.make_asset("B")
+        self.save(self.both, asset_id=other.pk)
+        target = AssetPlanVersion.objects.get(plan__asset=other)
+        moved = ApplicabilityReview._writer.filter(number=2)
+        moved.update(version=target)
+        self.blocked_review(2)
+        self.assert_error("review_inconsistent", self.read, review_number=2)
+        self.assertEqual(self.read(review_number=1), self.first)
+        self.reject("review_conflict", Judgment(self.o, "pending"), expected_number=1)
+        self.assertEqual([r.damaged for r in self.history().reviews], [True, False])
+        moved.update(version=self.version)
+        self.assertEqual(self.read().items[0].status, "excluded")
+        self.assertEqual(self.review(Judgment(self.o, "pending"), expected_number=2).number, 3)
+
+    def test_misplaced_header_does_not_disclose_another_assets_summary(self):
+        other = self.make_asset("B")
+        self.save(self.both, asset_id=other.pk)
+        target = AssetPlanVersion.objects.get(plan__asset=other)
+        ApplicabilityReview._writer.update(version=target)
+        self.assert_error("review_inconsistent", read_applicability, other.pk)
+        entry, = applicability_history(other.pk).reviews
+        self.assertTrue(entry.damaged)
+        self.assertEqual(entry.summary.number, 1)
+        self.assertIsNone(entry.summary.actor_id)
+        self.assertFalse(entry.summary.reason)
+        self.blocked_review(1)
+
+    def test_misplaced_first_header_does_not_freeze_independent_second_review(self):
+        second = self.review(Judgment(self.m, "pending"), Judgment(self.o, "pending"), expected_number=1)
+        other = self.make_asset("B")
+        self.save(self.both, asset_id=other.pk)
+        target = AssetPlanVersion.objects.get(plan__asset=other)
+        ApplicabilityReview._writer.filter(number=1).update(version=target)
+        self.assertEqual([r.damaged for r in self.history().reviews], [False, True])
+        self.assertEqual(self.read(), second)
+        self.assertEqual(self.review(Judgment(self.o, "pending"), expected_number=2).number, 3)
+
+    def test_one_stray_detail_does_not_claim_another_drafts_history(self):
+        other = self.make_asset("B")
+        self.save(self.both, asset_id=other.pk)
+        self.m1.update(plan_item=PlanItem.objects.get(version__plan__asset=other, position=1))
+        self.blocked_review(1)
+        self.assertEqual(read_applicability(other.pk).number, 0)
+        self.assertEqual(applicability_history(other.pk).reviews, ())
+
+    def test_last_representable_review_number_cannot_overflow(self):
+        limit = 2**31 - 1
+        ApplicabilityReview._writer.update(number=limit)
+        self.reject("review_number_exhausted", Judgment(self.o, "pending"), expected_number=limit)
+        self.assertEqual(self.read().number, limit)
 
     def test_history_reports_missing_numbers_without_fabricating_headers(self):
         for number in (1, 2):
