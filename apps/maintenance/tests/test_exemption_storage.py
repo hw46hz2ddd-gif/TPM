@@ -72,7 +72,7 @@ class MigrationTests(ApplicabilityFixture, TransactionTestCase):
                   for model in old_apps.get_app_config("maintenance").get_models()}
         self.assertEqual(len(before["maintenance.ApplicabilityItem"]), 2)
         tables = set(connection.introspection.table_names())
-        self.restore_latest()
+        MigrationExecutor(connection).migrate([("maintenance", "0008_asset_maintenance_exemption")])
         self.assertEqual(set(connection.introspection.table_names()) - tables,
                          {"maintenance_exemptioncounter", "maintenance_exemptionrecord"})
         for label, rows in before.items():
