@@ -1,6 +1,6 @@
 # Task 12 第八阶段 · 逐设备勾选草稿与修订历史
 
-2026-12-17 · 设计草案，待审阅。基线为 [PR #20](https://github.com/hw46hz2ddd-gif/TPM/pull/20) 合并后的 [`main@01c4732`](https://github.com/hw46hz2ddd-gif/TPM/commit/01c473203d1d8706cc97e4a0a0bab89b89724428)。
+2026-12-17 · 用户已批准本设计，见[实施计划](../plans/2026-12-17-asset-plan-drafts.md)。基线为 [PR #20](https://github.com/hw46hz2ddd-gif/TPM/pull/20) 合并后的 [`main@01c4732`](https://github.com/hw46hz2ddd-gif/TPM/commit/01c473203d1d8706cc97e4a0a0bab89b89724428)。
 
 ## 工程师隔天继续编辑时能看到什么
 
@@ -26,7 +26,7 @@
 
 ## 与现有服务的衔接
 
-沿用[总体设计第 3.2、3.3、7 节](2026-12-17-maintenance-template-asset-plan-design.md)、[模板草稿](2026-12-17-maintenance-template-versions-design.md)、[模板审批](2026-12-17-maintenance-template-review-design.md)和[第七阶段预览](2026-12-17-asset-plan-selection-design.md)。以下保存、读取和并发细节为设计建议，供审阅。
+沿用[总体设计第 3.2、3.3、7 节](2026-12-17-maintenance-template-asset-plan-design.md)、[模板草稿](2026-12-17-maintenance-template-versions-design.md)、[模板审批](2026-12-17-maintenance-template-review-design.md)和[第七阶段预览](2026-12-17-asset-plan-selection-design.md)。
 
 建议沿用第五阶段的完整版本方式。每次保存一份有序的勾选清单，用受保护的外键固定原始模板项目。查任一稿即可还原当时的选择和标准。仅记增删能节省明细行，但重开旧稿需要按顺序重放历史。直接复制检查步骤会产生两份需保持一致的标准。引用不可变项目能沿用现有来源校验，代价是历史读取依赖原记录及批准证据完好。
 
@@ -90,4 +90,4 @@
 | D12 | PostgreSQL 保存与模板批准竞争。另让两台设备以相反顺序引用同一组模板 | 验证批准先完成和保存先完成的结果，无混合版本。后者两次保存均成功且各自维持输入顺序，无死锁 |
 | D13 | 检查读操作 SQL、公开 ORM 写入保护和迁移边界 | 无逐行查询增长或读时写入。拒绝改写历史。新增表为空，旧数据原样保留 |
 
-后续实施须在内存 SQLite 与隔离 PostgreSQL 回归，真实竞争只用 PostgreSQL 独立连接验证。本设计通过审阅后再编制实施计划。
+实施须在内存 SQLite 与隔离 PostgreSQL 回归，真实竞争只用 PostgreSQL 独立连接验证。
