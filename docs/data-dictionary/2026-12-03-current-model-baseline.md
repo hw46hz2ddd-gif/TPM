@@ -526,7 +526,7 @@ Version 1 固定列依次为 `批准_Asset ID`、`批准_父资产 ID`、`批准
 | `TriggerCounter` | `version, number` | 与 AssetPlanVersion 一对一。无记录时预期号为 0，首次写入后必须为正 |
 | `TriggerBatch` | `version, asset_uuid, draft_number, number, review, review_number` | 固定设备、稿和当时复核。稿内配置号唯一，三个版本号均为正数 |
 | | `actor, change_reason, created_at, item_count` | 记录启用账号、统一变更原因、服务端时间、正数变更行数 |
-| `TriggerEntry` | `batch, plan_item, origin, previous` | 每批同一勾选行唯一。origin 固定该行最近明确判断的复核。previous 仅在该行首次记录时为空 |
+| `TriggerEntry` | `batch, plan_item, judgment, origin, previous` | 每批同一勾选行唯一。judgment 独立关联当批逐项复核明细，核对勾选行与复核归属。origin 固定该行最近明确判断的复核。previous 仅在该行首次记录时为空 |
 | | `action, parameters` | save、reconfirm 或 clear。JSON 存该行保留的全部已知参数，清空写空对象。精确数值用十进制文本，时间保留偏移和可用的时区名 |
 
 [规则检查](../../apps/maintenance/trigger_rules.py)按分支列出待补参数和外部待核事项。[历史读取](../../apps/maintenance/trigger_history.py)核对计数器、归属、行数及前条关系。结构冲突破坏整稿续写条件，单项历史依据损坏只影响依赖它的项目。计数器和历史同时遭特权改写仍需独立审计。回退前须评估并备份已有记录。

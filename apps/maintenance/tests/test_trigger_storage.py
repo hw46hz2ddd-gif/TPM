@@ -21,6 +21,7 @@ class StorageTests(ApplicabilityFixture, TestCase):
         self.batch, = models.TriggerBatch._writer.bulk_create([models.TriggerBatch(**self.fields)])
         self.counter, = models.TriggerCounter._writer.bulk_create([models.TriggerCounter(version=self.version, number=1)])
         self.row_fields = dict(batch=self.batch, plan_item=self.row, action="save",
+                               judgment=models.ApplicabilityItem.objects.get(plan_item=self.row),
                                parameters={"basis": "手册"}, origin=self.fields["review"])
         self.entry, = models.TriggerEntry._writer.bulk_create([models.TriggerEntry(**self.row_fields)])
 

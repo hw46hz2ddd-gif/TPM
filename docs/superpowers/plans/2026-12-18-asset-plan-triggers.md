@@ -53,7 +53,7 @@ def test_fixed_calendar(self):
 
 **Files** 修改 `models.py`、`tests/test_exemption_storage.py`，新建 `migrations/0009_asset_plan_triggers.py`、`tests/test_trigger_storage.py`。
 
-**Interfaces** 继承 `_History`。新增 `TriggerCounter(version, number)`、`TriggerBatch(version, asset_uuid, draft_number, number, review, review_number, actor, change_reason, created_at, item_count)`、`TriggerEntry(batch, plan_item, origin, previous, action, parameters)`。origin 指向本行原判断的 ApplicabilityReview，previous 指向同一勾选行上次变更。parameters 为规范 JSON 对象。
+**Interfaces** 继承 `_History`。新增 `TriggerCounter(version, number)`、`TriggerBatch(version, asset_uuid, draft_number, number, review, review_number, actor, change_reason, created_at, item_count)`、`TriggerEntry(batch, plan_item, judgment, origin, previous, action, parameters)`。独立复核后增加 judgment 指向当批的 ApplicabilityItem，核对该行身份。origin 指向本行原判断的 ApplicabilityReview，previous 指向同一勾选行上次变更。parameters 为规范 JSON 对象。
 
 - [x] 1. 写 `test_upgrade_preserves_reviews_and_exemptions`，断言 0008 的合成勾选、复核和豁免逐表不变，0009 仅增三张空表。`test_protection`、`test_constraints` 断言公开改删、删除被引用记录、重复编号、同批同行、非法动作及零号均失败。
 - [x] 2. 运行 `$PY manage.py test apps.maintenance.tests.test_trigger_storage apps.maintenance.tests.test_exemption_storage --settings=config.test_settings`，确认缺少模型或表。
@@ -109,6 +109,14 @@ def test_fixed_calendar(self):
 - [x] 3. 在私有 PostgreSQL 运行 `$PY manage.py test apps.maintenance.tests.test_trigger_races apps.maintenance.tests.test_trigger_history`。对已通过的新断言用局部测试替身反证去掉关键锁或逐行读取会失败。仅对复现问题最小修正，恢复后重跑全绿。
 - [x] 4. 逐项核对 T01–T17。执行下列双后端验收，记录实测数量、回退风险和剩余依赖。请求独立整分支复核，新增问题先写回归测试。
 - [x] 5. 本地提交 `Verify trigger concurrency, query bounds and phase eleven acceptance`。
+
+## 独立审查后的回归
+
+- [x] T03、T09 补 `test_omission_cannot_disable_runtime`。保存和重确认时遗漏已选双触发规则均拒绝，明确切回日历仍可保存。
+- [x] T15 补 `test_same_draft_moved_entry`。独立核对批次复核明细，防止同稿中两个适用项目错挂后错误沿用参数。
+- [x] T07 补 `test_dst_gap_cannot_poison_configuration`。写前验证时间往返，拒绝不存在的当地时点，保留重复时段的两种有效偏移。
+- [x] T09、T15 补 `test_before_never_skips_a_damaged_clear` 和 `test_unrelated_damaged_review_row_does_not_hide_history`。前值只取直接前条，旧判断按项核实，当前判断仍完整检查。
+- [x] T08 补 `test_invalid_remove_identifies_the_field_to_correct`。删除清单类型错误定位到 `remove`。
 
 ## 双后端验收
 

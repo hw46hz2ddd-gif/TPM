@@ -30,9 +30,10 @@ class HistoryFixture(TriggerFixture):
             version=self.version, asset_uuid=self.asset.pk, draft_number=2, number=n, review=review,
             review_number=review.number, actor=actor or self.peer, change_reason="按手册核对", item_count=1,
         )])
+        judgment = review.items.get(plan_item_id=pk)
         row, = TriggerEntry._writer.bulk_create([TriggerEntry(
             batch=batch, plan_item_id=pk, previous=prior, action=action,
-            origin=review.items.get(plan_item_id=pk).origin,
+            judgment=judgment, origin=judgment.origin,
             parameters={} if action == "clear" else dict(rule="calendar", frequency=frequency, basis=f"手册{n}"),
         )])
         if n == 1:
@@ -206,3 +207,28 @@ class HistoryTests(HistoryFixture, TestCase):
                       for key in ("Straße", "M-1", "M02"))
         large = self.publish(replace(self.draft, items=items), *(i.catalog_item_id for i in items))
         self.assertEqual(size("small", self.choice), size("large", large))
+
+    def test_same_draft_moved_entry(self):
+        TriggerEntry._writer.filter(pk=self.first.pk).update(plan_item_id=self.other)
+        self.assertTrue(self.log().problem)
+        self.assertFalse(self.log().batches[0].changes)
+        self.assertIsNone(self.log().batches[0].actor_id)
+        self.assertFalse(self.view().items[2].values)
+
+    def test_before_never_skips_a_damaged_clear(self):
+        cleared = self.event(self.m, "weekly", "clear")
+        self.event(self.m, "weekly")
+        TriggerBatch._writer.filter(pk=cleared.batch_id).update(item_count=2)
+        log = self.log()
+        self.assertTrue(log.problem)
+        self.assertFalse(log.batches[0].changes[0].before)
+
+    def test_unrelated_damaged_review_row_does_not_hide_history(self):
+        self.applicable(self.month, expected=1)
+        ApplicabilityItem._writer.filter(review__number=1, plan_item_id=self.month).update(note="")
+        self.assertEqual(self.view().items[0].state, "partial")
+        historical = self.view(number=1)
+        self.assertEqual(dict(historical.items[0].values)["basis"], "手册1")
+        self.assertEqual(historical.items[1].state, "unverified")
+        self.assertFalse(historical.items[1].item.note)
+        self.assertIsNone(historical.items[1].item.origin)

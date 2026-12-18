@@ -54,6 +54,7 @@ class Migration(migrations.Migration):
                 ('action', models.CharField(max_length=10)),
                 ('parameters', models.JSONField()),
                 ('batch', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='entries', to='maintenance.triggerbatch')),
+                ('judgment', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='+', to='maintenance.applicabilityitem')),
                 ('origin', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='+', to='maintenance.applicabilityreview')),
                 ('plan_item', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='+', to='maintenance.planitem')),
                 ('previous', models.ForeignKey(null=True, on_delete=django.db.models.deletion.PROTECT, related_name='+', to='maintenance.triggerentry')),

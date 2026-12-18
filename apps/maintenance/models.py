@@ -422,6 +422,8 @@ class TriggerBatch(_History):
 class TriggerEntry(_History):
     batch = models.ForeignKey(TriggerBatch, on_delete=models.PROTECT, related_name="entries")
     plan_item = models.ForeignKey(PlanItem, on_delete=models.PROTECT, related_name="+")
+    # An origin review can cover several items. Pin the reviewed item independently.
+    judgment = models.ForeignKey(ApplicabilityItem, on_delete=models.PROTECT, related_name="+")
     origin = models.ForeignKey(ApplicabilityReview, on_delete=models.PROTECT, related_name="+")
     previous = models.ForeignKey("self", on_delete=models.PROTECT, null=True, related_name="+")
     action = models.CharField(max_length=10)

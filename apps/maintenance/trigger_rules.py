@@ -54,6 +54,9 @@ def _value(name, value):
     if name in ("first_due", "sampled_at"):
         if not isinstance(value, datetime) or not is_aware(value):
             raise invalid(name)
+        # An aware local time can still fall inside a daylight-saving gap.
+        # Require the exact persisted offset and local time to round-trip before appending.
+        decode(encode({name: value}))
         return value
     if not isinstance(value, str) or not value.strip() or "\x00" in value:
         raise invalid(name)
@@ -138,20 +141,25 @@ def decode(data):
                 values[key] = Decimal(raw)
         except (TypeError, ValueError, InvalidOperation, OverflowError, ZoneInfoNotFoundError):
             raise invalid(key) from None
-    if encode(values) != data:
-        raise invalid("values")
+    for key, encoded in encode(values).items():
+        if encoded != data[key]:
+            raise invalid(key)
     return values
 
 
 def validate_change(cadence, change: TriggerChange, previous: dict, *, needs_confirmation: bool) -> Assessment:
-    if not isinstance(change.values, dict) or not isinstance(change.remove, (tuple, list)):
+    if not isinstance(change.values, dict):
         raise invalid("values")
+    if not isinstance(change.remove, (tuple, list)):
+        raise invalid("remove")
     if change.action == "clear":
         if not previous or change.values or change.remove:
             raise invalid("action")
         return assess(cadence, {})
     if change.action != ("reconfirm" if needs_confirmation else "save"):
         raise invalid("action")
+    if previous.get("rule") == "dual" and "rule" not in change.values:
+        raise invalid("rule")
     result = assess(cadence, change.values)
     current = dict(result.values)
     if result.values == assess(cadence, {}).values:

@@ -140,7 +140,9 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 
 ## Verification
 
-- Phase eleven added 51 tests. SQLite passed 652 of 707 with 55 PostgreSQL-only skips. Isolated PostgreSQL 16.15 passed 706 of 707 with one SQLite-only skip. Both Django checks passed with no migration drift. Removing the account lock and adding a query per change in a disposable test process made both corresponding tests fail as expected.
+- Phase eleven added 57 tests. SQLite passed 658 of 713 with 55 PostgreSQL-only skips. Isolated PostgreSQL 16.15 passed 712 of 713 with one SQLite-only skip and passed all 57 phase eleven tests. The temporary PostgreSQL instance was stopped. Both Django checks passed with no migration drift. Removing the account lock and adding a query per change in a disposable test process made both corresponding tests fail as expected.
+
+- Independent review of `912657c..0230525` led to six regressions reproduced and fixed before the final full runs. Trigger changes pin the exact review item to detect a moved row. Updates cannot silently drop a dual trigger. Local times must round-trip through storage. Historical before-values require a verified direct predecessor. Unrelated historical damage is isolated by item. Invalid removal instructions identify the correct field.
 
 - On 2026-12-18 GitHub reported no checks, commit statuses, workflows or formal reviews for PR #23. Local checks covered the exact merged tree. After merge, SQLite passed 39 of 50 phase ten tests with 11 PostgreSQL-only skips. The new phase eleven checkout at `912657c` passed 611 of 656 SQLite tests with 45 PostgreSQL-only skips and passed `./scripts/codex-check`.
 

@@ -15,7 +15,7 @@ from .asset_plan_history import AssetRef, _require_asset, _require_version, _res
 from .catalog_versions import _check_actor
 from .models import AssetPlan, TriggerBatch, TriggerCounter, TriggerEntry
 from .checklist_catalog import ChecklistResponsible
-from .trigger_history import capture, trigger_history, verify
+from .trigger_history import capture, historical_items, trigger_history, verify
 from .trigger_results import PreviousDraft, PreviousMatch, TriggerResult, TriggerRow
 from .trigger_rules import TriggerChange, assess, encode, invalid, validate_change
 
@@ -23,6 +23,8 @@ __all__ = ["TriggerChange", "read_triggers", "trigger_history", "save_triggers"]
 
 
 def _row(item, change, problem):
+    if item.status == "unverified":
+        return TriggerRow(item, item.status, problem="该项历史判断无法核实")
     if item.status != Status.APPLICABLE:
         return TriggerRow(item, item.status)
     if problem or (change and change.problem):
@@ -58,31 +60,34 @@ def _read(asset, version, latest, captured, number=None):
             raise _not_found()
         review = review_for(version, batch.review_number)
         blockers.append("historical")
+        reviewed = historical_items(version, draft, rows, review)
         # A missing later batch never invalidates an independently complete prefix.
         prefix = [b for b in history.batches if b.number <= number]
         if len(prefix) == number and not any(b.problem for b in prefix):
             row_problem = ""
     else:
         number = history.number
+        reviewed = result_for(draft, rows, review, snapshot(version, review, rows)).items
     if not latest:
         blockers.append("old_draft")
     if draft.replacements:
         blockers.append("template_replaced")
     if history.problem:
         blockers.append("history_inconsistent")
-    view = result_for(draft, rows, review, snapshot(version, review, rows))
     changes = {c.plan_item_id: c for b in reversed(history.batches) if b.number <= number for c in b.changes}
     items, operator = [], []
-    for item in view.items:
+    for item in reviewed:
         if item.source.source.item.responsible == ChecklistResponsible.OPERATOR:
             operator.append(item)
         else:
             items.append(_row(item, changes.get(item.plan_item_id), row_problem))
     if not items:
         blockers.append("operator_only")
-    elif not view.maintenance.applicable:
-        blockers.append("maintenance_pending" if view.maintenance.pending else "all_excluded")
-    result = TriggerResult(asset, draft, view.number, number, tuple(blockers), tuple(items), tuple(operator))
+    elif not any(r.item.status == Status.APPLICABLE for r in items):
+        excluded = all(r.item.status == Status.EXCLUDED for r in items)
+        blockers.append("all_excluded" if excluded else "maintenance_pending")
+    result = TriggerResult(asset, draft, review.number if review else 0, number, tuple(blockers),
+                           tuple(items), tuple(operator))
     return result, rows
 
 
@@ -149,8 +154,9 @@ def _prepare(view, changes):
 
 
 def _append(asset, version, review, head, actor, reason, entries):
-    origins = dict(review.items.filter(plan_item_id__in=[e.plan_item_id for e in entries])
-                   .values_list("plan_item_id", "origin_id"))
+    judgments = {item.plan_item_id: item for item in review.items.filter(
+        plan_item_id__in=[e.plan_item_id for e in entries],
+    )}
     previous = version.trigger_batches.filter(number=head).first() if head else None
     batch, = TriggerBatch._writer.bulk_create([TriggerBatch(
         version=version, asset_uuid=asset.id, draft_number=version.number, number=head + 1, review=review,
@@ -160,7 +166,8 @@ def _append(asset, version, review, head, actor, reason, entries):
         raise ValidationError("配置时间早于所用依据或上批记录。", code="trigger_time_conflict")
     for entry in entries:
         entry.batch = batch
-        entry.origin_id = origins[entry.plan_item_id]
+        entry.judgment = judgments[entry.plan_item_id]
+        entry.origin_id = entry.judgment.origin_id
     TriggerEntry._writer.bulk_create(entries)
     if not head:
         TriggerCounter._writer.bulk_create([TriggerCounter(version=version, number=1)])

@@ -1,5 +1,6 @@
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
@@ -175,3 +176,20 @@ class WriteTests(WriteFixture, TestCase):
         self.assertEqual(read_exemption(self.asset.pk), before)
         self.assertEqual(self.counts(), (1, 1, 2, 2))
         self.assertFalse(WorkOrder.objects.exists())
+
+    def test_dst_gap_cannot_poison_configuration(self):
+        zone = ZoneInfo("America/New_York")
+        skipped = datetime(2026, 3, 8, 2, 30, tzinfo=zone)
+        for values, field in ((dict(first_due=skipped), "first_due"),
+                              (dict(rule="dual", sampled_at=skipped), "sampled_at")):
+            params = self.refused("invalid_trigger", service.TriggerChange(self.m, "save", values))
+            self.assertEqual(params["path"], f"changes[0].{field}")
+        for fold in (0, 1):
+            instant = datetime(2026, 11, 1, 1, 30, tzinfo=zone, fold=fold)
+            result = self.write(service.TriggerChange(self.m, "save", dict(first_due=instant)), number=fold)
+            self.assertEqual(dict(result.items[0].values)["first_due"].fold, fold)
+            self.assertEqual(result, self.view())
+
+    def test_invalid_remove_identifies_the_field_to_correct(self):
+        change = service.TriggerChange(self.m, "save", TIME, remove="basis")
+        self.assertEqual(self.refused("invalid_trigger", change)["path"], "changes[0].remove")

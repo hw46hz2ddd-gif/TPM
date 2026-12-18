@@ -112,3 +112,12 @@ class RuleTests(SimpleTestCase):
         with self.assertRaises(ValidationError):
             rules.validate_change("other", rules.TriggerChange(1, "save", old | {"threshold": 1}), old,
                                   needs_confirmation=False)
+
+    def test_omission_cannot_disable_runtime(self):
+        prior = dict(rule="dual", frequency="weekly")
+        for action in ("save", "reconfirm"):
+            with self.subTest(action=action), self.assertRaises(ValidationError):
+                rules.validate_change("weekly", rules.TriggerChange(1, action, {"basis": "手册"}), prior,
+                                      needs_confirmation=action == "reconfirm")
+        calendar = rules.TriggerChange(1, "save", {"rule": "calendar", "basis": "手册"})
+        self.assertNotIn("unit", rules.validate_change("weekly", calendar, prior, needs_confirmation=False).missing)

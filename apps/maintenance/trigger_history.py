@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 from django.db.models import Q, Subquery
 
 from .applicability_history import _problem, _reviews
-from .applicability_results import Status, summarize
+from .applicability_results import ReviewedItem, Status, summarize
 from .asset_plan_history import _require_asset, _require_version, _restore_with_items
 from .checklist_catalog import ChecklistResponsible
 from .models import ApplicabilityItem, AssetPlanVersion, TriggerBatch, TriggerEntry
@@ -26,8 +26,8 @@ def capture(version):
     return review, head or 0, [pk for _, pk, _ in rows if pk is not None]
 
 
-def _evidence(version, rows, batches):
-    needed = {batch.review_id for batch in batches}
+def _decisions(version, rows, needed):
+    """A damaged historical row cannot invalidate another row's explicit decision."""
     latest, checked = {}, {}
     entries = ApplicabilityItem.objects.filter(
         review__version=version, plan_item_id__in=rows,
@@ -36,17 +36,28 @@ def _evidence(version, rows, batches):
         pk = entry.plan_item_id
         if entry.is_explicit:
             latest[pk] = entry
-        if entry.review_id not in needed or entry.status != Status.APPLICABLE:
+        if entry.review_id not in needed:
             continue
         if not _problem(version, entry.review, {pk}, {pk: entry}, latest, require_explicit=False):
-            checked[entry.review_id, pk] = entry.origin
+            checked[entry.review_id, pk] = entry
     return checked
 
 
-def _change(batch, entry, prior, origin, cadence):
+def historical_items(version, draft, rows, review):
+    checked = _decisions(version, [r.pk for r in rows], {review.pk})
+    for row, source in zip(rows, draft.items, strict=True):
+        decision = checked.get((review.pk, row.pk))
+        if decision is None:
+            yield ReviewedItem(row.pk, source, "unverified", "", None)
+        else:
+            origin = summarize(decision.origin) if decision.origin_id else None
+            yield ReviewedItem(row.pk, source, decision.status, decision.note, origin)
+
+
+def _change(batch, entry, prior, decision, cadence):
     pk = entry.plan_item_id
     identity = (pk, batch.number, entry.pk, entry.action)
-    if origin is None or origin.pk != entry.origin_id:
+    if not decision or decision.status != Status.APPLICABLE or decision.origin_id != entry.origin_id:
         return Change(*identity, problem="原适用判断无法核实")
     try:
         values = decode(entry.parameters)
@@ -58,8 +69,8 @@ def _change(batch, entry, prior, origin, cadence):
             return Change(*identity, problem="配置参数不完整或不规范")
     except ValidationError:
         return Change(*identity, problem="配置参数无法核实")
-    before = prior.values if prior and not prior.problem else ()
-    return Change(*identity, batch.actor_id, summarize(origin), tuple(sorted(values.items())), before)
+    before = prior.values if prior and prior.entry_id == entry.previous_id and not prior.problem else ()
+    return Change(*identity, batch.actor_id, summarize(decision.origin), tuple(sorted(values.items())), before)
 
 
 def _structure(asset, version, batch, entries, selected, prior, last):
@@ -74,6 +85,8 @@ def _structure(asset, version, batch, entries, selected, prior, last):
     if not entries or len(entries) != batch.item_count:
         return "批次明细数量不符"
     for entry in entries:
+        if entry.judgment.plan_item_id != entry.plan_item_id or entry.judgment.review_id != batch.review_id:
+            return "变更明细与固定复核行归属不符"
         previous = last.get(entry.plan_item_id)
         if entry.plan_item_id not in selected or entry.previous_id != (previous.pk if previous else None):
             return "明细归属或前条关系错误"
@@ -95,11 +108,12 @@ def verify(asset, version, captured, draft, rows):
     claims = list(TriggerBatch.objects.filter(Q(pk__in=ids) | moved).select_related("review")
                   .distinct().order_by("number", "pk"))
     grouped = defaultdict(list)
-    for entry in TriggerEntry.objects.filter(batch_id__in=ids).order_by("pk"):
+    for entry in TriggerEntry.objects.filter(batch_id__in=ids).select_related("judgment").order_by("pk"):
         grouped[entry.batch_id].append(entry)
     selected = {row.pk: source.source.item.cadence for row, source in zip(rows, draft.items if draft else (), strict=True)
                 if source.source.item.responsible == ChecklistResponsible.MAINTENANCE}
-    evidence = _evidence(version, selected, claims) if claims and selected else {}
+    needed = {batch.review_id for batch in claims}
+    evidence = _decisions(version, selected, needed) if needed and selected else {}
     batches, missing = [], []
     problem = ""
     last, changes = {}, {}
@@ -122,8 +136,8 @@ def verify(asset, version, captured, draft, rows):
             records = []
             for entry in entries:
                 pk = entry.plan_item_id
-                origin = evidence.get((batch.review_id, pk))
-                change = _change(batch, entry, changes.get(pk), origin, selected[pk])
+                decision = evidence.get((batch.review_id, pk))
+                change = _change(batch, entry, changes.get(pk), decision, selected[pk])
                 changes[pk] = change
                 records.append(change)
             batches.append(Batch(batch.number, batch.review_number, batch.actor_id, batch.created_at,
