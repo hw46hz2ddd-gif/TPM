@@ -3,17 +3,22 @@
 from dataclasses import replace
 from uuid import UUID
 
+from django.contrib.auth.models import AbstractBaseUser
 from django.core.exceptions import ValidationError
+from django.db import transaction
 
 from .applicability_history import review_for, snapshot
 from .applicability_results import Status, result_for
-from .asset_plan_history import _require_asset, _require_version, _restore_with_items, _versions
+from .asset_plan_drafts import _lock_asset, _lock_sources
+from .asset_plan_history import AssetRef, _require_asset, _require_version, _restore_with_items, _versions
+from .catalog_versions import _check_actor
 from .checklist_catalog import ChecklistResponsible
 from .exemption_history import basis, exemption_history, load_chain, read_exemption_record, verify_chain
 from .exemption_results import ExemptionResult, PreviousDraft
-from .models import ExemptionRecord
+from .models import AssetPlan, ExemptionCounter, ExemptionRecord
+from .template_reviews import _lock_actor, _text
 
-__all__ = ["read_exemption", "exemption_history", "read_exemption_record"]
+__all__ = ["read_exemption", "save_exemption", "exemption_history", "read_exemption_record"]
 
 
 def _eligibility(asset, version, latest, review, draft, rows):
@@ -84,3 +89,80 @@ def read_exemption(asset_id: UUID, *, draft_number: int | None = None) -> Exempt
         return ExemptionResult(asset)
     result = _assess(asset, version, version == latest, load_chain(asset, version), review_for(version))
     return _with_previous(result)
+
+
+def _input_text(path, value, *, empty=False):
+    if empty and isinstance(value, str) and not value:
+        return ""
+    if not empty:
+        try:
+            return _text(value)
+        except ValidationError:
+            pass
+    raise ValidationError("%(path)s 的内容不符合本次操作要求。", code="invalid_text", params={"path": path})
+
+
+def _validate_action(result, action):
+    if result.problem:
+        raise ValidationError("无法核实豁免历史，%(problem)s。", code="exemption_inconsistent",
+                              params={"number": result.number, "problem": result.problem})
+    if result.draft.replacements:
+        raise ValidationError("模板已换版，请先另存新稿。", code="exemption_stale_template")
+    if action != "withdraw" and not result.can_record:
+        raise ValidationError("请先核对适用或待确认的维护项。", code="exemption_ineligible",
+                              params={"blockers": result.blockers})
+    allowed = {
+        "unrecorded": ("record",),
+        "withdrawn": ("record",),
+        "recorded": ("correct", "withdraw"),
+        "reconfirm_required": ("reconfirm", "withdraw"),
+    }
+    if not isinstance(action, str) or action not in allowed[result.state]:
+        raise ValidationError("操作与当前记录不符。", code="invalid_action", params={"path": "action"})
+
+
+@transaction.atomic
+def save_exemption(
+    asset_id: UUID, *, draft_number: int, expected_review_number: int, expected_number: int,
+    action: str, actor: AbstractBaseUser, change_reason: str = "", reason: str = "", reference: str = "",
+) -> ExemptionResult:
+    for path, value, minimum in (("draft_number", draft_number, 1),
+                                 ("expected_review_number", expected_review_number, 0),
+                                 ("expected_number", expected_number, 0)):
+        if type(value) is not int or not minimum <= value < 2**31:
+            raise ValidationError("%(path)s 的序号无效。", code="invalid_number", params={"path": path})
+    _check_actor(actor)
+    asset = _lock_asset(asset_id)
+    ref = AssetRef(asset.id, asset.asset_code, asset.name)
+    if not AssetPlan.objects.select_for_update().filter(asset=asset).exists():
+        raise ValidationError("请先建勾选稿。", code="plan_not_found")
+    version = _require_version(ref, None)
+    _lock_sources((), version)
+    _lock_actor(actor)
+    chain = load_chain(ref, version)
+    review = review_for(version)
+    head, events = chain
+    review_number = review.number if review else 0
+    if (version.number, review_number, head) != (draft_number, expected_review_number, expected_number):
+        raise ValidationError("勾选稿、复核或豁免记录已变化，请重新读取。", code="exemption_conflict",
+                              params={"draft_number": version.number, "review_number": review_number, "number": head})
+    if head >= 2**31 - 1:
+        raise ValidationError("本稿记录号已达上限。", code="exemption_number_exhausted")
+    result = _assess(ref, version, True, chain, review)
+    _validate_action(result, action)
+    previous = events[-1] if events else None
+    withdraw = action == ExemptionRecord.Action.WITHDRAW
+    event, = ExemptionRecord._writer.bulk_create([ExemptionRecord(
+        version=version, asset_uuid=ref.id, draft_number=version.number, number=head + 1, review=review,
+        review_number=review_number, previous=previous, actor=actor, action=action,
+        reason=_input_text("reason", reason, empty=withdraw),
+        reference=_input_text("reference", reference, empty=withdraw),
+        change_reason=_input_text("change_reason", change_reason),
+    )])
+    if any(event.created_at < source.created_at for source in (version, review, previous) if source):
+        raise ValidationError("保存时间早于勾选稿、复核或前条记录。", code="exemption_time_conflict")
+    if not head:
+        ExemptionCounter._writer.bulk_create([ExemptionCounter(version=version, number=1)])
+    elif ExemptionCounter._writer.filter(version=version, number=head).update(number=head + 1) != 1:
+        raise ValidationError("无法推进本稿记录号。", code="exemption_inconsistent")
+    return read_exemption(asset_id)
