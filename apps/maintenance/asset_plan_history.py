@@ -9,7 +9,7 @@ from django.core.exceptions import ValidationError
 
 from .asset_plan_selection import AssetRef, TemplateChoice, _asset, _current_numbers, _sources
 from .checklist_catalog import task_key
-from .models import AssetPlanVersion, TemplateReview
+from .models import AssetPlanVersion, PlanItem, TemplateReview
 from .selection_comparison import SelectionSource, TaskGroup, compare_selections
 from .template_reviews import _effective, template_status
 from .template_versions import read_template
@@ -108,6 +108,10 @@ def _pinned_rows(version, index, rows):
 
 
 def _restore(asset: AssetRef, version: AssetPlanVersion) -> PlanDraft:
+    return _restore_with_items(asset, version)[0]
+
+
+def _restore_with_items(asset: AssetRef, version: AssetPlanVersion) -> tuple[PlanDraft, list[PlanItem]]:
     # Positive, unique revision numbers make the count sufficient to detect gaps.
     history = AssetPlanVersion.objects.filter(plan_id=version.plan_id, number__lte=version.number)
     if history.count() != version.number:
@@ -137,13 +141,13 @@ def _restore(asset: AssetRef, version: AssetPlanVersion) -> PlanDraft:
         Replacement(key, choice.number, current[key])
         for key, choice in choices.items() if current[key] != choice.number
     )
-    return PlanDraft(asset, _summary(version), tuple(choices.values()), tuple(s for s in sources if s.selected),
-                     compare_selections(tuple(sources)), replacements)
+    draft = PlanDraft(asset, _summary(version), tuple(choices.values()), tuple(s for s in sources if s.selected),
+                      compare_selections(tuple(sources)), replacements)
+    return draft, rows
 
 
-def read_asset_plan_draft(asset_id: UUID, *, number: int | None = None) -> PlanDraft:
-    asset = _require_asset(asset_id)
-    versions = _versions(asset_id)
+def _require_version(asset: AssetRef, number: int | None) -> AssetPlanVersion:
+    versions = _versions(asset.id)
     if number is not None:
         if type(number) is not int or not 0 < number < 2**31:
             raise ValidationError("草稿修订号无效。", code="plan_not_found")
@@ -151,4 +155,9 @@ def read_asset_plan_draft(asset_id: UUID, *, number: int | None = None) -> PlanD
     version = versions.first()
     if version is None:
         raise ValidationError("找不到指定草稿。", code="plan_not_found")
-    return _restore(asset, version)
+    return version
+
+
+def read_asset_plan_draft(asset_id: UUID, *, number: int | None = None) -> PlanDraft:
+    asset = _require_asset(asset_id)
+    return _restore(asset, _require_version(asset, number))
