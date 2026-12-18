@@ -1,4 +1,4 @@
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, replace
 from uuid import uuid4
 
 from django.test import TestCase
@@ -6,6 +6,7 @@ from django.test import TestCase
 from apps.assets.models import Asset
 from apps.maintenance.asset_plan_selection import TemplateChoice, preview_asset_selection
 from apps.maintenance.models import CatalogDecision, TemplateReview, TemplateStep
+from apps.maintenance.selection_comparison import compare_selections
 from apps.maintenance.template_reviews import copy_template_draft, decide_template, submit_template
 from apps.maintenance.template_versions import create_template
 from apps.maintenance.tests.test_template_reviews import ReviewFixture
@@ -169,3 +170,115 @@ class SelectionSourceTests(SelectionFixture, TestCase):
         self.assertEqual((result.counts.operator, result.counts.maintenance), (1, 0))
         self.assertEqual(result.items[0].source.item.cadence, "other")
         self.assertEqual([w.code for w in result.warnings], ["cadence_required"])
+
+
+class SelectionComparisonTests(SelectionFixture, TestCase):
+    def changed_standard(self, *ids):
+        weekly, daily = self.draft.items
+        before, after = weekly.steps
+        changed = replace(weekly, steps=(replace(before, standard="刻线 B"), after))
+        return self.publish(replace(self.draft, items=(changed, daily)), *ids)
+
+    def test_unchecked_source_only_explains_differences(self):
+        other = self.changed_standard(self.daily)
+        result = self.preview(other, self.choice)
+        self.assertTrue(result.is_valid)
+        self.assertEqual((result.counts.operator, result.counts.maintenance), (1, 1))
+        self.assertEqual([g.task_key for g in result.groups], ["001", "strasse"])
+        daily, weekly = result.groups
+        self.assertEqual([g.reference for g in result.groups], list(result.items))
+        self.assertEqual(weekly.reference.template_id, self.key)
+        self.assertEqual([e.row.selected for e in weekly.entries], [False, True])
+        self.assertEqual([e.row.name for e in weekly.entries], ["例行检查", "例行检查"])
+        self.assertEqual([e.row.template_id for e in weekly.entries], [other.template_id, self.key])
+        change, = weekly.entries[0].differences
+        self.assertEqual((change.path, change.reference, change.other), ("steps[1].standard", "参照刻线", "刻线 B"))
+        self.assertEqual(daily.entries[1].differences, ())
+        self.assertEqual([(w.task_key, w.code) for w in result.warnings],
+                         [("001", "alternative_identical"), ("strasse", "alternative_differs")])
+        with self.assertRaises(FrozenInstanceError):
+            change.other = "覆盖"
+        with self.assertRaises(FrozenInstanceError):
+            weekly.reference.steps[0].standard = "覆盖"
+
+    def test_unselected_third_source_does_not_change_duplicate_category(self):
+        different = self.changed_standard()
+        same = self.publish(replace(self.draft, source_ref="图纸", source_version="不同版本"), self.weekly)
+        result = self.preview(different, same, self.choice)
+        self.blocked(result, "duplicate_task")
+        self.assertEqual([i.code for i in result.issues], ["duplicate_task"])
+        group, = result.groups
+        self.assertEqual(group.reference.template_id, same.template_id)
+        self.assertEqual([e.row.selected for e in group.entries], [False, True, True])
+        self.assertEqual([w.code for w in result.warnings], ["alternative_differs"])
+        single = self.preview(different, replace(same, item_ids=()), self.choice)
+        self.assertTrue(single.is_valid)
+        self.assertEqual([w.code for w in single.warnings], ["alternative_differs", "alternative_identical"])
+        self.assertEqual(single.counts.maintenance, 1)
+        triple = self.preview(same, self.choice, replace(different, item_ids=(self.weekly,)))
+        self.assertEqual([i.code for i in triple.issues], ["requirements_conflict"])
+        self.assertEqual(len(triple.groups[0].entries), 3)
+
+    def test_selected_step_changes_block_every_item(self):
+        other = self.changed_standard(self.daily, self.weekly)
+        result = self.preview(self.choice, other)
+        self.blocked(result, "requirements_conflict")
+        conflict, = result.issues
+        self.assertEqual((conflict.task_key, conflict.path, conflict.first_path),
+                         ("strasse", "templates[1].item_ids[1]", "templates[0].item_ids[0]"))
+        self.assertEqual([g.task_key for g in result.groups], ["strasse", "001"])
+        self.assertTrue(result.groups[1].reference.selected)
+        corrected = self.preview(replace(self.choice, item_ids=()), other)
+        self.assertTrue(corrected.is_valid)
+        self.assertEqual(corrected.items[0].steps[0].standard, "刻线 B")
+        self.assertEqual(corrected, self.preview(replace(self.choice, item_ids=()), other))
+
+    def test_every_requirement_records_both_values_and_missing_steps(self):
+        weekly = self.draft.items[0]
+        first, last = weekly.steps
+        cases = [
+            (replace(weekly, acceptance="验收 B"), "acceptance", "复核结果", "验收 B"),
+            (replace(weekly, steps=(last, first)), "steps[2].action", "查看窗口", "读数"),
+            (replace(weekly, steps=(first,)), "steps[2].standard", "示例图", None),
+            (replace(weekly, steps=(first, last, first)), "steps[3].action", None, "读数"),
+        ]
+        for field in ("action", "standard", "pass_criteria", "result_requirement"):
+            altered = replace(first, **{field: "修订值"})
+            cases.append((replace(weekly, steps=(altered, last)), f"steps[1].{field}",
+                          getattr(first, field).strip(), "修订值"))
+        for item, path, old, new in cases:
+            with self.subTest(field=path):
+                other = self.publish(replace(self.draft, items=(item,)), self.weekly)
+                result = self.preview(self.choice, other)
+                self.blocked(result, "requirements_conflict")
+                differences = result.groups[0].entries[1].differences
+                self.assertIn((path, old, new), [(d.path, d.reference, d.other) for d in differences])
+
+    def test_distinct_leading_zeros_and_unchecked_groups_are_omitted(self):
+        catalog = self.catalog(("001", "读数"), ("1", "读数"))
+        self.approve(catalog)
+        draft = self.content(catalog)
+        extra = replace(draft.items[1], catalog_item_id=catalog.items.get(task_id="1").pk)
+        both = self.publish(replace(draft, items=(*draft.items, extra)),
+                            extra.catalog_item_id, draft.items[1].catalog_item_id)
+        result = preview_asset_selection(self.asset.pk, catalog_id=catalog.pk, templates=(both,))
+        self.assertTrue(result.is_valid)
+        self.assertEqual([g.task_key for g in result.groups], ["001", "1"])
+        self.assertEqual((result.counts.operator, result.counts.maintenance), (2, 0))
+        self.assertEqual(result.warnings, ())
+
+    def test_canonical_keys_preserve_display_text(self):
+        row, = self.preview(self.choice).items
+        item = replace(row.source.item, task_id=" STRASSE ")
+        other = replace(row, source=replace(row.source, item=item), template_id=uuid4(), selection_index=None)
+        group, = compare_selections((other, row))
+        self.assertEqual(group.task_key, "strasse")
+        self.assertEqual([e.row.source.item.task_id for e in group.entries], [" STRASSE ", "Straße"])
+
+    def test_unrelated_error_does_not_hide_verifiable_conflict(self):
+        other = self.changed_standard(self.weekly)
+        missing = TemplateChoice(uuid4(), 1, (self.daily,))
+        result = self.preview(self.choice, other, missing)
+        self.blocked(result, "template_not_found")
+        self.assertEqual([i.code for i in result.issues], ["template_not_found", "requirements_conflict"])
+        self.assertEqual(len(result.groups[0].entries), 2)

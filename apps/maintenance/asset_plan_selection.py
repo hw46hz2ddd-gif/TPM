@@ -7,10 +7,9 @@ from django.core.exceptions import ValidationError
 
 from apps.assets.models import Asset
 
-from .catalog_comparison import SourceItem
 from .catalog_reviews import approved_evidence
 from .checklist_catalog import ChecklistCadence, ChecklistResponsible
-from .template_drafts import StepDraft
+from .selection_comparison import SelectionSource, TaskGroup, compare_selections
 from .template_reviews import effective_template
 from .template_validation import CatalogIdentity
 from .template_versions import TemplateSnapshot
@@ -47,30 +46,7 @@ class SelectionIssue:
     path: str
     template_id: UUID | None = None
     first_path: str | None = None
-
-
-@dataclass(frozen=True)
-class SelectionSource:
-    template_index: int
-    template_id: UUID
-    number: int
-    name: str
-    source_ref: str
-    source_version: str
-    position: int
-    source: SourceItem
-    acceptance: str
-    steps: tuple[StepDraft, ...]
-    selection_index: int | None
-
-    @property
-    def selected(self) -> bool:
-        return self.selection_index is not None
-
-    @property
-    def path(self) -> str:
-        prefix = f"templates[{self.template_index}]"
-        return f"{prefix}.item_ids[{self.selection_index}]" if self.selected else prefix
+    task_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -85,6 +61,7 @@ class SelectionPreview:
     catalog: ApprovedCatalog | None
     issues: tuple[SelectionIssue, ...]
     warnings: tuple[SelectionIssue, ...]
+    groups: tuple[TaskGroup, ...]
     items: tuple[SelectionSource, ...]
     counts: SelectionCounts | None
 
@@ -182,6 +159,22 @@ def _read_choices(templates, catalog, issues, warnings):
     return tuple(sources)
 
 
+def _diagnose(group: TaskGroup, issues: list[SelectionIssue], warnings: list[SelectionIssue]) -> None:
+    duplicates = []
+    for entry in group.entries:
+        row = entry.row
+        if not row.selected:
+            code = "alternative_differs" if entry.differences else "alternative_identical"
+            warnings.append(SelectionIssue(code, row.path, row.template_id, task_key=group.task_key))
+        elif row is not group.reference:
+            duplicates.append(entry)
+    if duplicates:
+        differing = next((entry for entry in duplicates if entry.differences), None)
+        code = "requirements_conflict" if differing else "duplicate_task"
+        row = (differing or duplicates[0]).row
+        issues.append(SelectionIssue(code, row.path, row.template_id, group.reference.path, group.task_key))
+
+
 def preview_asset_selection(
     asset_id: UUID, *, catalog_id: UUID, templates: tuple[TemplateChoice, ...],
 ) -> SelectionPreview:
@@ -202,6 +195,9 @@ def preview_asset_selection(
     if catalog is None:
         issues.append(SelectionIssue("catalog_unapproved", "catalog_id"))
     sources = _read_choices(templates, catalog, issues, warnings)
+    groups = compare_selections(sources)
+    for group in groups:
+        _diagnose(group, issues, warnings)
     selected = tuple(row for row in sources if row.selected)
     for row in selected:
         if row.source.item.cadence == ChecklistCadence.OTHER:
@@ -212,4 +208,4 @@ def preview_asset_selection(
         sum(row.source.item.responsible == ChecklistResponsible.OPERATOR for row in items),
         sum(row.source.item.responsible == ChecklistResponsible.MAINTENANCE for row in items),
     )
-    return SelectionPreview(asset, catalog, tuple(issues), tuple(warnings), items, counts)
+    return SelectionPreview(asset, catalog, tuple(issues), tuple(warnings), groups, items, counts)
