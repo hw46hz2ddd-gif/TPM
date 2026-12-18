@@ -1,5 +1,7 @@
 # Project Status
 
+[PR #19](https://github.com/hw46hz2ddd-gif/TPM/pull/19) merged into `main` at [`121f386`](https://github.com/hw46hz2ddd-gif/TPM/commit/121f386b95ee7d2df1c04b3581b904a0d3c5bc77) on 2026-12-17 (New York). Its tree matches the nine reviewed commits ending at [`74ead96`](https://github.com/hw46hz2ddd-gif/TPM/commit/74ead96d7ed90ea3562be7d39d39e385249d4584). Template approvals now verify the preceding approvals, stranded submissions can be explicitly rejected and review writes reject deleted actors.
+
 [PR #18](https://github.com/hw46hz2ddd-gif/TPM/pull/18) merged template draft storage and history on 2026-12-17 at [`c17b860`](https://github.com/hw46hz2ddd-gif/TPM/commit/c17b8600781f580f48a91d96ec1d189db4a1ece2). The merge tree matches the seven reviewed commits ending at `127a373`.
 
 [PR #17](https://github.com/hw46hz2ddd-gif/TPM/pull/17) merged on 2026-12-17 at [`e6df036`](https://github.com/hw46hz2ddd-gif/TPM/commit/e6df03687c5d459b68a49eed7f722d4079486697). The eight commits add engineering adjudication and approval checks across catalog history. Confirmed ID reuse or renumbering requires a corrected version and human review. The merge tree matches reviewed head `4046693`.
@@ -9,7 +11,7 @@ Last updated: 2026-12-17
 
 ## Current baseline
 
-- The [phase six plan](docs/superpowers/plans/2026-12-17-maintenance-template-review.md) is implemented on `codex/task12-template-review`. [Template reviews](apps/maintenance/template_reviews.py) freeze edits on submission and record a separate decision. Only approval replaces the effective version. Rejected or effective versions can be copied into a fresh draft. Migration `maintenance.0005` leaves old drafts intact. This internal workflow uses synthetic accounts and provides no production authorization.
+- The [phase six plan](docs/superpowers/plans/2026-12-17-maintenance-template-review.md) was merged in PR #19. [Template reviews](apps/maintenance/template_reviews.py) freeze edits on submission and record a separate decision. Only approval replaces the effective version. Rejected or effective versions can be copied into a fresh draft. Migration `maintenance.0005` leaves old drafts intact. This internal workflow uses synthetic accounts and provides no production authorization.
 
 - The [phase five plan](docs/superpowers/plans/2026-12-17-maintenance-template-versions.md) was merged in PR #18. The [draft validator](apps/maintenance/template_drafts.py) checks each explicit row and the approved catalog round. [Version services](apps/maintenance/template_versions.py) save complete drafts and read pinned or latest versions. Each step carries its own standard, pass criteria and result requirements. Acceptance is defined once per item. Migration `maintenance.0004` adds four empty tables.
 
@@ -69,7 +71,7 @@ Last updated: 2026-12-17
 
 ## Next task
 
-[PR #19](https://github.com/hw46hz2ddd-gif/TPM/pull/19) implements the [approved phase six design](docs/superpowers/specs/2026-12-17-maintenance-template-review-design.md). Review of the initial eight commits identified gaps in approval history, recovery of pending reviews and validation of deleted accounts. The fixes and regression evidence are recorded below. The next design covers explicit selection of items from effective template versions for one asset, duplicate task IDs and conflicting catalogs. Formal authorization, plan activation, scheduling and work-order changes remain separate.
+Review the [phase seven design draft](docs/superpowers/specs/2026-12-17-asset-plan-selection-design.md) for read-only selection of checklist items for one asset. The user selected preview without saving a plan. A matching task in an unselected source is informational, even when its standards differ. Two selected sources for one task require an explicit choice. Approval of the design is pending. Plan persistence, activation, real permissions and dispatch remain separate.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -119,6 +121,8 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- 2026-12-17 PR #19 recheck on separate exports of `74ead96` and merge `121f386` gave the same results on each. SQLite passed 129 of 141 maintenance tests and 487 of 507 overall with 12 and 20 PostgreSQL-only skips. PostgreSQL 16.15 passed 141 of 141 maintenance tests and 506 of 507 overall with one SQLite-only skip. Zero failures, Django issues or migration changes. Repository and whitespace checks passed. The isolated database was stopped and removed. Both independent reviews recommended integration. GitHub showed no automated checks or formal reviews and confirmed the merge.
 
 - 2026-12-17 PR #19 local review reproduced missing or incorrect approval baselines, a pending review stranded by a newer draft and stale account instances. Five added tests include a fixed-clock check of the original and copied timestamps. Competing decisions now use distinct accounts. Independent re-review found no remaining blocker in the fixes.
 - On the local fixes over `b4e314b`, SQLite passed 129 of 141 maintenance tests and 487 of 507 overall, with 12 and 20 PostgreSQL-only skips. Disposable PostgreSQL 16.15 passed all 141 maintenance tests and 506 of 507 overall with one SQLite-only skip. The three races passed three extra runs. The first PostgreSQL baseline run omitted `example.test` from `ALLOWED_HOSTS`, causing two QR tests to return HTTP 400. Restoring the documented test host fixed both and the 502-test baseline without application changes.
