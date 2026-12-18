@@ -1,5 +1,7 @@
 # Project Status
 
+[PR #20](https://github.com/hw46hz2ddd-gif/TPM/pull/20) merged Task 12 phase seven into `main` at [`01c4732`](https://github.com/hw46hz2ddd-gif/TPM/commit/01c473203d1d8706cc97e4a0a0bab89b89724428) on 2026-12-17 (New York). Its tree matches all seven reviewed commits ending at [`417e5c6`](https://github.com/hw46hz2ddd-gif/TPM/commit/417e5c64fe4634968f749cc7e6238d1e24b11eb0). The preview returns checked input locations when the catalog is missing or lacks valid approval evidence. It never loads unverified template content in those cases.
+
 [PR #19](https://github.com/hw46hz2ddd-gif/TPM/pull/19) merged into `main` at [`121f386`](https://github.com/hw46hz2ddd-gif/TPM/commit/121f386b95ee7d2df1c04b3581b904a0d3c5bc77) on 2026-12-17 (New York). Its tree matches the nine reviewed commits ending at [`74ead96`](https://github.com/hw46hz2ddd-gif/TPM/commit/74ead96d7ed90ea3562be7d39d39e385249d4584). Template approvals now verify the preceding approvals, stranded submissions can be explicitly rejected and review writes reject deleted actors.
 
 [PR #18](https://github.com/hw46hz2ddd-gif/TPM/pull/18) merged template draft storage and history on 2026-12-17 at [`c17b860`](https://github.com/hw46hz2ddd-gif/TPM/commit/c17b8600781f580f48a91d96ec1d189db4a1ece2). The merge tree matches the seven reviewed commits ending at `127a373`.
@@ -73,7 +75,7 @@ Last updated: 2026-12-17
 
 ## Next task
 
-Phase seven is implemented and reviewed on local branch `codex/task12-asset-plan-selection` based on `main@121f386`. Integration is pending. A later design must define draft persistence, applicability, exclusions, triggers and validation at save time. The final preview query checks all loaded versions together, but a later approval can invalidate the result. Activation, real permissions and dispatch remain separate.
+Review the [phase eight design](docs/superpowers/specs/2026-12-17-asset-plan-drafts-design.md) for resumable asset selections and revision history. The user chose to save only nonempty selections that pass revalidation. An invalid save leaves the previous revision intact. Templates with no selected items are omitted. The proposed service would pin template items and reject concurrent overwrites. The design awaits approval. No phase eight schema or service changes have been made. Applicability, exclusions, triggers, activation, real permissions and dispatch remain separate.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -123,6 +125,8 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- 2026-12-17 PR #20 verification on `515d772`, reviewed head `417e5c6` and merged tree `01c4732` gave the same results. SQLite passed 150 of 164 maintenance tests and 508 of 530 overall with 14 and 22 PostgreSQL-only skips. Isolated PostgreSQL 16.15 passed all 164 maintenance tests and 529 of 530 overall with one SQLite-only skip. No failures, Django check issues or migration drift. The temporary server was stopped. Independent review confirmed the expanded missing-catalog regression. GitHub reported no workflow runs, status checks or review threads.
 
 - 2026-12-17 phase seven added 23 tests. Independent review found incomplete diagnostics on malformed template UUIDs. The regression now verifies all independent field errors in one result. SQLite passed 150 of 164 maintenance tests and 508 of 530 overall, skipping 14 and 22 PostgreSQL-only cases. Isolated PostgreSQL 16.15 passed all 164 maintenance tests and 529 of 530 overall with one SQLite-only skip. Both version replacement races ran on distinct PostgreSQL connections and passed three extra runs. Query capture verified SELECT-only access and equal query counts with more rows and steps. Both Django checks reported zero issues and no migration drift.
 
