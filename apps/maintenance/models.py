@@ -288,3 +288,42 @@ class PlanItem(_History):
             models.UniqueConstraint(fields=["version", "position"], name="plan_unique_position"),
             models.CheckConstraint(condition=models.Q(position__gt=0), name="plan_positive_position"),
         ]
+
+
+class ApplicabilityReview(_History):
+    version = models.ForeignKey(AssetPlanVersion, on_delete=models.PROTECT, related_name="applicability_reviews")
+    number = models.PositiveIntegerField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    reason = models.TextField()
+    item_count = models.PositiveIntegerField()
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["version", "number"], name="applicability_review_number"),
+            models.CheckConstraint(condition=models.Q(number__gt=0), name="applicability_positive_number"),
+            models.CheckConstraint(condition=models.Q(item_count__gt=0), name="applicability_has_items"),
+        ]
+
+
+class ApplicabilityItem(_History):
+    class Status(models.TextChoices):
+        PENDING = "pending", "待确认"
+        APPLICABLE = "applicable", "适用"
+        EXCLUDED = "excluded", "不适用"
+
+    review = models.ForeignKey(ApplicabilityReview, on_delete=models.PROTECT, related_name="items")
+    plan_item = models.ForeignKey(PlanItem, on_delete=models.PROTECT, related_name="+")
+    status = models.CharField(max_length=10, choices=Status)
+    note = models.TextField(blank=True)
+    # The review that last explicitly judged this row, including an explicit return to pending.
+    origin = models.ForeignKey(ApplicabilityReview, null=True, on_delete=models.PROTECT, related_name="+")
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["review", "plan_item"], name="applicability_unique_item"),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["pending", "applicable", "excluded"]),
+                name="applicability_valid_status",
+            ),
+        ]
