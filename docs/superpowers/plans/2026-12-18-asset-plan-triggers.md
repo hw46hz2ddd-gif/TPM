@@ -67,11 +67,11 @@ def test_fixed_calendar(self):
 
 **Interfaces** 复用 `_require_asset`、`_require_version`、`_restore_with_items`、`review_for`、`snapshot`、`result_for` 和任务 1 的 `assess`。导出 `read_triggers(asset_id: UUID, *, draft_number: int | None = None, number: int | None = None) -> TriggerResult`。任务 4 接入历史号。冻结结果含三个版本号、写入阻止原因、按稿排列的维护行、点检判断和紧邻对照。每项含 `ReviewedItem`、状态、参数、待补字段、外部待核、上次变更及问题。
 
-- [ ] 1. 写 `test_missing_draft`、`test_mixed_roles`、`test_operator_only`、`test_excluded`、`test_template_replaced`。无稿返回三个零并提示建稿，指定错误分别报错。周维护项即使不在 `cadence_required` 也缺首期，待确认和排除行不可配置，不计点检。待审和驳回不冻结，正式替代冻结。
-- [ ] 2. 运行 `$PY manage.py test apps.maintenance.tests.test_asset_plan_triggers --settings=config.test_settings`，确认缺少读取服务。
-- [ ] 3. 遍历固定勾选明细，按责任与状态分别返回。无适用项区分尚待判断、全部排除、仅点检。适用但未填仍需维护计划。当前稿或复核损坏不得回退。
-- [ ] 4. 重跑第 2 步，断言读取只执行 SELECT，既有豁免资格和工单数不变。
-- [ ] 5. 本地提交 `Report maintenance configuration gaps independently of operator checks`。
+- [x] 1. 写 `test_missing_draft`、`test_mixed_roles`、`test_operator_only`、`test_excluded`、`test_template_replaced`。无稿返回三个零并提示建稿，指定错误分别报错。周维护项即使不在 `cadence_required` 也缺首期，待确认和排除行不可配置，不计点检。待审和驳回不冻结，正式替代冻结。
+- [x] 2. 运行 `$PY manage.py test apps.maintenance.tests.test_asset_plan_triggers --settings=config.test_settings`，确认缺少读取服务。
+- [x] 3. 遍历固定勾选明细，按责任与状态分别返回。无适用项区分尚待判断、全部排除、仅点检。适用但未填仍需维护计划。当前稿或复核损坏不得回退。
+- [x] 4. 重跑第 2 步，断言读取只执行 SELECT，既有豁免资格和工单数不变。
+- [x] 5. 本地提交 `Report maintenance configuration gaps independently of operator checks`。
 
 ### Task 4: 按批还原、单项依据和紧邻对照（T01、T09–T12、T15、T16）
 
