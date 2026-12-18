@@ -27,8 +27,8 @@
 - **已完成并合并：** failure metrics 周期端点类型守卫已通过 PR #3 合并到 `main@c3fd18f`。非 `datetime` 的起止端点统一抛出 `ValueError`；新增表驱动回归测试后 metrics 13/13、SQLite 173/173 通过。Task 19 页面、API、导出、权限和生产数据仍未交付。
 - **Task 9 受控导入实现已完成并合并：** PR #13 已将确定性只读计划、工件 HMAC 认证、环境/数据库/哈希/数量/父关系/冲突守卫、PostgreSQL 固定锁序原子提交、追加式运行记录和元数据回执合入 `main@f7c12fa`。SQLite 355 项发现（347 通过/8 跳过）与 PostgreSQL 355 项发现（354 通过/1 跳过）均通过套件；所有导入路径使用合成工作簿和一次性数据库。真实工作簿和业务数据库未被打开，70 条审核资产仍未导入。
 - **待完成：** 真实试点数据和 IT 决策；责任人/角色、风险、维护、MES、点检、工单、通知和审计等尚未实现的模型与流程；厂内部署、验收、试点和扩展。MES 接口和设备映射按用户要求继续延后，不作为近期实现的前置条件。
-- Task 12 已通过 PR #15 合并目录版本与审批历史。PR #16 已合并跨版本只读差异。[第四阶段设计](../specs/2026-12-17-checklist-catalog-adjudication-design.md)中的工程裁定和审批拦截已通过 [PR #17](https://github.com/hw46hz2ddd-gif/TPM/pull/17) 合并。279 项候选仍须工程复核和业务批准。真实资产计划生成（Stage B）与写入（Stage C）须分别授权。Task 5 和 MES 继续延后。
-- 最近核对的 `origin/main` 为 PR #17 合并提交 `e6df036`。全量各发现 452 项，SQLite 通过 437 项、跳过 15 项，临时 PostgreSQL 16.15 通过 451 项、跳过 1 项。工厂生产 PostgreSQL 兼容版本仍待 IT 确认。
+- Task 12 已通过 PR #15 合并目录版本与审批历史。PR #16 已合并跨版本只读差异。[第四阶段设计](../specs/2026-12-17-checklist-catalog-adjudication-design.md)中的工程裁定和审批拦截已通过 [PR #17](https://github.com/hw46hz2ddd-gif/TPM/pull/17) 合并。[PR #18](https://github.com/hw46hz2ddd-gif/TPM/pull/18) 已合并模板草稿与历史读取。279 项候选仍须工程复核和业务批准。真实资产计划生成（Stage B）与写入（Stage C）须分别授权。Task 5 和 MES 继续延后。
+- 最近核对的 `origin/main` 为 PR #18 合并提交 `c17b860`。全量各发现 475 项，SQLite 通过 458 项、跳过 17 项，临时 PostgreSQL 16.15 通过 474 项、跳过 1 项。工厂生产 PostgreSQL 兼容版本仍待 IT 确认。
 
 ## 近期待办（按交接优先级）
 
@@ -278,7 +278,8 @@
 - [x] PR #16 已按[第三阶段计划](2026-12-17-checklist-catalog-comparison.md)实现两个版本的只读比对，列出同号变化、增删和中文描述完全相同的全部可能改号候选。未继承审批或执行历史。
 - [x] 用户已批准[第四阶段设计](../specs/2026-12-17-checklist-catalog-adjudication-design.md)，追溯全部批准历史，按组裁定可能改号，允许人工指出冲突并驳回。
 - [x] PR #17 已按[第四阶段实施计划](2026-12-17-checklist-catalog-adjudication.md)记录工程裁定、拦截未解决及过期的批准请求并验证并发。
-- [x] 已按[第五阶段设计](../specs/2026-12-17-maintenance-template-versions-design.md)和[实施计划](2026-12-17-maintenance-template-versions.md)在独立分支保存和读取可复用的模板草稿。逐步记录检查标准、合格判定和结果要求，按项目验收。合并及后续送审、冻结、驳回和替代仍待处理。
+- [x] PR #18 已按[第五阶段设计](../specs/2026-12-17-maintenance-template-versions-design.md)和[实施计划](2026-12-17-maintenance-template-versions.md)实现保存和读取可复用的模板草稿。逐步记录检查标准、合格判定和结果要求，按项目验收。
+- [x] 按[第六阶段设计](../specs/2026-12-17-maintenance-template-review-design.md)和[实施计划](2026-12-17-maintenance-template-review.md)在独立分支实现模板送审冻结、批准替代、驳回、复制新稿及只读追溯。尚未合并，真实授权及逐设备计划另行实施。
 - [ ] 维护模板支持适用设备、项目、步骤、检查标准、验收要求、周期/运行量阈值和责任人；首期统一应用 5 个工作日宽限期。
 - [ ] 支持迁移现有维护计划并标出缺失项，供设备工程师审核补充。
 - [ ] 按 `Responsible=Operator` 筛选源工作簿对应频次检查表项目，支持按设备配置点检计划并生成可查询任务及逾期状态；`Maintenance` 项目进入预防性维护工单。
