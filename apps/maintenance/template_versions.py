@@ -56,7 +56,7 @@ def _conflict() -> ValidationError:
     return ValidationError("模板版号或送审状态已变化，请重新读取。", code="template_conflict")
 
 
-def _locked_latest(template_id: UUID, number: int) -> TemplateVersion:
+def _locked_version(template_id: UUID, number: int, *, require_latest: bool = True) -> TemplateVersion:
     """All writes to an existing template take its parent lock before reading state."""
     if not isinstance(template_id, UUID):
         raise _not_found()
@@ -65,10 +65,15 @@ def _locked_latest(template_id: UUID, number: int) -> TemplateVersion:
     except MaintenanceTemplate.DoesNotExist:
         raise _not_found() from None
 
-    latest = template.versions.order_by("-number").first()
-    if type(number) is not int or number < 1 or latest is None or number != latest.number:
+    if type(number) is not int or not 0 < number < 2**31:
         raise _conflict()
-    return latest
+    versions = template.versions.order_by("-number")
+    if not require_latest:
+        versions = versions.filter(number=number)
+    version = versions.first()
+    if version is None or version.number != number:
+        raise _conflict()
+    return version
 
 
 def _require_draft(version: TemplateVersion) -> None:
@@ -83,7 +88,7 @@ def revise_template(
     template_id: UUID, draft: TemplateDraft, *, expected_number: int, actor: AbstractBaseUser
 ) -> TemplateVersion:
     _check_actor(actor)
-    latest = _locked_latest(template_id, expected_number)
+    latest = _locked_version(template_id, expected_number)
     _require_draft(latest)
     return _append(latest.template, expected_number + 1, prepare_draft(draft), actor)
 

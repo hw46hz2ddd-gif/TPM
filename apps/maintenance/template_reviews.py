@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import UUID
 
+from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractBaseUser
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -12,7 +13,7 @@ from django.db.models import Q
 from .catalog_versions import _check_actor, _required_text
 from .models import MaintenanceTemplate, TemplateDecision, TemplateReview, TemplateVersion
 from .template_versions import (
-    TemplateSnapshot, _append, _conflict, _inconsistent, _locked_latest, _not_found, _require_draft, read_template,
+    TemplateSnapshot, _append, _conflict, _inconsistent, _locked_version, _not_found, _require_draft, read_template,
 )
 
 Status = TemplateReview.Status
@@ -29,6 +30,14 @@ def _reviews():
     return TemplateReview.objects.select_related("version", "baseline", "decision")
 
 
+def _lock_actor(actor: AbstractBaseUser) -> None:
+    # A saved instance can outlive its row. Lock after the template and keep
+    # the account from disappearing until the evidence has been written.
+    users = get_user_model().objects.select_for_update(no_key=True)
+    if not users.filter(pk=actor.pk).exists():
+        raise ValidationError("请提供已保存的操作人账号。", code="invalid_actor")
+
+
 def _check_ownership(review: TemplateReview) -> None:
     if review.version.template_id != review.template_id:
         raise _inconsistent()
@@ -36,7 +45,7 @@ def _check_ownership(review: TemplateReview) -> None:
         raise _inconsistent()
 
 
-def _check_record(review: TemplateReview) -> None:
+def _check_facts(review: TemplateReview) -> None:
     _check_ownership(review)
     # A rejected submission preserves the original defect for inspection.
     # Its rejection still needs complete, independent decision evidence.
@@ -58,13 +67,34 @@ def _check_record(review: TemplateReview) -> None:
         raise _inconsistent()
 
 
-def _effective(template_id: UUID) -> TemplateReview | None:
-    # Check the most recent approval as well as its state. A damaged terminal
-    # record must not turn a previously approved template into an unapproved one.
-    current = _reviews().filter(
+def _approvals(template_id: UUID):
+    # Include contradictory rows so a damaged approval cannot disappear from history.
+    return _reviews().filter(
         Q(template_id=template_id) | Q(version__template_id=template_id),
         Q(status__in=[Status.EFFECTIVE, Status.SUPERSEDED]) | Q(decision__passed=True),
-    ).order_by("-version__number").first()
+    )
+
+
+def _check_record(review: TemplateReview) -> None:
+    _check_facts(review)
+    if review.status not in (Status.EFFECTIVE, Status.SUPERSEDED):
+        return
+
+    # Each approval must point to the immediately preceding approval. Drafts
+    # and rejections may leave gaps in the version numbers.
+    earlier = _approvals(review.template_id).filter(version__number__lt=review.version.number)
+    previous_id = None
+    for prior in earlier.order_by("version__number"):
+        _check_facts(prior)
+        if prior.status != Status.SUPERSEDED or prior.baseline_id != previous_id:
+            raise _inconsistent()
+        previous_id = prior.version_id
+    if review.baseline_id != previous_id:
+        raise _inconsistent()
+
+
+def _effective(template_id: UUID) -> TemplateReview | None:
+    current = _approvals(template_id).order_by("-version__number").first()
     if current is not None:
         _check_record(current)
         if current.status != Status.EFFECTIVE:
@@ -78,7 +108,8 @@ def submit_template(
 ) -> TemplateReview:
     _check_actor(actor)
     reference = _text(reference)
-    version = _locked_latest(template_id, number)
+    version = _locked_version(template_id, number)
+    _lock_actor(actor)
     _require_draft(version)
     read_template(template_id, number=number)
     current = _effective(template_id)
@@ -105,7 +136,10 @@ def decide_template(
     if type(passed) is not bool:
         raise ValidationError("请明确通过或驳回。", code="invalid_decision")
     reason, reference = _text(reason), _text(reference)
-    version = _locked_latest(template_id, number)
+    # A legacy editor may have saved a later draft. Only rejection can release
+    # that freeze, and only for the exact pending version named by the caller.
+    version = _locked_version(template_id, number, require_latest=passed)
+    _lock_actor(actor)
     review = _reviews().filter(version=version).first()
     if review is None or review.status != Status.PENDING:
         raise _conflict()
@@ -137,7 +171,8 @@ def copy_template_draft(
     """Start a new draft from the latest reviewed version, leaving all decisions behind."""
     _check_actor(actor)
     reason = _text(reason)
-    version = _locked_latest(template_id, number)
+    version = _locked_version(template_id, number)
+    _lock_actor(actor)
     review = _reviews().filter(version=version).first()
     if review is None or review.status not in (Status.EFFECTIVE, Status.REJECTED):
         raise _conflict()

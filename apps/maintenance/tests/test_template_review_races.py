@@ -36,14 +36,17 @@ class TemplateReviewRaces(ReviewFixture, TransactionTestCase):
         self.resolve()
         copy_template_draft(self.key, number=1, actor=self.actor, reason="新稿")
         review = self.submit(2)
+        # Distinct accounts ensure the template lock decides this race.
+        other = type(self.actor).objects.create_user(username="second-reviewer")
         outcomes = race(
             lambda: self.attempt(lambda: self.resolve(2, reference="甲")),
-            lambda: self.attempt(lambda: self.resolve(2, passed=second_passed, reference="乙")),
+            lambda: self.attempt(lambda: self.resolve(2, actor=other, passed=second_passed, reference="乙")),
         )
         self.assertCountEqual(outcomes, ["saved", "template_conflict"])
         winner = outcomes.index("saved")
         approved = (True, second_passed)[winner]
         decision = TemplateDecision.objects.get(review=review)
+        self.assertEqual(decision.actor, (self.actor, other)[winner])
         self.assertEqual((decision.passed, decision.reference), (approved, ("甲", "乙")[winner]))
         self.assertEqual(TemplateDecision.objects.count(), 2)
         self.assertEqual(TemplateReview.objects.filter(status="effective").count(), 1)

@@ -1,4 +1,5 @@
 from dataclasses import FrozenInstanceError, replace
+from datetime import UTC, datetime
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -176,6 +177,28 @@ class DecisionTests(ReviewFixture, TestCase):
         new.refresh_from_db()
         self.assertEqual((old.status, new.status), ("effective", "rejected"))
 
+    def test_only_explicit_rejection_can_release_pending_version_behind_newer_draft(self):
+        # Reproduce the state left by a pre-0005 editor that ignored the freeze.
+        latest = self.edit()
+        pending = TemplateReview(template_id=self.key, version=self.first,
+                                 submitted_by=self.actor, reference="旧版送审")
+        TemplateReview._writer.bulk_create([pending])
+        self.assert_error("template_conflict", self.submit, 2)
+        self.assert_error("template_conflict", self.edit, 2)
+        self.assert_error("template_conflict", self.resolve, 1)
+        for number in (2, True, 1.0, "1", None, 2**80):
+            self.assert_error("template_conflict", self.resolve, number, passed=False)
+        self.assertFalse(TemplateDecision.objects.exists())
+
+        decision = self.resolve(1, passed=False, reason="旧进程已另存新版")
+        self.assertEqual(decision.review_id, pending.pk)
+        self.assertEqual(template_status(self.key, number=1).status, "rejected")
+        self.assertEqual(read_template(self.key).number, latest.number)
+        self.assertIsNone(effective_template(self.key))
+        self.submit(2)
+        self.assert_error("template_conflict", self.resolve, 1, passed=False)
+        self.assertEqual(template_status(self.key, number=2).status, "pending")
+
     def test_self_referencing_baseline_can_be_rejected_and_copied(self):
         old, new = self.pending_after_approval()
         TemplateReview._writer.filter(pk=new.pk).update(baseline_id=new.version_id)
@@ -234,6 +257,31 @@ class TemplateHistoryTests(ReviewFixture, TestCase):
     def copy(self, number, **kwargs):
         options = {"actor": self.actor, "reason": " 复核后修订 "} | kwargs
         return copy_template_draft(self.key, number=number, **options)
+
+    def test_deleted_actor_cannot_submit_decide_or_copy(self):
+        users = type(self.actor).objects
+        stale = users.create_user(username="removed-engineer")
+        users.filter(pk=stale.pk).delete()
+        self.assert_error("invalid_actor", self.submit, actor=stale)
+        self.submit()
+        self.assert_error("invalid_actor", self.resolve, actor=stale)
+        self.resolve()
+        self.assert_error("invalid_actor", self.copy, 1, actor=stale)
+        self.assertEqual(TemplateReview.objects.get().submitted_by, self.actor)
+        self.assertEqual(TemplateDecision.objects.get().actor, self.actor)
+        self.assertEqual(self.first.template.versions.count(), 1)
+
+    def test_copy_records_new_save_time_without_rewriting_source(self):
+        saved_at = datetime(2026, 12, 17, 8, tzinfo=UTC)
+        copied_at = datetime(2026, 12, 17, 9, tzinfo=UTC)
+        with patch.object(timezone, "now", return_value=saved_at):
+            self.edit()
+            self.submit(2)
+            self.resolve(2, passed=False)
+        with patch.object(timezone, "now", return_value=copied_at):
+            self.copy(2)
+        self.assertEqual(read_template(self.key, number=2).created_at, saved_at)
+        self.assertEqual(read_template(self.key, number=3).created_at, copied_at)
 
     def test_reject_copy_edit_replace(self):
         self.assertIsNone(effective_template(self.key))
@@ -334,6 +382,48 @@ class TemplateHistoryTests(ReviewFixture, TestCase):
         self.assertEqual(template_status(self.key, number=1).status, "rejected")
         self.assert_error("template_inconsistent", self.copy, 1)
         self.assertEqual(self.first.template.versions.count(), 1)
+
+    def test_approved_baseline_must_be_the_previous_approval(self):
+        self.submit()
+        self.resolve()
+        rejected = self.copy(1)
+        self.submit(2)
+        self.resolve(2, passed=False)
+        self.copy(2)
+        third = self.submit(3)
+        self.resolve(3)
+        self.assertEqual(template_status(self.key, number=3).submission.baseline_number, 1)
+
+        for baseline in (rejected, None):
+            with self.subTest(baseline=baseline):
+                TemplateReview._writer.filter(pk=third.pk).update(baseline=baseline)
+                self.assert_error("template_inconsistent", template_status, self.key, number=3)
+                self.assert_error("template_inconsistent", effective_template, self.key)
+                self.assert_error("template_inconsistent", self.copy, 3)
+                self.assertEqual(template_status(self.key, number=2).status, "rejected")
+                self.assertEqual(self.first.template.versions.count(), 3)
+
+    def test_broken_superseded_link_blocks_replacement_but_not_rejection(self):
+        self.submit()
+        self.resolve()
+        self.copy(1)
+        second = self.submit(2)
+        self.resolve(2)
+        self.copy(2)
+        self.submit(3)
+        self.resolve(3)
+        self.copy(3)
+        pending = self.submit(4)
+        TemplateReview._writer.filter(pk=second.pk).update(baseline=None)
+
+        self.assert_error("template_inconsistent", self.resolve, 4)
+        self.assert_error("template_inconsistent", effective_template, self.key)
+        self.assert_error("template_inconsistent", template_status, self.key, number=2)
+        self.assertEqual(template_status(self.key, number=1).status, "superseded")
+        self.assertFalse(TemplateDecision.objects.filter(review=pending).exists())
+        self.resolve(4, passed=False)
+        self.assertEqual(template_status(self.key, number=4).status, "rejected")
+        self.assertEqual(TemplateReview.objects.get(status="effective").version.number, 3)
 
     def test_cross_template_approval_cannot_be_read(self):
         review = self.submit()
