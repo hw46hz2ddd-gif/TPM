@@ -281,7 +281,7 @@
 - [x] PR #18 已按[第五阶段设计](../specs/2026-12-17-maintenance-template-versions-design.md)和[实施计划](2026-12-17-maintenance-template-versions.md)实现保存和读取可复用的模板草稿。逐步记录检查标准、合格判定和结果要求，按项目验收。
 - [x] 按[第六阶段设计](../specs/2026-12-17-maintenance-template-review-design.md)和[实施计划](2026-12-17-maintenance-template-review.md)实现模板送审冻结、批准替代、驳回、复制新稿及只读追溯。[PR #19](https://github.com/hw46hz2ddd-gif/TPM/pull/19) 已合并，包含批准历史、异常待审和已删除账号三项复核修复。
 - [x] [PR #20](https://github.com/hw46hz2ddd-gif/TPM/pull/20) 已按[第七阶段设计](../specs/2026-12-17-asset-plan-selection-design.md)和[实施计划](2026-12-17-asset-plan-selection.md)实现逐设备只读预览。未选同号来源仅提示，同号多选必须取舍。批量复核生效版，目录不可核实时保留勾选位置。
-- [ ] 审阅[第八阶段逐设备勾选草稿与修订历史设计](../specs/2026-12-17-asset-plan-drafts-design.md)。仅保存非空且通过重新校验的选择。失败保留上次草稿，纯比对模板不随稿保存。
+- [ ] 审阅[第八阶段逐设备勾选草稿与修订历史设计](../specs/2026-12-17-asset-plan-drafts-design.md)。仅保存非空且通过重新校验的选择。失败保留上次草稿，纯比对模板不随稿保存。最新稿损坏时先阻止续编，正常换版可重选。
 - [ ] 后续另行设计适用性与排除理由、维护豁免、触发配置与正式批准。草稿不生效，不派单。
 - [ ] 维护模板支持适用设备、项目、步骤、检查标准、验收要求、周期/运行量阈值和责任人；首期统一应用 5 个工作日宽限期。
 - [ ] 支持迁移现有维护计划并标出缺失项，供设备工程师审核补充。
