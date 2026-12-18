@@ -1,7 +1,15 @@
 """Locate exact per-draft reviews without substituting a different revision."""
 
-from django.core.exceptions import ValidationError
+from dataclasses import replace
+from uuid import UUID
 
+from django.core.exceptions import ValidationError
+from django.db.models import F
+
+from .applicability_results import (
+    ApplicabilityResult, HistoryEntry, PreviousDraft, PreviousMatch, ReviewHistory, Status, result_for, summarize,
+)
+from .asset_plan_history import _require_asset, _require_version, _restore_with_items
 from .models import ApplicabilityItem, ApplicabilityReview, AssetPlanVersion
 
 
@@ -16,10 +24,119 @@ def review_for(version: AssetPlanVersion, number: int | None = None) -> Applicab
     raise ValidationError("找不到指定复核。", code="review_not_found")
 
 
-def snapshot(review, rows) -> dict[int, ApplicabilityItem]:
+def _valid_header(review, version):
+    return (review.version_id == version.pk and 0 < review.number < 2**31
+            and review.created_at >= version.created_at and review.item_count == version.item_count
+            and review.reason and review.reason == review.reason.strip() and "\x00" not in review.reason)
+
+
+def _problem(version, review, ids, entries, originals):
+    if not _valid_header(review, version):
+        return "复核保存信息不完整"
+    if entries.keys() != ids:
+        return "明细数量或勾选稿归属错误"
+    explicit = False
+    for pk, entry in entries.items():
+        if (entry.status not in Status.values or entry.note != entry.note.strip() or "\x00" in entry.note
+                or (entry.status != Status.PENDING and not entry.note)):
+            return "判断状态或逐项说明不完整"
+        origin = entry.origin
+        if origin is None:
+            if entry.status != Status.PENDING or entry.note:
+                return "没有原判断的项目只能是空白待确认项"
+            continue
+        if origin.pk == review.pk:
+            explicit = True
+            continue
+        # Only the original decision on this row matters. An unrelated row may be damaged.
+        original = originals.get((origin.pk, pk))
+        if (not _valid_header(origin, version) or origin.number >= review.number
+                or origin.created_at > review.created_at or original is None
+                or original.origin_id != origin.pk
+                or (original.status, original.note) != (entry.status, entry.note)):
+            return "原判断缺失、归属错误或内容不一致"
+    return "" if explicit else "本次没有明确提交的项目"
+
+
+def snapshot(version, review, rows) -> dict[int, ApplicabilityItem]:
     if review is None:
         return {}
-    entries = {item.plan_item_id: item for item in review.items.select_related("origin")}
-    if review.item_count != len(rows) or entries.keys() != {row.pk for row in rows}:
-        raise ValidationError("复核明细与勾选稿不符。", code="review_inconsistent")
+    entries = {i.plan_item_id: i for i in review.items.select_related("origin")}
+    ids = {row.pk for row in rows}
+    origins = {i.origin_id for i in entries.values() if i.origin_id}
+    originals = {(i.review_id, i.plan_item_id): i for i in ApplicabilityItem.objects.filter(
+        review_id__in=origins, plan_item_id__in=ids, origin_id=F("review_id"),
+    )}
+    problem = _problem(version, review, ids, entries, originals)
+    if problem:
+        raise ValidationError(
+            "第 %(draft_number)s 稿第 %(review_number)s 次复核无法核实，%(reason)s。",
+            code="review_inconsistent",
+            params={"draft_number": version.number, "review_number": review.number, "reason": problem},
+        )
     return entries
+
+
+def applicability_history(asset_id: UUID, *, draft_number: int | None = None) -> ReviewHistory:
+    asset = _require_asset(asset_id)
+    version = _require_version(asset, draft_number)
+    reviews = list(version.applicability_reviews.order_by("-number"))
+    missing = []
+    for newer, older in zip(reviews, [*reviews[1:], None]):
+        start = older.number + 1 if older else 1
+        if start < newer.number:
+            missing.append((start, newer.number - 1))
+    try:
+        _, rows = _restore_with_items(asset, version)
+    except ValidationError:
+        records = tuple(HistoryEntry(summarize(r), "勾选稿无法核实") for r in reviews)
+        return ReviewHistory(version.number, records, tuple(missing))
+
+    ids = {row.pk for row in rows}
+    grouped = {r.pk: {} for r in reviews}
+    originals = {}
+    for entry in ApplicabilityItem.objects.filter(review_id__in=grouped).select_related("origin"):
+        grouped[entry.review_id][entry.plan_item_id] = entry
+        originals[entry.review_id, entry.plan_item_id] = entry
+    records = tuple(HistoryEntry(summarize(r), _problem(version, r, ids, grouped[r.pk], originals))
+                    for r in reviews)
+    return ReviewHistory(version.number, records, tuple(missing))
+
+
+def _changed_fields(old, new):
+    for field, before, after in (
+        ("template", old.template_id, new.template_id),
+        ("version", old.number, new.number),
+        ("catalog", old.source.version.id, new.source.version.id),
+        ("responsibility", old.source.item.responsible, new.source.item.responsible),
+    ):
+        if before != after:
+            yield field
+
+
+def with_previous(result: ApplicabilityResult, rows) -> ApplicabilityResult:
+    """Compare just the adjacent draft. Never use its judgment as a default."""
+    number = result.draft.summary.number - 1
+    if not number:
+        return result
+    asset = result.draft.asset
+    review = None
+    try:
+        previous = _require_version(asset, number)
+        review = review_for(previous)
+        draft, old_rows = _restore_with_items(asset, previous)
+        decisions = snapshot(previous, review, old_rows)
+    except ValidationError as exc:
+        reference = PreviousDraft(number, review.number if review else None, "unavailable", reason=exc.messages[0])
+        return replace(result, previous=reference)
+    if review is None:
+        return replace(result, previous=PreviousDraft(number, 0, "unreviewed"))
+    old = result_for(draft, old_rows, review, decisions)
+    by_task = {row.task_id: item for row, item in zip(old_rows, old.items, strict=True)}
+    matches = []
+    for row, current in zip(rows, result.items, strict=True):
+        prior = by_task.get(row.task_id)
+        if prior:
+            changes = tuple(_changed_fields(prior.source, current.source))
+            matches.append(PreviousMatch(row.pk, prior, changes))
+    return replace(result, previous=PreviousDraft(number, review.number, "reviewed", tuple(matches)))

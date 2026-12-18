@@ -6,13 +6,15 @@ from django.contrib.auth.models import AbstractBaseUser
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
-from .applicability_history import review_for, snapshot
+from .applicability_history import applicability_history, review_for, snapshot, with_previous
 from .applicability_results import ApplicabilityResult, Judgment, Status, result_for
 from .asset_plan_drafts import _lock_asset, _lock_sources
 from .asset_plan_history import AssetRef, _require_asset, _require_version, _restore_with_items
 from .catalog_versions import _check_actor
 from .models import ApplicabilityItem, ApplicabilityReview, AssetPlan
 from .template_reviews import _lock_actor, _text
+
+__all__ = ["Judgment", "read_applicability", "save_applicability", "applicability_history"]
 
 
 def _invalid(path: str, reason: str) -> ValidationError:
@@ -52,7 +54,8 @@ def read_applicability(
     version = _require_version(asset, draft_number)
     draft, rows = _restore_with_items(asset, version)
     review = review_for(version, review_number)
-    return result_for(draft, rows, review, snapshot(review, rows))
+    decisions = snapshot(version, review, rows)
+    return with_previous(result_for(draft, rows, review, decisions), rows)
 
 
 def _append(version, number, actor, reason, rows, judgments, previous):
@@ -102,7 +105,7 @@ def save_applicability(
     draft, rows = _restore_with_items(ref, version)
     if draft.replacements:
         raise ValidationError("模板已换版，请先更新勾选稿。", code="review_stale_template")
-    previous = snapshot(latest, rows)
+    previous = snapshot(version, latest, rows)
     judgments = _changes(changes, rows)
     review, entries = _append(version, number + 1, actor, reason, rows, judgments, previous)
-    return result_for(draft, rows, review, entries)
+    return with_previous(result_for(draft, rows, review, entries), rows)

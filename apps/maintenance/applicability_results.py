@@ -48,6 +48,39 @@ class Counts:
 
 
 @dataclass(frozen=True)
+class PreviousMatch:
+    plan_item_id: int
+    item: ReviewedItem
+    changes: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PreviousDraft:
+    draft_number: int
+    review_number: int | None
+    state: str
+    matches: tuple[PreviousMatch, ...] = ()
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class HistoryEntry:
+    summary: ReviewSummary
+    problem: str = ""
+
+    @property
+    def damaged(self) -> bool:
+        return bool(self.problem)
+
+
+@dataclass(frozen=True)
+class ReviewHistory:
+    draft_number: int
+    reviews: tuple[HistoryEntry, ...]
+    missing_ranges: tuple[tuple[int, int], ...]
+
+
+@dataclass(frozen=True)
 class ApplicabilityResult:
     draft: PlanDraft
     summary: ReviewSummary | None
@@ -57,6 +90,7 @@ class ApplicabilityResult:
     pending: tuple[ReviewedItem, ...]
     cadence_required: tuple[ReviewedItem, ...]
     warnings: tuple[str, ...]
+    previous: PreviousDraft | None = None
 
     @property
     def number(self) -> int:

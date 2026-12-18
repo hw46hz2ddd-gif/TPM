@@ -9,8 +9,12 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from apps.maintenance.asset_plan_applicability import Judgment, read_applicability, save_applicability
-from apps.maintenance.models import ApplicabilityItem, ApplicabilityReview, AssetPlanVersion, PlanItem
+from apps.maintenance.asset_plan_applicability import (
+    Judgment, applicability_history, read_applicability, save_applicability,
+)
+from apps.maintenance.models import (
+    ApplicabilityItem, ApplicabilityReview, AssetPlanVersion, PlanItem, TemplateDecision,
+)
 from apps.maintenance.template_reviews import copy_template_draft
 from apps.maintenance.tests.test_asset_plan_drafts import PlanFixture
 
@@ -27,6 +31,9 @@ class ApplicabilityFixture(PlanFixture):
 
     def read(self, **kwargs):
         return read_applicability(self.asset.pk, **kwargs)
+
+    def history(self, **kwargs):
+        return applicability_history(self.asset.pk, **kwargs)
 
     def review(self, *changes, **kwargs):
         options = dict(draft_number=1, expected_number=0, actor=self.actor, reason=" 现场复核 ", changes=changes)
@@ -204,3 +211,181 @@ class ReviewTests(ApplicabilityFixture, TestCase):
                 self.review(change, expected_number=1)
         self.assertEqual((ApplicabilityReview.objects.count(), ApplicabilityItem.objects.count()), (1, 2))
         self.assertEqual(self.review(change, expected_number=1).number, 2)
+
+
+class AdjacentDraftTests(ApplicabilityFixture, TestCase):
+    def test_new_draft_shows_only_last_review_for_reference(self):
+        self.assertIsNone(self.read().previous)
+        self.review(Judgment(self.m, "applicable", "旧"))
+        self.review(Judgment(self.m, "excluded", "无此部件"), expected_number=1)
+        self.asset.asset_code = "A2"
+        self.asset.save()
+        self.save(self.both, expected_number=1)
+        view = self.read()
+        self.assertEqual(view.pending, view.items)
+        self.assertTrue(all(not item.note and item.origin is None for item in view.items))
+        previous = view.previous
+        self.assertEqual((previous.draft_number, previous.review_number, previous.state), (1, 2, "reviewed"))
+        match = previous.matches[0]
+        self.assertEqual((match.plan_item_id, match.item.plan_item_id), (view.items[0].plan_item_id, self.m))
+        self.assertEqual((match.item.status, match.item.note, match.changes), ("excluded", "无此部件", ()))
+        self.assertEqual(previous.matches[1].item.status, "pending")
+        later = self.review(Judgment(view.items[0].plan_item_id, "pending"), draft_number=2)
+        self.assertEqual(later.previous, previous)
+        self.assertEqual(later.items[0].origin.number, 1)
+        self.assertEqual(self.read(draft_number=1).number, 2)
+
+    def test_never_skips_an_intervening_draft(self):
+        self.review(Judgment(self.m, "excluded", "无"))
+        self.save(replace(self.choice, item_ids=(self.daily,)), expected_number=1)
+        self.save(self.choice, expected_number=2)
+        self.assertEqual(self.read().previous.state, "unreviewed")
+        self.assertEqual(self.read().previous.draft_number, 2)
+        self.review(Judgment(self.read().items[0].plan_item_id, "pending"), draft_number=3)
+        self.save(replace(self.choice, item_ids=(self.daily,)), expected_number=3)
+        self.assertEqual(self.read().previous.matches, ())
+
+    def test_template_replacement_and_catalog_change_are_explicit(self):
+        self.review(Judgment(self.o, "applicable", "核验"))
+        copy_template_draft(self.key, number=1, actor=self.actor, reason="修订")
+        self.submit(2)
+        self.resolve(2)
+        self.save(replace(self.both, number=2), expected_number=1)
+        view = self.read()
+        self.assertEqual(view.previous.matches[1].changes, ("version",))
+        self.review(Judgment(view.items[1].plan_item_id, "applicable", "复查"), draft_number=2)
+        other = self.catalog(("001", "读数"), ("1", "观察"))
+        self.approve(other)
+        draft = self.content(other)
+        new = other.items.get(task_id="1").pk
+        extra = replace(draft.items[1], catalog_item_id=new)
+        choice = self.publish(replace(draft, items=(*draft.items, extra)), draft.items[1].catalog_item_id, new)
+        self.save(choice, catalog_id=other.pk, expected_number=2)
+        view = self.read()
+        match, = view.previous.matches
+        self.assertEqual(match.item.source.source.item.task_id, "001")
+        self.assertIn("template", match.changes)
+        self.assertIn("catalog", match.changes)
+        self.assertEqual(view.pending, view.items)
+
+    def test_broken_previous_comparison_does_not_block_current(self):
+        self.review(Judgment(self.m, "pending", "等资料"))
+        self.save(self.choice, expected_number=1)
+        ApplicabilityItem._writer.filter(plan_item_id=self.m).delete()
+        view = self.read()
+        self.assertEqual((view.previous.state, view.previous.matches), ("unavailable", ()))
+        self.assertTrue(view.previous.reason)
+        new = self.review(Judgment(view.items[0].plan_item_id, "applicable", "确认"), draft_number=2)
+        self.assertEqual(new.number, 1)
+        self.assertTrue(self.history(draft_number=1).reviews[0].damaged)
+
+
+class ReviewIntegrityTests(ApplicabilityFixture, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.first = self.review(Judgment(self.m, "applicable", "图纸"), Judgment(self.o, "excluded", "缺附件"))
+        self.m1 = ApplicabilityItem._writer.filter(review__number=1, plan_item_id=self.m)
+
+    def blocked_review(self, number):
+        with self.assertRaises(ValidationError) as caught:
+            self.read()
+        self.assertEqual(caught.exception.code, "review_inconsistent")
+        params = self.reject("review_inconsistent", Judgment(self.m, "pending"), Judgment(self.o, "pending"),
+                             expected_number=number)
+        self.assertEqual((params["draft_number"], params["review_number"]), (1, number))
+        self.assertTrue(params["reason"])
+        self.assertTrue(self.history().reviews[0].damaged)
+
+    def test_damaged_prior_row_only_blocks_its_dependents(self):
+        self.review(Judgment(self.m, "pending"), expected_number=1)
+        self.m1.delete()
+        self.assertEqual([r.damaged for r in self.history().reviews], [False, True])
+        self.assertEqual(self.read().items[1].origin, self.first.summary)
+        self.assert_error("review_inconsistent", self.read, review_number=1)
+        self.assertEqual(self.review(Judgment(self.m, "pending"), expected_number=2).number, 3)
+
+    def test_all_rejudged_rows_are_independent(self):
+        self.review(Judgment(self.m, "pending"), Judgment(self.o, "pending"), expected_number=1)
+        self.m1.delete()
+        self.assertEqual(self.read().number, 2)
+        self.assertEqual(self.review(Judgment(self.m, "pending"), expected_number=2).number, 3)
+
+    def test_missing_actual_origin_blocks_until_repaired(self):
+        self.review(Judgment(self.o, "pending"), expected_number=1)
+        row = self.m1.get()
+        self.m1.delete()
+        self.blocked_review(2)
+        ApplicabilityItem._writer.bulk_create([row])
+        self.assertEqual(self.review(Judgment(self.m, "pending"), expected_number=2).number, 3)
+
+    def test_missing_current_row_and_unverified_header(self):
+        review = ApplicabilityReview._writer.all()
+        review.update(reason=" ")
+        self.blocked_review(1)
+        review.update(reason="重新核对")
+        self.m1.delete()
+        self.blocked_review(1)
+
+    def test_future_cyclic_or_mismatched_origin(self):
+        self.review(Judgment(self.o, "pending"), expected_number=1)
+        second = ApplicabilityReview.objects.get(number=2)
+        self.m1.update(origin=second)
+        self.assert_error("review_inconsistent", self.read, review_number=1)
+        self.blocked_review(2)
+        self.m1.update(origin=ApplicabilityReview.objects.get(number=1), note="不同判断")
+        self.blocked_review(2)
+        self.m1.update(note="图纸")
+        self.assertEqual(self.read().number, 2)
+
+    def test_foreign_origin_and_false_pending(self):
+        self.save(self.both, expected_number=1)
+        row = self.read().items[0]
+        self.review(Judgment(row.plan_item_id, "pending"), draft_number=2)
+        rows = ApplicabilityItem._writer.filter(review__version__number=2)
+        rows.filter(plan_item_id=row.plan_item_id).update(origin=ApplicabilityReview.objects.get(version=self.version))
+        self.assert_error("review_inconsistent", self.read)
+        rows.filter(plan_item_id=row.plan_item_id).update(origin=None)
+        rows.exclude(plan_item_id=row.plan_item_id).update(note="未署名的说明")
+        self.assert_error("review_inconsistent", self.read)
+
+    def test_history_reports_missing_numbers_without_fabricating_headers(self):
+        for number in (1, 2):
+            self.review(Judgment(self.m, "pending"), Judgment(self.o, "pending"), expected_number=number)
+        ApplicabilityItem._writer.filter(review__number=2).delete()
+        ApplicabilityReview._writer.filter(number=2).delete()
+        history = self.history()
+        self.assertEqual([r.summary.number for r in history.reviews], [3, 1])
+        self.assertEqual(history.missing_ranges, ((2, 2),))
+        self.assertEqual(history.reviews[1].summary, self.first.summary)
+        self.assertEqual(self.read().number, 3)
+        self.assert_error("review_not_found", self.read, review_number=2)
+
+    def test_damaged_approval_keeps_history_visible(self):
+        TemplateDecision._writer.filter(review__template_id=self.key).update(reference="")
+        self.assert_error("plan_inconsistent", self.read)
+        self.reject("plan_inconsistent", Judgment(self.o, "pending"), expected_number=1)
+        self.assertTrue(self.history().reviews[0].damaged)
+
+    def test_queries_do_not_grow_with_items_or_steps(self):
+        def capture(label, choice):
+            asset = self.make_asset(label)
+            self.save(choice, asset_id=asset.pk)
+            initial = read_applicability(asset.pk)
+            changes = [Judgment(i.plan_item_id, "applicable", "复核") for i in initial.items]
+            for n in (0, 1):
+                save_applicability(asset.pk, draft_number=1, expected_number=n, actor=self.peer,
+                                   reason="复核", changes=changes if not n else changes[:1])
+            with CaptureQueriesContext(connection) as queries:
+                self.assertEqual(read_applicability(asset.pk).number, 2)
+                self.assertEqual(len(applicability_history(asset.pk).reviews), 2)
+            for sql in queries:
+                self.assertTrue(sql["sql"].lstrip().startswith("SELECT "), sql)
+                self.assertNotIn("FOR UPDATE", sql["sql"].upper())
+            return len(queries)
+
+        daily = self.draft.items[1]
+        small = self.publish(replace(self.draft, items=(daily,)), self.daily)
+        extra = replace(daily, catalog_item_id=self.catalog_a.items.get(task_id="O-1").pk, steps=daily.steps * 9)
+        big = self.publish(replace(self.draft, items=(*self.draft.items, extra)),
+                           extra.catalog_item_id, self.daily, self.weekly)
+        self.assertEqual(capture("S", small), capture("L", big))
