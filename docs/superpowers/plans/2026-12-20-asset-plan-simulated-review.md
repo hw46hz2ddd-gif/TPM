@@ -248,8 +248,8 @@ def test_payload_damage(self): self.assertEqual((detail.snapshot, detail.summary
 
 **Interfaces:** `consistent_read[T](asset_id: UUID, *, number: int | None, read: Callable[[], Observation[T]]) -> T`。`Observation[T]` 含 `value: T` 与本次实际使用的 `evidence: SimulationCoordinates`。唯一入口导出 `prepare_plan_review(asset_id: UUID) -> Preparation`、`plan_review_history(asset_id: UUID) -> ReviewHistory`、`read_plan_review(asset_id: UUID, *, number: int) -> ReviewDetail`、任务 6、7 的两个原签名以及需要的值类型。
 
-- [ ] 1. 从公开模块运行设计第 2 节的 P-100 示例。合成目录加入 M01（月度维护）和 O01（Other 点检），前两稿选择不同来源，第 3 稿复核 5 次，前四次在配置前完成，末次明确两项适用。分别保存 2 批维护和 4 批点检，每次依据不同，最后一批使用完整日历、班次和交接依据。第 1 轮退回，点检第 5 批订正后第 2 轮核对完成。断言“仅模拟核对，未批准、未生效、不可派工”出现在所有公开结果，且无执行资格字段。
-- [ ] 2. 仿 `tests/test_legacy_races.py` 用事件暂停查询，让另一连接提交建稿、送审、决定、模板替代或改号。独立读取见旧全貌，外层事务变化重读。覆盖前后相同而中间诊断含不同原始计数、末批或决定，持续变化、手动关闭自动提交、嵌套回滚、业务异常不重试。线程等待限 10 秒，取结果限 20 秒，关闭线程连接。
+- [x] 1. 从公开模块运行设计第 2 节的 P-100 示例。合成目录加入 M01（月度维护）和 O01（Other 点检），前两稿选择不同来源，第 3 稿复核 5 次，前四次在配置前完成，末次明确两项适用。分别保存 2 批维护和 4 批点检，每次依据不同，最后一批使用完整日历、班次和交接依据。第 1 轮退回，点检第 5 批订正后第 2 轮核对完成。断言“仅模拟核对，未批准、未生效、不可派工”出现在所有公开结果，且无执行资格字段。
+- [x] 2. 仿 `tests/test_legacy_races.py` 用事件暂停查询，让另一连接提交建稿、送审、决定、模板替代或改号。独立读取见旧全貌，外层事务变化重读。覆盖前后相同而中间诊断含不同原始计数、末批或决定，持续变化、手动关闭自动提交、嵌套回滚、业务异常不重试。线程等待限 10 秒，取结果限 20 秒，关闭线程连接。
 
 ```python
 def test_example(self): self.assertEqual((first.draft_number, first.inspection_number, second.inspection_number, second.external_count), (3, 4, 5, 4))
@@ -260,12 +260,12 @@ def test_manual_sqlite(self): self.assertTrue(in_transaction and all(in_transact
 def test_caller_state(self): self.assertEqual((autocommit, isolation, rolled_back), (original_mode, original_level, True))
 ```
 
-- [ ] 3. 运行 `sim_tests service read_races` 和 `pg_sim_tests service read_races`，预期缺少公开模块或一致读保护。
-- [ ] 4. 参照 `legacy_consistency.consistent_batch`。PostgreSQL 独立读第一条业务 SQL 前设置 `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`。SQLite 在 `atomic` 内读，已有事务复用，手动关闭自动提交也要验证实际事务。不得替调用人提交、回滚或修改隔离级别。
-- [ ] 5. PostgreSQL 已有事务或关闭自动提交时，比较读取前、生成结果实际使用的中间证据和读取后坐标。涵盖 `_coordinates` 的原始计数、末条 ID、计数行存在性、设备和稿、独立轮号、轮次归属/状态/摘要、决定及原稿所用模板当前版。包括损坏、空历史与未命中，不能只对比公开的空值。变化时整体重读一次，仍变化报 `simulation_changed`。稳定错误原样返回。保留 `prepare_once/history_once/detail_once` 的调用签名，三者共用内部取证函数，封装 `Observation` 后再取 `.value`。只有公开读入口做一致性重读，写入不重试。
-- [ ] 6. 运行 `sim_tests service read_races` 和 `pg_sim_tests service read_races write_races`。确认所有适用测试通过，PostgreSQL 并发用例实际执行。
-- [ ] 7. 完成文末双库验收，按 S01–S12 和 F1–F5 记录实际结果、迁移回退风险和剩余边界至 `STATUS.md`，运行 `./scripts/codex-check` 和 `git diff --check`。
-- [ ] 8. 提交 `Expose consistent whole-plan simulation services and verify both backends`。
+- [x] 3. 运行 `sim_tests service read_races` 和 `pg_sim_tests service read_races`，预期缺少公开模块或一致读保护。
+- [x] 4. 参照 `legacy_consistency.consistent_batch`。PostgreSQL 独立读第一条业务 SQL 前设置 `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`。SQLite 在 `atomic` 内读，已有事务复用，手动关闭自动提交也要验证实际事务。不得替调用人提交、回滚或修改隔离级别。
+- [x] 5. PostgreSQL 已有事务或关闭自动提交时，比较读取前、生成结果实际使用的中间证据和读取后坐标。涵盖 `_coordinates` 的原始计数、末条 ID、计数行存在性、设备和稿、独立轮号、轮次归属/状态/摘要、决定及原稿所用模板当前版。包括损坏、空历史与未命中，不能只对比公开的空值。变化时整体重读一次，仍变化报 `simulation_changed`。稳定错误原样返回。保留 `prepare_once/history_once/detail_once` 的调用签名，三者共用内部取证函数，封装 `Observation` 后再取 `.value`。只有公开读入口做一致性重读，写入不重试。
+- [x] 6. 运行 `sim_tests service read_races` 和 `pg_sim_tests service read_races write_races`。确认所有适用测试通过，PostgreSQL 并发用例实际执行。
+- [x] 7. 完成文末双库验收，按 S01–S12 和 F1–F5 记录实际结果、迁移回退风险和剩余边界至 `STATUS.md`，运行 `./scripts/codex-check` 和 `git diff --check`。
+- [x] 8. 提交 `Expose consistent whole-plan simulation services and verify both backends`。
 
 ## 双库执行和独立验收
 
