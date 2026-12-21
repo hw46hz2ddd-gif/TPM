@@ -91,11 +91,11 @@ Last updated: 2026-12-20
 
 ## Phase twelve scope
 
-The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness-design.md) keeps all edits available during a read-only check. Pending operator decisions keep the whole draft incomplete even when the maintenance side is complete. A verifiable exemption that became obsolete after a maintenance item was marked applicable is historical only. No withdrawal is required. The [six-task implementation plan](docs/superpowers/plans/2026-12-20-asset-plan-readiness.md) covers R01–R15. No phase twelve code or database changes have been made.
+The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness-design.md) keeps all edits available during a read-only check. Pending operator decisions keep the whole draft incomplete even when the maintenance side is complete. A verifiable exemption that became obsolete after a maintenance item was marked applicable is historical only. No withdrawal is required. The [six-task implementation plan](docs/superpowers/plans/2026-12-20-asset-plan-readiness.md) covers R01–R15. The [internal query](apps/maintenance/asset_plan_readiness.py) returns an immutable [report](apps/maintenance/readiness_results.py) for one asset. [Consistent reads](apps/maintenance/readiness_consistency.py) use a transaction snapshot or check the enclosing transaction’s sources with one bounded retry. No schema or write-service changes.
 
 ## Next task
 
-Task 12 phase twelve covers a read-only check of the latest asset plan on `codex/task12-asset-plan-readiness`, based on `main@05f8076`. The user approved the design on 2026-12-20. Confirm the implementation plan before development. Formal plan approval and activation, scheduling, dispatch, calendar data and MES mapping remain separate work.
+Task 12 phase twelve covers a read-only check of the latest asset plan on `codex/task12-asset-plan-readiness`, based on `main@05f8076`. The user approved the design and the implementation plan on 2026-12-20. All six tasks are implemented locally. The branch awaits an integration decision. Formal plan approval and activation, scheduling, dispatch, calendar data and MES mapping remain separate work.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -145,6 +145,8 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- Phase twelve added 58 tests on the PR #24 baseline. On 2026-12-20 SQLite passed 708 of 771 with 63 PostgreSQL-only skips. Disposable PostgreSQL 16.15 passed 770 of 771 with one SQLite-only skip, including all twelve concurrent and read-only cases. Both system checks and migration drift checks passed. Synthetic data only.
 
 - GitHub reported no checks, commit statuses, workflow runs or formal reviews for PR #24. After merge, the isolated checkout at `05f8076` passed `./scripts/codex-check` and the SQLite suite with 658 passes and 55 PostgreSQL-only skips. The separate phase eleven SQLite run passed 47 of 57 with 10 PostgreSQL-only skips. The merge tree has no changes from the tested branch head.
 
