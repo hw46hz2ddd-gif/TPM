@@ -33,7 +33,8 @@ class BatchCoordinates:
 
     def matches(self, batch: BatchRead) -> bool:
         return (
-            self.assets == batch.assets and self.owners == batch.owners and self.catalog == batch.catalog
+            self == batch.evidence
+            and self.owners == batch.owners and self.catalog == batch.catalog
             and self.drafts.keys() == batch.drafts.keys()
             and all(coord.matches(batch.drafts[pk]) for pk, coord in self.drafts.items())
         )
@@ -60,7 +61,13 @@ def coordinates(catalog_id: UUID, rows: tuple[PreparedRow, ...]) -> BatchCoordin
     assets = lookup_assets(rows)
     owners = assign_assets(rows, assets)
     catalog = load_catalog(catalog_id)
-    approval = _approval(catalog_id)
+    return capture_evidence(rows, assets, owners, catalog)
+
+
+def capture_evidence(rows, assets, owners, catalog) -> BatchCoordinates:
+    # Keep the lookup and raw counters/tail IDs inside the attempt. Public
+    # diagnostics intentionally hide these, so cannot verify them on their own.
+    approval = _approval(catalog.catalog_id)
     drafts = {}
     for owner in owners:
         asset = owner.asset

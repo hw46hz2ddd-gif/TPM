@@ -73,6 +73,29 @@ class ConsistencyTests(LegacyFixture, TestCase):
         result = self.change_once(lambda: self.configure(self.m))
         self.assertEqual(result.groups[0].rows[1].draft.config_state, "unverified")
 
+    def test_stale_redacted_diagnosis(self):
+        self.applicable(self.o)
+        with transaction.atomic():
+            InspectionCounter._writer.bulk_create([InspectionCounter(version=self.version, number=3)])
+            damaged = self.batch()
+            self.assertIsNone(damaged.drafts[self.asset.pk].inspection_number)
+            stable = Mock(return_value=damaged)
+            result = checked_batch(self.key_id, self.rows, stable)
+            self.assertEqual((stable.call_count, result.groups[0].rows[1].draft.config_state), (1, "unverified"))
+            transaction.set_rollback(True)
+        self.assertEqual(self.batch().report.groups[0].rows[1].draft.config_state, "empty")
+        self.retry(damaged)
+
+    def test_unavailable_middle_round_does_not_match_another_rejection(self):
+        catalog = self.catalog(("001", "读数"), ("002", "增加"))
+        self.key_id = catalog.pk
+        self.decide(self.start(catalog), passed=False)
+        with transaction.atomic():
+            self.start(catalog, 1)
+            interim = self.batch()
+            transaction.set_rollback(True)
+        self.retry(interim)
+
     def test_same_number_different_tail(self):
         self.applicable(self.m)
         self.configure(self.m)
@@ -80,10 +103,22 @@ class ConsistencyTests(LegacyFixture, TestCase):
         actual = before.drafts[self.asset.pk]
         tail = replace(actual, config_tail=(actual.config_tail[0]+1, 1))
         other = replace(before, drafts={self.asset.pk: tail})
-        with patch("apps.maintenance.legacy_consistency.coordinates", side_effect=[before, other, other, other]):
+        with patch("apps.maintenance.legacy_consistency.coordinates", side_effect=[before, other, before, before]):
             read = Mock(wraps=service.read_batch)
             result = checked_batch(self.key_id, self.rows, read)
             self.assertEqual((read.call_count, result), (2, self.batch().report))
+
+    def test_stale_middle_tail_with_same_number(self):
+        self.applicable(self.m)
+        self.configure(self.m)
+        current = coordinates(self.key_id, self.rows)
+        actual = current.drafts[self.asset.pk]
+        different = replace(actual, config_tail=(actual.config_tail[0] + 1, actual.config_number))
+        earlier = replace(current, drafts={self.asset.pk: different})
+        with patch("apps.maintenance.legacy_consistency.coordinates", side_effect=[earlier, earlier, current, current]):
+            read = Mock(wraps=service.read_batch)
+            result = checked_batch(self.key_id, self.rows, read)
+        self.assertEqual((read.call_count, result), (2, self.batch().report))
 
     def test_input_is_frozen_once(self):
         original = {"basis": "原稿"}

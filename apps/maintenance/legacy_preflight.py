@@ -8,7 +8,7 @@ from . import asset_plan_readiness
 from .asset_plan_selection import ApprovedCatalog, AssetRef
 from .legacy_assets import Ownership, assign_assets, lookup_assets
 from .legacy_catalog import CatalogIndex, TaskMatch, load_catalog, match_task
-from .legacy_consistency import consistent_batch
+from .legacy_consistency import BatchCoordinates, capture_evidence, consistent_batch
 from .legacy_drafts import DraftIndex, DraftLine, UNVERIFIED, compare_draft, index_draft
 from .legacy_duplicates import DuplicateGroup, find_duplicates
 from .legacy_rows import Issue, LegacyPlanRow, PreparedRow, prepare_rows
@@ -75,7 +75,7 @@ class BatchRead:
     owners: tuple[Ownership, ...]
     catalog: CatalogIndex
     drafts: dict[UUID, ReadinessReport]
-    assets: dict[str, AssetRef | None]
+    evidence: BatchCoordinates
 
 
 def _header(index: DraftIndex | None):
@@ -138,6 +138,7 @@ def read_batch(catalog_id: UUID, rows: tuple[PreparedRow, ...]) -> BatchRead:
     assets = lookup_assets(rows)
     owners = assign_assets(rows, assets)
     catalog = load_catalog(catalog_id)
+    evidence = capture_evidence(rows, assets, owners, catalog)
     parameters = {row.position: assess_legacy(row) for row in rows}
     duplicates = find_duplicates(owners, parameters)
     by_position = {pos: group for group in duplicates for pos in group.positions}
@@ -170,7 +171,7 @@ def read_batch(catalog_id: UUID, rows: tuple[PreparedRow, ...]) -> BatchRead:
     counts = Counts(len(rows), tuple((k, outcomes[k]) for k in OUTCOMES), tuple(sorted(risks.items())), len(duplicates))
     report = LegacyPlanReport(catalog_id, catalog.approved, catalog.problem, groups, tuple(unassigned),
                               duplicates, counts, tuple(external), tuple(issues))
-    return BatchRead(report, owners, catalog, {key: index.report for key, index in indexes.items()}, assets)
+    return BatchRead(report, owners, catalog, {key: index.report for key, index in indexes.items()}, evidence)
 
 
 def preflight_legacy_plans(*, catalog_id: UUID, rows: tuple[LegacyPlanRow, ...]) -> LegacyPlanReport:
