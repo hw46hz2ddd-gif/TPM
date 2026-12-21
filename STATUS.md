@@ -89,9 +89,13 @@ Last updated: 2026-12-20
 - [早期工单核心交接](docs/handoffs/2026-12-03-work-order-core-continuation-handoff.md)汇总当时的分支、PR、验证和阻塞。当前任务见下节。
 - Symphony v0.0.3 的首次 Issue #2 试跑暴露出 `max_turns: 1` 只限制单次 run：issue 保持可派发时，正常结束会在约一秒后触发 continuation retry。已发布的防护把常规轮询改为一小时，并要求首次 claim 后先移除并确认 `codex-ready` 缺失，再添加 `codex-running`。P2 产品修复已通过 PR #3 合并到 `main`；Symphony 当前已停止，Issue #2 保持 open 且仅有 `blocked`，端到端试跑仍未完成。
 
+## Phase twelve scope
+
+The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness-design.md) keeps all edits available during a read-only check. Pending operator decisions keep the whole draft incomplete even when the maintenance side is complete. A verifiable exemption that became obsolete after a maintenance item was marked applicable is historical only. No withdrawal is required. The [six-task implementation plan](docs/superpowers/plans/2026-12-20-asset-plan-readiness.md) covers R01–R15. The [internal query](apps/maintenance/asset_plan_readiness.py) returns an immutable [report](apps/maintenance/readiness_results.py) for one asset. [Consistent reads](apps/maintenance/readiness_consistency.py) use a transaction snapshot or check the enclosing transaction’s sources with one bounded retry. No schema or write-service changes.
+
 ## Next task
 
-Task 12 phase twelve covers a read-only check of the latest asset plan on `codex/task12-asset-plan-readiness`, based on `main@05f8076`. The user approved the design on 2026-12-20. Confirm the implementation plan before development. Formal plan approval and activation, scheduling, dispatch, calendar data and MES mapping remain separate work.
+The user approved phase twelve’s design and implementation plan on 2026-12-20. All six tasks merged in [PR #25](https://github.com/hw46hz2ddd-gif/TPM/pull/25) at [`ba3b92a`](https://github.com/hw46hz2ddd-gif/TPM/commit/ba3b92a4a9546636155b900cef0d4bf31d948028). Next, define the scope of Task 12 phase thirteen. Formal plan approval and activation, scheduling, dispatch, calendar data and MES mapping remain separate work.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -107,9 +111,9 @@ Do not resume Symphony Issue #2 from prior authorization. A future attempt requi
 
 In parallel, business and IT still need to provide per-asset plans/checklist applicability, the official factory calendar, and production identity/deployment/security/backup parameters. The 70-candidate asset fields, duplicate-row resolutions, named owners, criticality, and production line/process values are now approved in the reviewed workbook but have not been imported. MES interface and mapping details remain explicitly deferred.
 
-## Quality fixes awaiting integration
+## Asset and work-order quality fixes
 
-The local [Q01–Q06 handoff](docs/handoffs/2026-12-20-quality-integration.md) records the five fixes on `codex/tpm-quality-integration` based on PR #24. At `5c8d2d1`, SQLite passed 690 tests with 56 skips and PostgreSQL 16.15 passed 745 with one skip. Independent re-review found no remaining blockers. Remote integration and verification of the actual merge tree are pending. Real data gates are unchanged.
+The [Q01–Q06 handoff](docs/handoffs/2026-12-20-quality-integration.md) records the five fixes on `codex/tpm-quality-integration` based on PR #24. At `5c8d2d1`, SQLite passed 690 tests with 56 skips and PostgreSQL 16.15 passed 745 with one skip. Independent re-review found no remaining blockers. After combining the fixes with PR #25, SQLite passed 740 of 804 tests with 64 PostgreSQL-only skips and disposable PostgreSQL 16.15 passed 803 of 804 with one SQLite-only skip. Both system and migration checks passed. Real data gates are unchanged.
 
 ## Blockers
 
@@ -145,6 +149,8 @@ The local [Q01–Q06 handoff](docs/handoffs/2026-12-20-quality-integration.md) r
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- Phase twelve added 58 tests on the PR #24 baseline. On 2026-12-20 SQLite passed 708 of 771 with 63 PostgreSQL-only skips. Disposable PostgreSQL 16.15 passed 770 of 771 with one SQLite-only skip, including all twelve concurrent and read-only cases. Both system checks and migration drift checks passed. Synthetic data only.
 
 - GitHub reported no checks, commit statuses, workflow runs or formal reviews for PR #24. After merge, the isolated checkout at `05f8076` passed `./scripts/codex-check` and the SQLite suite with 658 passes and 55 PostgreSQL-only skips. The separate phase eleven SQLite run passed 47 of 57 with 10 PostgreSQL-only skips. The merge tree has no changes from the tested branch head.
 
