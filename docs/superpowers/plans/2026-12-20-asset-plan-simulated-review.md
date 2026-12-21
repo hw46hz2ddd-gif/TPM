@@ -84,7 +84,7 @@ def test_protected(self): self.assertRaises(ProtectedError, delete_referenced_ac
 
 **Interfaces:** `capture_candidate(asset_id: UUID) -> Candidate`，含 `report: ReadinessReport`、`snapshot: Snapshot | None`、`problem: str`。`Snapshot` 为冻结值对象，含 `header, rows, exemption, external`，嵌套字典只读、数组转元组。`pack(snapshot: Snapshot) -> tuple[dict, str]`，`unpack(payload: dict, digest: str) -> Snapshot`。`header.asset` 用现有 `AssetRef`。行提供 `position, plan_item_id, task_key, source, judgment, config, external`，`source` 为 `SelectionSource`，`judgment.status` 为既有判断值，`config` 可空，存在时含 `number, actor_id, change_reason, values` 等实际批次字段。`external` 汇总为有序的 `(plan_item_id, 类别)` 元组，引用从该行配置读取。
 
-- [ ] 1. 从 `tests.inspection_fixtures.InspectionFixture` 派生 `SimulationFixture`。`ready() -> None` 用 `add_other()` 建第 2 稿，周维护适用、日点检排除、Other 点检适用。维护填 `tests.test_trigger_rules.TIME`，点检填 `dict(TIME, rule="shift", shift="A", shift_basis="交接前")`。另用 `expanded()` 让第 2 批只改月维护。测试双触发含零基准、小数、带时区首次时点、厂家条件信号、禁止点检运行量、原判断继承、有效及失效豁免。篡改格式、摘要、行序、归属、计数和重复键，包含重算摘要后的畸形内容。
+- [x] 1. 从 `tests.inspection_fixtures.InspectionFixture` 派生 `SimulationFixture`。`ready() -> None` 用 `add_other()` 建第 2 稿，周维护适用、日点检排除、Other 点检适用。维护填 `tests.test_trigger_rules.TIME`，点检填 `dict(TIME, rule="shift", shift="A", shift_basis="交接前")`。另用 `expanded()` 让第 2 批只改月维护。测试双触发含零基准、小数、带时区首次时点、厂家条件信号、禁止点检运行量、原判断继承、有效及失效豁免。篡改格式、摘要、行序、归属、计数和重复键，包含重算摘要后的畸形内容。
 
 ```python
 def test_order(self): self.assertEqual(tuple(r.position for r in snap.rows), (1, 2, 3))
@@ -96,11 +96,11 @@ def test_exact_values(self): self.assertEqual((values["baseline"], str(values["t
 def test_invalid_snapshot(self): self.assertEqual(exc.code, "simulation_snapshot_invalid")
 ```
 
-- [ ] 2. 运行 `sim_tests snapshot`，预期缺少 `capture_candidate`。
-- [ ] 3. 使用 `asset_plan_readiness._read_once` 读取最新整稿。非“本阶段资料已齐”无候选快照。用 `_restore_with_items`、`applicability_history.snapshot`、`trigger_history` 和 `inspection_history` 的 `capture/verify`、`exemption_history.load_chain/verify_chain` 按同稿同复核取证。以 `plan_item_id` 和各行 `last_number` 对回该批实际明细及原判断，核验引用和 ID，不能用整稿末批替代。无当前豁免只保存适用状态、失效提示和序号。对齐失败返回 `problem="evidence_inconsistent"` 且无快照。
-- [ ] 4. 逐字段落实设计第 5 节的快照表，稿头含全部版本号、非空记录 ID、设备展示值及计数。送审人、时间和轮号由任务 6 的轮次头提供，决定另存。格式版本 1，复用 `trigger_rules.encode/decode` 和点检规则，按字段还原 UUID、时间和 Decimal。保留数组顺序，按键排序，对紧凑 UTF-8 JSON 计算 SHA-256 完整性校验。解码独立校验类型、数量、唯一性、关联、适用状态、规则、必填与外部清单，禁止依赖当前库补值。
-- [ ] 5. 运行 `sim_tests snapshot` 及 `"$PY" manage.py test --settings=config.test_settings "$MT.test_inspection_readiness" "$MT.test_readiness_integrity"`，全部通过。
-- [ ] 6. 提交 `Freeze complete simulation evidence with item-level provenance`。
+- [x] 2. 运行 `sim_tests snapshot`，预期缺少 `capture_candidate`。
+- [x] 3. 使用 `asset_plan_readiness._read_once` 读取最新整稿。非“本阶段资料已齐”无候选快照。用 `_restore_with_items`、`applicability_history.snapshot`、`trigger_history` 和 `inspection_history` 的 `capture/verify`、`exemption_history.load_chain/verify_chain` 按同稿同复核取证。以 `plan_item_id` 和各行 `last_number` 对回该批实际明细及原判断，核验引用和 ID，不能用整稿末批替代。无当前豁免只保存适用状态、失效提示和序号。对齐失败返回 `problem="evidence_inconsistent"` 且无快照。
+- [x] 4. 逐字段落实设计第 5 节的快照表，稿头含全部版本号、非空记录 ID、设备展示值及计数。送审人、时间和轮号由任务 6 的轮次头提供，决定另存。格式版本 1，复用 `trigger_rules.encode/decode` 和点检规则，按字段还原 UUID、时间和 Decimal。保留数组顺序，按键排序，对紧凑 UTF-8 JSON 计算 SHA-256 完整性校验。解码独立校验类型、数量、唯一性、关联、适用状态、规则、必填与外部清单，禁止依赖当前库补值。
+- [x] 5. 运行 `sim_tests snapshot` 及 `"$PY" manage.py test --settings=config.test_settings "$MT.test_inspection_readiness" "$MT.test_readiness_integrity"`，全部通过。
+- [x] 6. 提交 `Freeze complete simulation evidence with item-level provenance`。
 
 ### Task 3: 判定哪一轮可信、何时必须停写（S05、S10、S12、F2）
 
