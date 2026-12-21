@@ -127,3 +127,23 @@ class LegacyRuleTests(SimpleTestCase):
         old = legacy("monthly", unit="hours", threshold=20)
         self.assertEqual(old.missing, ("rule", "first_due", "basis", "calendar"))
         self.assertEqual(fields(old, legacy("weekly", rule="dual", unit="hours", threshold=40)), ("frequency",))
+
+    def test_missing_branch_still_rejects_fractional_starts(self):
+        for cadence in ("monthly", "other", None):
+            for field in ("baseline", "threshold"):
+                with self.subTest(cadence=cadence, field=field):
+                    old = legacy(cadence, unit=" starts ", **{field: Decimal("1.5")})
+                    self.assertIn("parameters." + field, [i.path for i in old.issues])
+                    self.assertFalse(old.comparable)
+                    self.assertFalse(fields(old, legacy("weekly", rule="dual")))
+
+    def test_missing_identity_does_not_mask_invalid_values(self):
+        for rule in ("runtime", "dual"):
+            old = legacy(None, "Operator", rule=rule, threshold=-1)
+            self.assertIn("cadence", old.missing)
+            self.assertEqual({i.path for i in old.issues}, {"parameters.rule", "parameters.threshold"})
+            self.assertFalse(old.comparable)
+        old = legacy("Other", None, threshold=-1, signal="")
+        self.assertEqual({i.path for i in old.issues}, {"parameters.signal", "parameters.threshold"})
+        self.assertIn("responsible", old.missing)
+        self.assertIn("rule", old.missing)

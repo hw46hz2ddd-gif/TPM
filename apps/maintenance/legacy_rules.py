@@ -33,21 +33,43 @@ def _invalid(name):
 
 def _defer(data, names, issues):
     """Check individual values without inferring the unselected branch."""
+    clean = {}
     for name in sorted(data.keys() & names):
         try:
-            trigger_rules._value(name, data.pop(name))
+            clean[name] = trigger_rules._value(name, data.pop(name))
         except ValidationError as exc:
             if getattr(exc, "code", None) != "invalid_trigger":
                 raise
             issues.append(_invalid(name))
+    if clean.get("unit") == "starts":
+        for field in ("threshold", "baseline"):
+            if field in clean and clean[field] != clean[field].to_integral_value():
+                issues.append(_invalid(field))
+    return clean
+
+
+def _unselected(row, data, missing, issues):
+    allowed = set().union(*trigger_rules.FIELDS.values(), {"rule"})
+    clean = _defer(data, allowed, issues)
+    issues.extend(_invalid(k) for k in data)
+    rule = clean.get("rule")
+    if rule and (rule not in trigger_rules.FIELDS or (
+        row.responsible == ChecklistResponsible.OPERATOR and rule in ("runtime", "dual")
+    )):
+        issues.append(_invalid("rule"))
+    if not rule and row.cadence == ChecklistCadence.OTHER:
+        missing += ("rule",)
+    if rule == "manufacturer" and "underlying" not in clean:
+        missing += ("underlying",)
+    return LegacyParameters(row.values, frozenset(), missing, tuple(issues), False)
 
 
 def assess_legacy(row: PreparedRow) -> LegacyParameters:
     issues = [i for i in row.issues if i.path == "parameters" or i.path.startswith("parameters.")]
     missing = tuple(k for k in ("responsible", "cadence") if getattr(row, k) is None)
     data = dict(row.values)
-    if missing:
-        return LegacyParameters(row.values, frozenset(), missing, tuple(issues), False)
+    if missing or (row.cadence == ChecklistCadence.OTHER and "rule" not in data):
+        return _unselected(row, data, missing, issues)
 
     inspection = row.responsible == ChecklistResponsible.OPERATOR
     assess = assess_inspection if inspection else trigger_rules.assess
@@ -56,11 +78,6 @@ def assess_legacy(row: PreparedRow) -> LegacyParameters:
     if isinstance(rule, str) and rule.strip() == "manufacturer" and "underlying" not in data:
         lower = set().union(*(trigger_rules.FIELDS[k] for k in ("calendar", "shift", "condition")))
         _defer(data, lower, issues)
-    if not fixed and "rule" not in data:
-        _defer(data, set().union(*trigger_rules.FIELDS.values()), issues)
-        issues.extend(_invalid(k) for k in data)
-        return LegacyParameters(row.values, frozenset(), ("rule",), tuple(issues), False)
-
     if fixed and not inspection and "rule" not in data:
         _defer(data, set(trigger_rules.RUNTIME), issues)
 
