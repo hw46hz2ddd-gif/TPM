@@ -1,5 +1,5 @@
 import json
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.db import connection
 from django.test import TestCase
@@ -21,7 +21,7 @@ from apps.assets.tests.test_controlled_asset_import_plan import (
 )
 
 
-def create_receipt_fixture():
+def create_receipt_fixture(*, asset_id: UUID | None = None):
     result = preflight(approval("Receipt-Pump", review_note="Sensitive review note"))
     manifest = manifest_for(result)
     plan = assemble_controlled_asset_import_plan(
@@ -33,7 +33,7 @@ def create_receipt_fixture():
     run = create_import_run(plan)
     row = plan.rows[0]
     asset = Asset.objects.create(
-        id=row.asset_id,
+        id=row.asset_id if asset_id is None else asset_id,
         asset_code=row.asset_code,
         name=row.name,
         model=row.model,
@@ -65,8 +65,20 @@ def create_receipt_fixture():
 
 
 class ControlledAssetImportReceiptTests(TestCase):
+    def test_receipt_rejects_a_snapshot_linked_to_another_approved_identity_uuid(self):
+        # UUIDv5 for "other-pump" under import schema v1 and the same reviewed hash.
+        # The code, snapshot evidence, ordered digest and counts stay unchanged.
+        run, asset, plan = create_receipt_fixture(
+            asset_id=UUID("ab6d1252-3d64-5a7b-86b8-033383de74dd")
+        )
+        self.assertNotEqual(asset.pk, plan.rows[0].asset_id)
+        with self.assertRaisesRegex(ControlledAssetImportReceiptError, "UUID"):
+            build_controlled_asset_import_receipt(run.pk)
+
     def test_receipt_is_canonical_complete_metadata_without_asset_values(self):
         run, asset, plan = create_receipt_fixture()
+        # Pin the v1 identity of "receipt-pump" independently of the planner.
+        self.assertEqual(asset.pk, UUID("aabebdaf-a2d3-5a04-8750-9459c8f0981d"))
         before = (
             Asset.objects.count(),
             AssetApprovalSnapshot.objects.count(),

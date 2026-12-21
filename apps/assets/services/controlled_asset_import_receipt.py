@@ -12,7 +12,10 @@ from apps.assets.services.asset_approval_evidence import (
     approved_literal_text,
     validate_approved_values,
 )
-from apps.assets.services.controlled_asset_import_plan import canonical_json_bytes
+from apps.assets.services.controlled_asset_import_plan import (
+    canonical_json_bytes,
+    controlled_asset_uuid,
+)
 
 
 class ControlledAssetImportReceiptError(Exception):
@@ -67,7 +70,7 @@ def build_controlled_asset_import_receipt(
         _fail("Linked snapshot workbook hashes are inconsistent.")
 
     parents = {}
-    for _asset_id, approved_values, _pristine, _reviewed in snapshots:
+    for asset_id, approved_values, _pristine, _reviewed in snapshots:
         try:
             validate_approved_values(approved_values)
             asset_key = normalize_asset_code(
@@ -82,6 +85,8 @@ def build_controlled_asset_import_receipt(
             ) from exc
         if not asset_key or asset_key in parents:
             _fail("Linked snapshot asset identities are inconsistent.")
+        if asset_id != controlled_asset_uuid(run.reviewed_sha256, asset_key):
+            _fail("Linked snapshot asset UUID does not match its approved identity.")
         parents[asset_key] = parent_key or None
     if any(parent is not None and parent not in parents for parent in parents.values()):
         _fail("Linked snapshot parent evidence is inconsistent.")

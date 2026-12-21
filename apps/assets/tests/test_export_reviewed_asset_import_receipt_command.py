@@ -21,6 +21,18 @@ from apps.assets.tests.test_controlled_asset_import_receipt import (
 )
 
 
+class MismatchedReceiptExportTests(TestCase):
+    def test_wrong_snapshot_uuid_leaves_no_receipt_or_temporary_file(self):
+        run, asset, _plan = create_receipt_fixture(asset_id=uuid4())
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / "receipt.json"
+            with self.assertRaises(CommandError) as caught:
+                call_command("export_reviewed_asset_import_receipt", str(run.pk), str(output))
+            self.assertNotIn(str(asset.pk), str(caught.exception))
+            self.assertEqual(list(output.parent.iterdir()), [])
+        self.assertEqual(run.approval_snapshots.get().asset_id, asset.pk)
+
+
 class ExportReviewedAssetImportReceiptCommandTests(TestCase):
     def setUp(self):
         directory = TemporaryDirectory()

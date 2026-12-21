@@ -37,6 +37,14 @@ CONTROLLED_ASSET_IMPORT_NAMESPACE = uuid.UUID(
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
 
 
+def controlled_asset_uuid(reviewed_sha256: str, asset_code_key: str) -> uuid.UUID:
+    """Derive the import schema v1 UUIDv5 from the reviewed hash and normalized approved ID."""
+    return uuid.uuid5(
+        CONTROLLED_ASSET_IMPORT_NAMESPACE,
+        f"v1:{reviewed_sha256}:{asset_code_key}",
+    )
+
+
 def _immutable_json_error(*_args, **_kwargs):
     raise TypeError("controlled import plan evidence is immutable")
 
@@ -218,10 +226,7 @@ def build_controlled_asset_import_payload(
         visit(asset_key)
 
     ids_by_key = {
-        asset_key: uuid.uuid5(
-            CONTROLLED_ASSET_IMPORT_NAMESPACE,
-            f"v1:{preflight.reviewed_sha256}:{asset_key}",
-        )
+        asset_key: controlled_asset_uuid(preflight.reviewed_sha256, asset_key)
         for asset_key in sorted(approvals_by_key)
     }
     if len(set(ids_by_key.values())) != len(ids_by_key):
@@ -578,10 +583,7 @@ def _row_from_object(
         raise _invalid("计划行 Asset ID 规范键不一致。")
     pristine_sha256 = _require_sha256(value["pristine_sha256"], "pristine_sha256")
     reviewed_sha256 = _require_sha256(value["reviewed_sha256"], "reviewed_sha256")
-    expected_id = uuid.uuid5(
-        CONTROLLED_ASSET_IMPORT_NAMESPACE,
-        f"v1:{reviewed_sha256}:{asset_code_key}",
-    )
+    expected_id = controlled_asset_uuid(reviewed_sha256, asset_code_key)
     if asset_id != expected_id:
         raise _invalid("计划行资产 UUID 不是确定性 UUID。")
     parent_value = value["parent_id"]
@@ -851,10 +853,7 @@ def plan_controlled_asset_import(
     }
     planned_keys = sorted(candidate_keys.union(row.asset_code_key for row in rows))
     candidate_ids = {
-        uuid.uuid5(
-            CONTROLLED_ASSET_IMPORT_NAMESPACE,
-            f"v1:{preflight.reviewed_sha256}:{asset_key}",
-        )
+        controlled_asset_uuid(preflight.reviewed_sha256, asset_key)
         for asset_key in candidate_keys
     }
     planned_ids = sorted(candidate_ids.union(row.asset_id for row in rows), key=str)
