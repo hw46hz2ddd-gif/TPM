@@ -25,7 +25,7 @@
 [PR #17](https://github.com/hw46hz2ddd-gif/TPM/pull/17) merged on 2026-12-17 at [`e6df036`](https://github.com/hw46hz2ddd-gif/TPM/commit/e6df03687c5d459b68a49eed7f722d4079486697). The eight commits add engineering adjudication and approval checks across catalog history. Confirmed ID reuse or renumbering requires a corrected version and human review. The merge tree matches reviewed head `4046693`.
 
 [PR #16](https://github.com/hw46hz2ddd-gif/TPM/pull/16) merged read-only catalog comparison at [`f375469`](https://github.com/hw46hz2ddd-gif/TPM/commit/f375469de726176e22aa042249e3df9b9ea4744b). [PR #15](https://github.com/hw46hz2ddd-gif/TPM/pull/15) merged Task 12 catalog version and review history at [`6569108`](https://github.com/hw46hz2ddd-gif/TPM/commit/6569108a7a609dc8aef7449aa547634c22886142). PR #14 merged the Task 12 read-only template check into `main@ff63eb6` after PR #9 delivered the Task 11 risk-scoring core at `2d51931`. The Task 12 design was approved on 2026-12-17. The 279-item candidate list still needs engineering review and business approval before use. None of the 70 reviewed assets has been imported. Task 5 inputs remain deferred.
-Last updated: 2026-12-20
+Last updated: 2026-12-21
 
 ## Current baseline
 
@@ -111,7 +111,7 @@ The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness
 
 ## Next task
 
-Task 12 phase fifteen is implemented locally on `codex/task12-phase-fifteen` against `main@15f4d85`. Review the whole branch before any publication. Production identity, permissions, audit, formal approval and activation are separate work. Keep the existing worktrees and branches.
+Task 12 phase fifteen is implemented locally on `codex/task12-phase-fifteen` against `main@15f4d85`. All nine tasks, independent branch review, six fixes and dual-database verification are complete. Await the user's integration choice before publishing or merging. Production identity, permissions, audit, formal approval and activation are separate work. Keep the existing worktrees and branches.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -165,6 +165,8 @@ The [Q01–Q06 handoff](docs/handoffs/2026-12-20-quality-integration.md) records
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- Phase fifteen on 2026-12-21. Independent review through `ff0d261` found six important issues. The [review record](docs/superpowers/plans/2026-12-20-asset-plan-simulated-review.md#独立审查与回归) maps each fix to its regression coverage. After 13 additional tests, both full suites at `af123bf` discovered 1,085 tests with zero failures. SQLite passed 961 with 124 PostgreSQL-only skips. Isolated PostgreSQL 16.15 passed 1,084 with one SQLite-only skip, including all 107 new tests. Both system and migration checks passed. The private server was stopped and its PID file and socket were absent. Editors still load the full simulation history for one asset, which may increase lock duration and memory usage over time.
 
 - Phase fifteen before independent review, S01–S12 and F1–F5. Both backends discovered 1,072 tests. In-memory SQLite passed 948 and skipped 124 PostgreSQL-only tests. Private PostgreSQL 16.15 passed 1,071 and skipped one SQLite-only guard. All 94 additions ran on PostgreSQL including 32 new locking and read concurrency cases. Both Django system checks and migration checks passed. Only synthetic fixtures were used. Snapshot integrity checks cannot replace independent auditing of privileged database changes.
 
