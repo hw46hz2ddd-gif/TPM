@@ -54,3 +54,20 @@ class InputTests(SimpleTestCase):
         for value in (None, {}, replace(self.base, rows=set()), replace(self.base, rows=iter(()))):
             with self.assertRaises(TypeError):
                 prepare_roster(value)
+
+    def test_failed_offset_is_local_to_one_endpoint(self):
+        from datetime import UTC, tzinfo
+
+        from apps.maintenance.roster_match import match_shift
+        from apps.maintenance.tests.test_roster_coverage import analyze
+
+        a = self.a
+        bad = replace(a, start=a.start.replace(tzinfo=tzinfo()))
+        data = self.prepare(rows=[bad, self.b])
+        broken, good = data.rows
+        self.assertIsNone(broken.start)
+        self.assertEqual(broken.end, a.end)
+        self.assertEqual([(i.position, i.field) for i in data.issues], [(1, "start")])
+        self.assertEqual(good.raw, self.b)
+        found = match_shift(analyze(bad, self.b), "B", self.b.start.astimezone(UTC))
+        self.assertEqual((found.day, found.facts[0].position), (self.b.start.date(), 2))

@@ -76,10 +76,11 @@ def _safe(value):
         # Do not retain a caller-owned mutable tzinfo in either copy.
         try:
             offset = value.utcoffset()
-            if offset is not None:
-                return value.replace(tzinfo=timezone(offset))
-        except (ValueError, TypeError, OverflowError):
+        except Exception:
+            # A caller-defined tzinfo can raise arbitrary errors on this endpoint.
             return None
+        if offset is not None:
+            return value.replace(tzinfo=timezone(offset))
 
 
 def _text(value):
