@@ -1,4 +1,5 @@
 from dataclasses import replace
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.db import DatabaseError, transaction
@@ -106,6 +107,24 @@ class DecisionTests(SimulationFixture, TestCase):
         PlanReviewCounter._writer.update(number=2)
         for action in ("checked", "returned"):
             self.assertEqual(self.error_code(self.decide_round, action=action), "simulation_inconsistent")
+
+    def test_decision_before_submission_rolls_back(self):
+        earlier = PlanReviewRound.objects.get().submitted_at - timedelta(seconds=1)
+        with patch("django.utils.timezone.now", return_value=earlier):
+            for action in ("returned", "checked"):
+                self.assertEqual(self.error_code(self.decide_round, action=action), "simulation_clock_conflict")
+        self.assertTrue(prepare_once(self.asset.pk).locked)
+        self.assertFalse(PlanReviewDecision.objects.exists())
+        self.assertEqual(self.decide_round().state, "returned")
+
+    def test_resubmission_before_previous_decision_rolls_back(self):
+        self.decide_round()
+        self.inspect_save(C(self.other_o, "save", dict(SHIFT, shift_basis="交接后")), number=1, expected_round=1)
+        earlier = PlanReviewRound.objects.get().submitted_at
+        with patch("django.utils.timezone.now", return_value=earlier):
+            self.assertEqual(self.error_code(self.send), "simulation_clock_conflict")
+        self.assertEqual((PlanReviewRound.objects.count(), PlanReviewCounter.objects.get().number), (1, 1))
+        self.assertEqual(self.send().key.number, 2)
 
     def test_rollback(self):
         with patch("apps.maintenance.simulation_writes._finish", side_effect=DatabaseError), self.assertRaises(DatabaseError):

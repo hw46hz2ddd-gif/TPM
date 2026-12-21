@@ -72,6 +72,11 @@ def _valid_version(token):
                     and _number(pair[1]) for pair in p.effective))
 
 
+def _require_order(stamp, *previous):
+    if stamp < max(previous):
+        raise ValidationError("服务器时间早于已有记录，请核对时钟后重试。", code="simulation_clock_conflict")
+
+
 def _lock_plan(asset_id):
     asset = _lock_asset(asset_id)
     plan = AssetPlan.objects.select_for_update().filter(asset=asset).first()
@@ -103,6 +108,8 @@ def submit_plan_review(asset_id: UUID, *, expected: SubmissionVersion, actor: Ab
         plan=plan, version=current, asset_uuid=asset_id, draft_number=current.number, number=number,
         state="pending", submitted_by=actor, payload=payload, digest=digest,
     )])
+    _require_order(row.submitted_at, current.created_at,
+                   chain.latest.decision.decided_at if chain.latest else current.created_at)
     if not chain.head:
         PlanReviewCounter._writer.bulk_create([PlanReviewCounter(plan=plan, asset_uuid=asset_id, number=number)])
     elif PlanReviewCounter._writer.filter(plan=plan, number=chain.head).update(number=number) != 1:
@@ -147,8 +154,9 @@ def decide_plan_review(
         snapshot = None
     if action == "checked" and (snapshot is None or not _unchanged(asset_id, snapshot)):
         raise ValidationError("送审依据变化或损坏，请说明理由后退回。", code="simulation_return_only")
-    PlanReviewDecision._writer.bulk_create([PlanReviewDecision(
+    decision, = PlanReviewDecision._writer.bulk_create([PlanReviewDecision(
         round=row, asset_uuid=asset_id, number=row.number, actor=actor, action=action, note=note.strip(),
     )])
+    _require_order(decision.decided_at, row.submitted_at)
     _finish(row, action)
     return RoundReceipt(key, action, len(snapshot.external) if snapshot else None)

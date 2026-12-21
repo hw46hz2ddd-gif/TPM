@@ -1,4 +1,5 @@
 from dataclasses import replace
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.db import DatabaseError, transaction
@@ -27,6 +28,12 @@ class SubmitTests(SimulationFixture, TestCase):
         chain = read_chain(self.asset.pk)
         self.assertEqual((chain.head, chain.pending.submitted_by_id), (1, self.actor.pk))
         self.assertEqual(self.save(self.choice, asset_id=self.make_asset("B").pk).summary.number, 1)
+
+    def test_submission_before_draft_rolls_back(self):
+        with patch("django.utils.timezone.now", return_value=self.version.created_at - timedelta(seconds=1)):
+            self.assertEqual(self.error_code(self.send), "simulation_clock_conflict")
+        self.assertEqual((PlanReviewRound.objects.count(), PlanReviewCounter.objects.count()), (0, 0))
+        self.assertEqual(self.send().key.number, 1)
 
     def test_replay(self):
         self.send()
