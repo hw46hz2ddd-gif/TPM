@@ -1,6 +1,6 @@
 """Immutable results for the current plan. Completeness grants no authority to execute."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from django.core.exceptions import ValidationError
@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError
 from .applicability_results import Counts, ReviewedItem, Status
 from .asset_plan_history import AssetRef
 from .exemption_results import ExemptionResult
+from .inspection_results import InspectionResult
 from .trigger_results import TriggerResult, TriggerRow
 
 
@@ -29,7 +30,7 @@ class ReadinessRow:
     external: tuple[str, ...] = ()
 
 
-def maintenance_row(position: int, trigger: TriggerRow) -> ReadinessRow:
+def _configuration_row(position: int, trigger: TriggerRow) -> ReadinessRow:
     if trigger.item.status != Status.APPLICABLE:
         return ReadinessRow(position, trigger.item)
     return ReadinessRow(
@@ -95,6 +96,10 @@ class ReadinessReport:
     reconfirm_ids: tuple[int, ...] = ()
     incomplete_ids: tuple[int, ...] = ()
     external: tuple[tuple[int, str], ...] = ()
+    inspection_number: int | None = None
+    inspection_state: str = "not_applicable"
+    inspection_configuration_ids: tuple[int, ...] = ()
+    inspection_reconfirm_ids: tuple[int, ...] = ()
 
 
 def _counts(items: tuple[ReviewedItem, ...]) -> Counts:
@@ -103,75 +108,93 @@ def _counts(items: tuple[ReviewedItem, ...]) -> Counts:
 
 
 def _problems(
-    triggers: TriggerResult, exemption: ExemptionResult, rows: tuple[ReadinessRow, ...]
+    triggers: TriggerResult, inspections: InspectionResult, exemption: ExemptionResult, rows: tuple[ReadinessRow, ...],
 ) -> tuple[Problem, ...]:
     issues = []
-    if "history_inconsistent" in triggers.blockers:
-        issues.append(Problem("configuration", "history_inconsistent"))
-    else:
-        issues.extend(Problem("configuration", "unverified", position=row.position)
-                      for row in rows if row.state == "unverified")
+    for area, result in (("configuration", triggers), ("inspection", inspections)):
+        if "history_inconsistent" in result.blockers:
+            issues.append(Problem(area, "history_inconsistent"))
+            continue
+        ids = {r.item.plan_item_id for r in result.items if r.state == "unverified"}
+        issues.extend(Problem(area, "unverified", position=r.position) for r in rows if r.item.plan_item_id in ids)
     if exemption.state == "damaged":
         issues.append(Problem("exemption", "damaged"))
     return tuple(issues)
 
 
 def _ordered_rows(
-    triggers: TriggerResult, exemption: ExemptionResult, order: tuple[int, ...]
+    triggers: TriggerResult, inspections: InspectionResult, exemption: ExemptionResult, order: tuple[int, ...],
 ) -> tuple[ReadinessRow, ...]:
     draft = triggers.draft
     maintenance = tuple(row.item for row in triggers.items)
-    items = maintenance + triggers.operator
-    by_id = {i.plan_item_id: i for i in items}
     basis = exemption.pending + exemption.applicable + exemption.excluded
-    if (draft is None or draft != exemption.draft or triggers.asset != exemption.asset
-            or triggers.review_number != exemption.review_number
-            or len(order) != len(items) or set(order) != by_id.keys()
-            or len(basis) != len(maintenance) or any(by_id.get(i.plan_item_id) != i for i in basis)
+    configured = {t.item.plan_item_id: t for t in (*triggers.items, *inspections.items)}
+    if (draft is None or draft != exemption.draft or draft != inspections.draft
+            or triggers.asset != exemption.asset or triggers.asset != inspections.asset
+            or triggers.review_number != exemption.review_number or triggers.review_number != inspections.review_number
+            or tuple(r.item for r in inspections.items) != triggers.operator
+            or len(order) != len(maintenance) + len(triggers.operator)
+            or len(order) != len(configured) or set(order) != configured.keys()
+            or len(basis) != len(maintenance) or {i.plan_item_id: i for i in basis} != {i.plan_item_id: i for i in maintenance}
             or exemption.operator_pending != tuple(i for i in triggers.operator if i.status == Status.PENDING)):
         raise ValidationError("本稿来源或判断不一致。", code="review_inconsistent")
+    return tuple(_configuration_row(pos, configured[pk]) for pos, pk in enumerate(order, 1))
 
-    configured = {t.item.plan_item_id: t for t in triggers.items}
-    return tuple(
-        maintenance_row(pos, configured[pk]) if pk in configured else ReadinessRow(pos, by_id[pk])
-        for pos, pk in enumerate(order, 1)
-    )
+
+def _gaps(items: tuple[TriggerRow, ...], replaced: bool) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    if replaced:
+        return (), ()
+    gaps = tuple(r.item.plan_item_id for r in items if r.state in ("empty", "partial", "reconfirm_required"))
+    reconfirm = tuple(r.item.plan_item_id for r in items if r.state == "reconfirm_required")
+    return gaps, reconfirm
 
 
 def summarize_plan(
-    triggers: TriggerResult, exemption: ExemptionResult, order: tuple[int, ...]
+    triggers: TriggerResult, exemption: ExemptionResult, order: tuple[int, ...], *, inspections: InspectionResult,
 ) -> ReadinessReport:
-    rows = _ordered_rows(triggers, exemption, order)
+    rows = _ordered_rows(triggers, inspections, exemption, order)
     draft = triggers.draft
     current = {r.template_id: r.current_number for r in draft.replacements}
     templates = tuple(TemplateRef(t.template_id, t.number, current.get(t.template_id, t.number))
                       for t in draft.templates)
-    problems = _problems(triggers, exemption, rows)
-    actionable = () if draft.replacements else rows
-    pending = tuple(r.item.plan_item_id for r in actionable if r.item.status == Status.PENDING)
-    gaps = tuple(r.item.plan_item_id for r in actionable if r.state in ("empty", "partial", "reconfirm_required"))
-    incomplete = set(pending) | set(gaps)
+    problems = _problems(triggers, inspections, exemption, rows)
+    replaced = bool(draft.replacements)
+    pending = () if replaced else tuple(r.item.plan_item_id for r in rows if r.item.status == Status.PENDING)
+    gaps, reconfirm = _gaps(triggers.items, replaced)
+    inspection_gaps, inspection_reconfirm = _gaps(inspections.items, replaced)
+    incomplete = set(pending) | set(gaps) | set(inspection_gaps)
     m_counts = _counts(tuple(t.item for t in triggers.items))
     o_counts = _counts(triggers.operator)
     reason = exemption_view(exemption)
     need = "plan" if m_counts.applicable else "pending" if m_counts.pending else "exemption"
     maintenance_state = "仍需补录" if m_counts.pending or gaps or reason.action else "已齐"
-    state = "仍需补录" if incomplete or reason.action else "本阶段资料已齐"
-    if draft.replacements:
-        state = maintenance_state = "须重选"
-    if problems:
-        state = maintenance_state = "无法核实"
     operator = "待判断" if o_counts.pending else "判断已齐" if triggers.operator else "无点检项"
+    if o_counts.pending or inspection_gaps:
+        inspection_state = "仍需补录"
+    elif o_counts.applicable:
+        inspection_state = "已齐"
+    else:
+        inspection_state = "无适用点检项" if triggers.operator else "无点检项"
+    state = "仍需补录" if incomplete or reason.action else "本阶段资料已齐"
+    if replaced:
+        state = maintenance_state = inspection_state = "须重选"
+        reason = replace(reason, action=None)
+    if problems:
+        state = "无法核实"
+        if any(p.area == "inspection" for p in problems):
+            inspection_state = state
+        if any(p.area in ("configuration", "exemption") for p in problems):
+            maintenance_state = state
     return ReadinessReport(
         asset=triggers.asset, draft_number=draft.summary.number,
         state=state, maintenance=maintenance_state, maintenance_basis=need, exemption=reason, problems=problems,
-        operator=operator, operator_note="点检执行配置尚未交付" if o_counts.applicable else "",
-        review_number=triggers.review_number,
+        operator=operator, operator_note="仅核对点检草稿，尚未批准执行" if o_counts.applicable else "",
+        review_number=triggers.review_number, inspection_state=inspection_state, inspection_number=inspections.number,
         config_number=None if "history_inconsistent" in triggers.blockers else triggers.number,
         exemption_number=None if exemption.state == "damaged" else exemption.number,
         catalog_id=draft.summary.catalog_id, round_no=draft.summary.round_no, templates=templates, rows=rows,
-        pending_ids=pending, configuration_ids=gaps,
-        reconfirm_ids=tuple(r.item.plan_item_id for r in actionable if r.state == "reconfirm_required"),
+        pending_ids=pending, configuration_ids=gaps, reconfirm_ids=reconfirm,
+        inspection_configuration_ids=inspection_gaps, inspection_reconfirm_ids=inspection_reconfirm,
         incomplete_ids=tuple(pk for pk in order if pk in incomplete),
         external=tuple(dict.fromkeys((r.item.plan_item_id, key) for r in rows for key in r.external)),
         maintenance_counts=m_counts, operator_counts=o_counts,

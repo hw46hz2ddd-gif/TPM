@@ -3,6 +3,7 @@ from dataclasses import replace
 from django.test import TestCase
 
 from apps.maintenance.asset_plan_applicability import Judgment
+from apps.maintenance.asset_plan_inspections import save_inspections
 from apps.maintenance.asset_plan_readiness import read_plan_readiness
 from apps.maintenance.asset_plan_triggers import TriggerChange, save_triggers
 from apps.maintenance.tests.test_exemption_writes import ExemptionFixture
@@ -12,6 +13,10 @@ from apps.maintenance.tests.test_trigger_rules import TIME
 class ExemptionTests(ExemptionFixture, TestCase):
     def report(self):
         return read_plan_readiness(self.asset.pk)
+
+    def fill_daily(self, review):
+        save_inspections(self.asset.pk, draft_number=1, expected_review_number=review, expected_number=0,
+                         actor=self.peer, changes=(TriggerChange(self.o, "save", TIME),), change_reason="补点检")
 
     def require_plan(self, *, fill=False):
         self.write()
@@ -49,8 +54,12 @@ class ExemptionTests(ExemptionFixture, TestCase):
         self.review(Judgment(self.o, "applicable", "操作卡"), expected_number=1)
         r = self.report()
         self.assertEqual(r.exemption.reason, "仅需点检")
-        self.assertEqual((r.operator, r.state), ("判断已齐", "本阶段资料已齐"))
-        self.assertEqual(r.operator_note, "点检执行配置尚未交付")
+        self.assertEqual((r.maintenance, r.operator, r.state), ("已齐", "判断已齐", "仍需补录"))
+        self.assertEqual(r.operator_note, "仅核对点检草稿，尚未批准执行")
+        self.assertEqual(r.inspection_configuration_ids, (self.o,))
+        self.fill_daily(2)
+        r = self.report()
+        self.assertEqual((r.exemption.reason, r.inspection_state, r.state), ("仅需点检", "已齐", "本阶段资料已齐"))
         self.assertEqual(r.configuration_ids, ())
 
     def test_obsolete(self):
@@ -75,8 +84,10 @@ class ExemptionTests(ExemptionFixture, TestCase):
     def test_external_only(self):
         self.require_plan(fill=True)
         self.review(Judgment(self.o, "applicable", "操作卡"), expected_number=2)
+        self.fill_daily(3)
         r = self.report()
-        self.assertEqual((r.state, r.external), ("本阶段资料已齐", ((self.m, "calendar"),)))
+        self.assertEqual(r.state, "本阶段资料已齐")
+        self.assertEqual(r.external, ((self.m, "calendar"), (self.o, "calendar")))
         self.assertEqual(r.incomplete_ids, ())
 
     def test_pending_maintenance_does_not_inherit_exemption(self):
