@@ -84,3 +84,33 @@ class ItemTests(SimulationFixture, TestCase):
             report = _read_facts(self.asset.pk).report
             self.assertEqual(report.inspection_state, "无法核实")
             self.assertEqual(item_gaps(report.rows[-1], None), ())
+
+    def test_partial_document_retains_reference_and_missing_fields(self):
+        self.ready()
+        self.seed_round("returned")
+        values = {"rule": "manufacturer", "document": "D1"}
+        change = C(self.other_o, "save", values, ("calendar", "basis", "first_due", "shift", "shift_basis"))
+        self.inspect_save(change, number=1, expected_round=1)
+        row = _read_facts(self.asset.pk).report.rows[-1]
+        gaps = item_gaps(row, "save")
+        self.assertEqual([g.field for g in gaps[:-1]], ["model", "revision", "page", "underlying"])
+        self.assertEqual((gaps[-1].code, dict(gaps[-1].values)["document"], gaps[-1].status),
+                         ("document", "D1", "部分已填，待核"))
+
+    def test_partial_references_across_rule_families(self):
+        self.expanded()
+        self.applicable(self.other)
+        row = _read_facts(self.asset.pk).report.rows[-1]
+        for rule, values, codes in (
+            ("shift", {"shift": "A"}, ("schedule", "overnight")),
+            ("condition", {"signal": "S1"}, ("signal",)),
+            ("runtime", {"source": "表1"}, ("mes_mapping", "freshness", "counter_reset")),
+        ):
+            with self.subTest(rule=rule):
+                result = assess("other", dict(values, rule=rule))
+                current = replace(row, state="partial", values=result.values,
+                                  missing=result.missing, external=result.external)
+                refs = [g for g in item_gaps(current, "save") if g.code in codes]
+                self.assertEqual([g.status for g in refs], ["部分已填，待核"] * len(codes))
+                pending = item_gaps(replace(current, state="reconfirm_required"), "save")
+                self.assertTrue(all(g.status == "待重确认" for g in pending))

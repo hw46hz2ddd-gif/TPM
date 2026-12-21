@@ -87,8 +87,11 @@ def item_gaps(row: ReadinessRow, action: str | None) -> tuple[Gap, ...]:
                         why=f"缺少{label}，无法确定本项{role}的执行条件", next_step=f"补录{label}", materials=label))
     for code in row.external:
         name, fields, why, materials = CHECKS[code]
-        known = all(field in values for field in fields)
+        supplied = sum(field in values for field in fields)
+        reference = status
+        if status == "未填" and supplied:
+            reference = "引用已填，待核" if supplied == len(fields) else "部分已填，待核"
         gaps.append(Gap(**context, kind="external", code=code, field=fields[0], missing=(name,),
-                        status="引用已填，待核" if known and status == "未填" else status,
+                        status=reference,
                         why=f"本项{role}所需的{name}尚未核实，{why}", next_step=f"核实{name}", materials=materials))
     return tuple(gaps)
