@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError
 from .applicability_results import Counts, ReviewedItem, Status
 from .asset_plan_history import AssetRef
 from .exemption_results import ExemptionResult
-from .trigger_results import TriggerResult
+from .trigger_results import TriggerResult, TriggerRow
 
 
 @dataclass(frozen=True)
@@ -22,6 +22,20 @@ class TemplateRef:
 class ReadinessRow:
     position: int
     item: ReviewedItem
+    state: str | None = None
+    last_number: int | None = None
+    values: tuple[tuple[str, object], ...] = ()
+    missing: tuple[str, ...] = ()
+    external: tuple[str, ...] = ()
+
+
+def maintenance_row(position: int, trigger: TriggerRow) -> ReadinessRow:
+    if trigger.item.status != Status.APPLICABLE:
+        return ReadinessRow(position, trigger.item)
+    return ReadinessRow(
+        position, trigger.item, trigger.state, trigger.last.number if trigger.last else None,
+        trigger.values, trigger.missing, trigger.external,
+    )
 
 
 @dataclass(frozen=True)
@@ -41,6 +55,11 @@ class ReadinessReport:
     rows: tuple[ReadinessRow, ...] = ()
     maintenance_counts: Counts | None = None
     operator_counts: Counts | None = None
+    pending_ids: tuple[int, ...] = ()
+    configuration_ids: tuple[int, ...] = ()
+    reconfirm_ids: tuple[int, ...] = ()
+    incomplete_ids: tuple[int, ...] = ()
+    external: tuple[tuple[int, str], ...] = ()
 
 
 def _counts(items: tuple[ReviewedItem, ...]) -> Counts:
@@ -66,10 +85,21 @@ def summarize_plan(
     current = {r.template_id: r.current_number for r in draft.replacements}
     templates = tuple(TemplateRef(t.template_id, t.number, current.get(t.template_id, t.number))
                       for t in draft.templates)
-    rows = tuple(ReadinessRow(pos, by_id[pk]) for pos, pk in enumerate(order, 1))
+    configured = {t.item.plan_item_id: t for t in triggers.items}
+    rows = tuple(
+        maintenance_row(pos, configured[pk]) if pk in configured else ReadinessRow(pos, by_id[pk])
+        for pos, pk in enumerate(order, 1)
+    )
+    pending = tuple(pk for pk in order if by_id[pk].status == Status.PENDING)
+    gaps = tuple(r.item.plan_item_id for r in rows if r.state in ("empty", "partial", "reconfirm_required"))
+    incomplete = set(pending) | set(gaps)
     return ReadinessReport(
         asset=triggers.asset, state="仍需补录", draft_number=draft.summary.number,
         review_number=triggers.review_number, config_number=triggers.number, exemption_number=exemption.number,
         catalog_id=draft.summary.catalog_id, round_no=draft.summary.round_no, templates=templates, rows=rows,
+        pending_ids=pending, configuration_ids=gaps,
+        reconfirm_ids=tuple(r.item.plan_item_id for r in rows if r.state == "reconfirm_required"),
+        incomplete_ids=tuple(pk for pk in order if pk in incomplete),
+        external=tuple(dict.fromkeys((r.item.plan_item_id, key) for r in rows for key in r.external)),
         maintenance_counts=_counts(maintenance), operator_counts=_counts(triggers.operator),
     )
