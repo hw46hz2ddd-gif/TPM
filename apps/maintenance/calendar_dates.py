@@ -1,7 +1,7 @@
 """Local dates for one candidate. The original due instant never changes."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .calendar_coverage import Coverage, Day
@@ -28,3 +28,26 @@ def locate(coverage: Coverage, first_due: datetime | None) -> FirstDay:
         return FirstDay(first_due, None, None, None, "无法可靠换算首期时点，请核对时区及日期范围")
     day = coverage.at(local.date())
     return FirstDay(first_due, local, day, (local.date() - first_due.date()).days)
+
+
+@dataclass(frozen=True)
+class WorkdayHint:
+    target: Day | None
+    rest: tuple[Day, ...]
+    blocked: Day | None = None
+    reason: str = ""
+
+
+def next_workday(coverage: Coverage, first: FirstDay) -> WorkdayHint | None:
+    day = first.day
+    if day is None or day.work is not False:
+        return None
+    rest = []
+    while day.work is False:
+        rest.append(day)
+        if day.day == coverage.data.header.end:
+            return WorkdayHint(None, tuple(rest), reason="请补充后续覆盖")
+        day = coverage.at(day.day + timedelta(days=1))
+        if day.work is None:
+            return WorkdayHint(None, tuple(rest), day, "无法确定下一工作日，请补正中间日期记录")
+    return WorkdayHint(day, tuple(rest))

@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from django.test import SimpleTestCase
 
 from apps.maintenance.calendar_coverage import summarize
-from apps.maintenance.calendar_dates import locate
+from apps.maintenance.calendar_dates import locate, next_workday
 from apps.maintenance.calendar_input import DayRow, prepare
 from apps.maintenance.tests.calendar_fixtures import jan, sample
 
@@ -47,3 +47,42 @@ class DateTests(SimpleTestCase):
                 result = locate(days, stamp)
                 self.assertEqual(result.original, stamp)
                 self.assertTrue(result.local is None and result.day is None and result.reason)
+
+
+class WorkdayTests(SimpleTestCase):
+    def hint(self, days, n=8):
+        first = locate(days, datetime(2027, 1, n, 8, tzinfo=UTC))
+        return next_workday(days, first)
+
+    def test_first_workday_only(self):
+        one = self.hint(calendar())
+        self.assertEqual((one.target.day, one.target.positions), (jan(9), (2,)))
+        self.assertIsNone(self.hint(calendar(), 9))
+        self.assertIsNone(self.hint(calendar(), 10))
+        self.assertIsNone(self.hint(calendar(), 11))
+        self.assertIsNone(self.hint(calendar(), 13))
+        days = calendar(rows=[DayRow(jan(d), d >= 10, False) for d in (8, 9, 10, 11)])
+        hint = self.hint(days)
+        self.assertEqual(tuple(d.day for d in hint.rest), (jan(8), jan(9)))
+        self.assertEqual(hint.target.day, jan(10))
+
+    def test_stop_at_first_obstacle(self):
+        day = DayRow(jan(9), True, False)
+        for expected, middle in (("missing", []), ("conflict", [day, replace(day, work=False)]),
+                                 ("insufficient", [replace(day, adjusted=True)]), ("duplicate", [day, day])):
+            with self.subTest(expected=expected):
+                rows = [DayRow(jan(8), False, False), *middle, DayRow(jan(10), True, False)]
+                hint = self.hint(calendar(rows=rows))
+                self.assertIsNone(hint.target)
+                self.assertEqual((hint.blocked.state, hint.blocked.day), (expected, jan(9)))
+                self.assertTrue(hint.reason)
+
+    def test_end_of_coverage(self):
+        outside = self.hint(calendar(end=jan(8)))
+        self.assertIsNone(outside.target)
+        self.assertEqual(outside.reason, "请补充后续覆盖")
+        last = calendar(start=date.max, end=date.max, zone="UTC", rows=[DayRow(date.max, False, False)])
+        first = locate(last, datetime.max.replace(tzinfo=UTC))
+        maximum = next_workday(last, first)
+        self.assertIsNone(maximum.target)
+        self.assertEqual(maximum.reason, outside.reason)
