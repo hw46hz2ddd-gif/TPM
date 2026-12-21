@@ -78,7 +78,7 @@ def test_repeated_location(self): self.assertEqual(duplicate.related, (1, 2))
 
 **Interfaces** 消费 `PreparedRow`。导出 `resolve_assets(rows: tuple[PreparedRow, ...]) -> tuple[Ownership, ...]`，每个 `Ownership(row, asset, issues)` 保持输入次序，`asset` 取现有 `asset_plan_selection.AssetRef | None`。
 
-- [ ] 1. 建 A、B、001、1。覆盖大小写、数字误传、旧号复用、未知号、非法或互相矛盾的 UUID、非法旧号标记、存储键损坏。给同坐标的 A、A、B 及同设备不同任务。额外测命中号与外部旧 UUID 不符时不会附带设备名称或稿号。再以相同设备号、不同行号比较 1 行与 40 行的查询数。
+- [x] 1. 建 A、B、001、1。覆盖大小写、数字误传、旧号复用、未知号、非法或互相矛盾的 UUID、非法旧号标记、存储键损坏。给同坐标的 A、A、B 及同设备不同任务。额外测命中号与外部旧 UUID 不符时不会附带设备名称或稿号。再以相同设备号、不同行号比较 1 行与 40 行的查询数。
 
 ```python
 def test_distinct_codes(self): self.assertEqual([x.asset.asset_code for x in hits], ["001", "1"])
@@ -87,10 +87,10 @@ def test_late_conflict(self): self.assertEqual([x.asset for x in same_location],
 def test_lookup_once(self): self.assertEqual(q40, q1)
 ```
 
-- [ ] 2. 运行 `run_legacy_tests "$MT.test_legacy_assets"`，预期缺少 `resolve_assets`。
-- [ ] 3. 按去重后的 `asset_code_key__in` 批量查 `Asset`，校验显示号与存储键，UUID 只作交叉核验。区分 `asset_missing, asset_unknown, asset_former, asset_conflict, asset_inconsistent` 和仅按当前号的 `current_code_only`。整组检查同坐标上相互矛盾的明确设备或任务编号及 UUID，先标 `source_conflict` 再确定最终归属。不得按名称、旧号、UUID 猜设备。
-- [ ] 4. 运行 `run_legacy_tests "$MT.test_legacy_assets" "$MT.test_legacy_rows"`，全部通过。
-- [ ] 5. 提交 `Resolve current asset codes and isolate conflicting source rows`。
+- [x] 2. 运行 `run_legacy_tests "$MT.test_legacy_assets"`，预期缺少 `resolve_assets`。
+- [x] 3. 按去重后的 `asset_code_key__in` 批量查 `Asset`，校验显示号与存储键，UUID 只作交叉核验。区分 `asset_missing, asset_unknown, asset_former, asset_conflict, asset_inconsistent` 和仅按当前号的 `current_code_only`。整组检查同坐标上相互矛盾的明确设备或任务编号及 UUID，先标 `source_conflict` 再确定最终归属。不得按名称、旧号、UUID 猜设备。
+- [x] 4. 运行 `run_legacy_tests "$MT.test_legacy_assets" "$MT.test_legacy_rows"`，全部通过。
+- [x] 5. 提交 `Resolve current asset codes and isolate conflicting source rows`。
 
 ### Task 3: 核实指定目录、候选及允许对照的范围（L03–L05、F2）
 
