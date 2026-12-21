@@ -42,6 +42,14 @@ class DecisionTests(SimulationFixture, TestCase):
         self.assertEqual((saved.actor_id, saved.note), (self.actor.pk, "请订正 O01 的班次依据"))
         self.assertEqual(self.error_code(self.decide_round), "simulation_conflict")
 
+    def test_decision_actor_must_have_an_integer_key(self):
+        for pk in (True, str(self.actor.pk), float(self.actor.pk), 2**63, 0, -1):
+            with self.subTest(pk=pk), transaction.atomic():
+                self.peer.pk = pk
+                self.assertEqual(self.error_code(self.decide_round), "invalid_actor")
+                self.assertFalse(PlanReviewDecision.objects.exists())
+                transaction.set_rollback(True)
+
     def test_wrong_key(self):
         other = self.make_asset("B")
         self.save(self.choice, asset_id=other.pk)

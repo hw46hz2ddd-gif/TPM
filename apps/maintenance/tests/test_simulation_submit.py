@@ -72,6 +72,11 @@ class SubmitTests(SimulationFixture, TestCase):
         for actor in (users(), deleted, self.actor, None):
             self.assertEqual(self.error_code(self.send, actor=actor), "invalid_actor")
 
+    def test_submission_actor_cannot_alias_another_account(self):
+        self.peer.pk = str(self.actor.pk)
+        self.assertEqual(self.error_code(self.send, actor=self.peer), "invalid_actor")
+        self.assertFalse(PlanReviewRound.objects.exists())
+
     def test_submit_rollback(self):
         with patch.object(PlanReviewCounter._writer, "bulk_create", side_effect=DatabaseError), self.assertRaises(DatabaseError):
             self.send()

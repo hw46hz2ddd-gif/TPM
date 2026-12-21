@@ -29,11 +29,13 @@ class RoundReceipt:
     scope: str = SCOPE
 
 
-def lock_actor(actor: AbstractBaseUser) -> None:
+def lock_actor(actor: AbstractBaseUser) -> int:
     _check_actor(actor)
     users = get_user_model().objects.select_for_update(no_key=True)
-    if not users.filter(pk=actor.pk, is_active=True).exists():
+    pk = actor.pk
+    if not _pk(pk) or not users.filter(pk=pk, is_active=True).exists():
         raise ValidationError("请使用已保存且启用的账号。", code="invalid_actor", params={"path": "actor"})
+    return pk
 
 
 def _number(value, *, minimum=1, maximum=2**31):
@@ -97,7 +99,7 @@ def submit_plan_review(asset_id: UUID, *, expected: SubmissionVersion, actor: Ab
     require_unlocked(chain)
     number = next_number(chain.head)
     _lock_sources((), current)
-    lock_actor(actor)
+    actor_id = lock_actor(actor)
     candidate = capture_candidate(asset_id)
     prepared = evaluate(asset_id, chain, candidate)
     if prepared.expected != expected or candidate.snapshot is None:
@@ -106,7 +108,7 @@ def submit_plan_review(asset_id: UUID, *, expected: SubmissionVersion, actor: Ab
     payload, digest = pack(candidate.snapshot)
     row, = PlanReviewRound._writer.bulk_create([PlanReviewRound(
         plan=plan, version=current, asset_uuid=asset_id, draft_number=current.number, number=number,
-        state="pending", submitted_by=actor, payload=payload, digest=digest,
+        state="pending", submitted_by_id=actor_id, payload=payload, digest=digest,
     )])
     _require_order(row.submitted_at, current.created_at,
                    chain.latest.decision.decided_at if chain.latest else current.created_at)
@@ -147,7 +149,7 @@ def decide_plan_review(
     sources = PlanItem.objects.filter(version_id__in=(current.pk, row.version_id)).values(
         "template_item__version__template_id")
     list(MaintenanceTemplate.objects.select_for_update().filter(pk__in=sources).order_by("pk").values_list("pk"))
-    lock_actor(actor)
+    actor_id = lock_actor(actor)
     try:
         snapshot = checked_snapshot(row)
     except ValidationError:
@@ -155,7 +157,7 @@ def decide_plan_review(
     if action == "checked" and (snapshot is None or not _unchanged(asset_id, snapshot)):
         raise ValidationError("送审依据变化或损坏，请说明理由后退回。", code="simulation_return_only")
     decision, = PlanReviewDecision._writer.bulk_create([PlanReviewDecision(
-        round=row, asset_uuid=asset_id, number=row.number, actor=actor, action=action, note=note.strip(),
+        round=row, asset_uuid=asset_id, number=row.number, actor_id=actor_id, action=action, note=note.strip(),
     )])
     _require_order(decision.decided_at, row.submitted_at)
     _finish(row, action)
