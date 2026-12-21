@@ -49,6 +49,8 @@ class ExemptionView:
 
 
 def exemption_view(result: ExemptionResult) -> ExemptionView:
+    if result.state == "damaged":
+        return ExemptionView(None, result.state)
     previous = result.latest.number if result.latest else None
     if not result.can_record:
         state = "obsolete" if result.state == "reconfirm_required" else result.state
@@ -57,6 +59,14 @@ def exemption_view(result: ExemptionResult) -> ExemptionView:
         return ExemptionView(True, result.state, reason=result.current.reason, reference=result.current.reference)
     action = "reconfirm" if result.state == "reconfirm_required" else "record"
     return ExemptionView(True, result.state, action=action, history_number=previous)
+
+
+@dataclass(frozen=True)
+class Problem:
+    area: str
+    code: str
+    number: int | None = None
+    position: int | None = None
 
 
 @dataclass(frozen=True)
@@ -79,6 +89,7 @@ class ReadinessReport:
     rows: tuple[ReadinessRow, ...] = ()
     maintenance_counts: Counts | None = None
     operator_counts: Counts | None = None
+    problems: tuple[Problem, ...] = ()
     pending_ids: tuple[int, ...] = ()
     configuration_ids: tuple[int, ...] = ()
     reconfirm_ids: tuple[int, ...] = ()
@@ -91,9 +102,23 @@ def _counts(items: tuple[ReviewedItem, ...]) -> Counts:
     return Counts(states.count(Status.PENDING), states.count(Status.APPLICABLE), states.count(Status.EXCLUDED))
 
 
-def summarize_plan(
+def _problems(
+    triggers: TriggerResult, exemption: ExemptionResult, rows: tuple[ReadinessRow, ...]
+) -> tuple[Problem, ...]:
+    issues = []
+    if "history_inconsistent" in triggers.blockers:
+        issues.append(Problem("configuration", "history_inconsistent"))
+    else:
+        issues.extend(Problem("configuration", "unverified", position=row.position)
+                      for row in rows if row.state == "unverified")
+    if exemption.state == "damaged":
+        issues.append(Problem("exemption", "damaged"))
+    return tuple(issues)
+
+
+def _ordered_rows(
     triggers: TriggerResult, exemption: ExemptionResult, order: tuple[int, ...]
-) -> ReadinessReport:
+) -> tuple[ReadinessRow, ...]:
     draft = triggers.draft
     maintenance = tuple(row.item for row in triggers.items)
     items = maintenance + triggers.operator
@@ -106,32 +131,47 @@ def summarize_plan(
             or exemption.operator_pending != tuple(i for i in triggers.operator if i.status == Status.PENDING)):
         raise ValidationError("本稿来源或判断不一致。", code="review_inconsistent")
 
-    current = {r.template_id: r.current_number for r in draft.replacements}
-    templates = tuple(TemplateRef(t.template_id, t.number, current.get(t.template_id, t.number))
-                      for t in draft.templates)
     configured = {t.item.plan_item_id: t for t in triggers.items}
-    rows = tuple(
+    return tuple(
         maintenance_row(pos, configured[pk]) if pk in configured else ReadinessRow(pos, by_id[pk])
         for pos, pk in enumerate(order, 1)
     )
-    pending = tuple(pk for pk in order if by_id[pk].status == Status.PENDING)
-    gaps = tuple(r.item.plan_item_id for r in rows if r.state in ("empty", "partial", "reconfirm_required"))
+
+
+def summarize_plan(
+    triggers: TriggerResult, exemption: ExemptionResult, order: tuple[int, ...]
+) -> ReadinessReport:
+    rows = _ordered_rows(triggers, exemption, order)
+    draft = triggers.draft
+    current = {r.template_id: r.current_number for r in draft.replacements}
+    templates = tuple(TemplateRef(t.template_id, t.number, current.get(t.template_id, t.number))
+                      for t in draft.templates)
+    problems = _problems(triggers, exemption, rows)
+    actionable = () if draft.replacements else rows
+    pending = tuple(r.item.plan_item_id for r in actionable if r.item.status == Status.PENDING)
+    gaps = tuple(r.item.plan_item_id for r in actionable if r.state in ("empty", "partial", "reconfirm_required"))
     incomplete = set(pending) | set(gaps)
-    m_counts = _counts(maintenance)
+    m_counts = _counts(tuple(t.item for t in triggers.items))
     o_counts = _counts(triggers.operator)
     reason = exemption_view(exemption)
     need = "plan" if m_counts.applicable else "pending" if m_counts.pending else "exemption"
-    maintenance_open = m_counts.pending or gaps or reason.action
+    maintenance_state = "仍需补录" if m_counts.pending or gaps or reason.action else "已齐"
+    state = "仍需补录" if incomplete or reason.action else "本阶段资料已齐"
+    if draft.replacements:
+        state = maintenance_state = "须重选"
+    if problems:
+        state = maintenance_state = "无法核实"
     operator = "待判断" if o_counts.pending else "判断已齐" if triggers.operator else "无点检项"
     return ReadinessReport(
         asset=triggers.asset, draft_number=draft.summary.number,
-        state="仍需补录" if maintenance_open or o_counts.pending else "本阶段资料已齐",
-        maintenance="仍需补录" if maintenance_open else "已齐", maintenance_basis=need, exemption=reason,
+        state=state, maintenance=maintenance_state, maintenance_basis=need, exemption=reason, problems=problems,
         operator=operator, operator_note="点检执行配置尚未交付" if o_counts.applicable else "",
-        review_number=triggers.review_number, config_number=triggers.number, exemption_number=exemption.number,
+        review_number=triggers.review_number,
+        config_number=None if "history_inconsistent" in triggers.blockers else triggers.number,
+        exemption_number=None if exemption.state == "damaged" else exemption.number,
         catalog_id=draft.summary.catalog_id, round_no=draft.summary.round_no, templates=templates, rows=rows,
         pending_ids=pending, configuration_ids=gaps,
-        reconfirm_ids=tuple(r.item.plan_item_id for r in rows if r.state == "reconfirm_required"),
+        reconfirm_ids=tuple(r.item.plan_item_id for r in actionable if r.state == "reconfirm_required"),
         incomplete_ids=tuple(pk for pk in order if pk in incomplete),
         external=tuple(dict.fromkeys((r.item.plan_item_id, key) for r in rows for key in r.external)),
         maintenance_counts=m_counts, operator_counts=o_counts,
