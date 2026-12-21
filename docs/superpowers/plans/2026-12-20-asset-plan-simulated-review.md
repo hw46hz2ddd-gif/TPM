@@ -175,8 +175,8 @@ def test_damaged_prior(self): self.assertEqual((same_source.expected, changed_so
 
 **Interfaces:** `submit_plan_review(asset_id: UUID, *, expected: SubmissionVersion, actor: AbstractBaseUser) -> RoundReceipt`，`RoundReceipt(key: RoundKey, state: str, external_count: int | None, scope: str)`。`lock_actor(actor: AbstractBaseUser) -> None` 重用 `catalog_versions._check_actor` 后锁定数据库中的启用账号。
 
-- [ ] 1. 用任务 5 的 `expected` 首送，逐一改变设备展示值、稿、复核、维护、点检、豁免、目录批准、模板和轮次后重放，含嵌套布尔号冒充 1。验证无稿或不齐时不能伪造版本送审、同轮重复、未保存/删除/停用账号、第二设备仍可编辑、末号耗尽、插入轮次后计数失败回滚。
-- [ ] 2. 用 `tests.catalog_fixtures.race/while_locked` 和独立 PostgreSQL 连接测试双送审，以及送审分别和五个编辑入口、换版、停用账号的先后次序。仅标记需要 PostgreSQL 的测试，SQLite 仍运行普通业务测试。每个方向使用新设备或独立测试，先让竞争操作具备单独成功条件。保存先提交则过期送审失败，送审先提交则编辑被锁，模板仍可换版，账号仍可随后停用。
+- [x] 1. 用任务 5 的 `expected` 首送，逐一改变设备展示值、稿、复核、维护、点检、豁免、目录批准、模板和轮次后重放，含嵌套布尔号冒充 1。验证无稿或不齐时不能伪造版本送审、同轮重复、未保存/删除/停用账号、第二设备仍可编辑、末号耗尽、插入轮次后计数失败回滚。
+- [x] 2. 用 `tests.catalog_fixtures.race/while_locked` 和独立 PostgreSQL 连接测试双送审，以及送审分别和五个编辑入口、换版、停用账号的先后次序。仅标记需要 PostgreSQL 的测试，SQLite 仍运行普通业务测试。每个方向使用新设备或独立测试，先让竞争操作具备单独成功条件。保存先提交则过期送审失败，送审先提交则编辑被锁，模板仍可换版，账号仍可随后停用。
 
 ```python
 def test_submit(self): self.assertEqual((receipt.key.number, receipt.state, receipt.external_count), (1, "pending", 4))
@@ -188,11 +188,11 @@ def test_editor_waits(self): self.assertEqual(exc.code, "simulation_locked")
 def test_disable_first(self): self.assertEqual(exc.code, "invalid_actor")
 ```
 
-- [ ] 3. 运行 `sim_tests submit` 和文末 `pg_sim_tests write_races`，预期缺少送审函数。以下 PostgreSQL 命令都须先按文末启动并核实私有实例，结束或中断时单独停机。
-- [ ] 4. 使用 `transaction.atomic`，按 `_lock_asset`、`AssetPlan.objects.select_for_update()`、`read_chain`、`_lock_sources((), current)`、`lock_actor` 顺序。核对最新稿及其全部模板，拒绝损坏链和重复待审。严格检查嵌套版本类型和范围，锁内重新 `capture_candidate/evaluate`。不一致报 `simulation_conflict`，版本本身非法报 `invalid_simulation_version`，业务阻断返回具体原因和刷新提示。
-- [ ] 5. 只用锁内证据 `pack`，保存 `pending` 轮次，初次插入计数，否则按旧号条件更新恰好一行，失败整笔回滚。同一事务内不另开只读快照。不可吞掉数据库错误或重试写操作。
-- [ ] 6. 运行 `sim_tests submit preparation edits` 和 `pg_sim_tests submit write_races`。全部通过，真实竞争用例无跳过。
-- [ ] 7. 提交 `Submit one verified plan snapshot under the asset lock`。
+- [x] 3. 运行 `sim_tests submit` 和文末 `pg_sim_tests write_races`，预期缺少送审函数。以下 PostgreSQL 命令都须先按文末启动并核实私有实例，结束或中断时单独停机。
+- [x] 4. 使用 `transaction.atomic`，按 `_lock_asset`、`AssetPlan.objects.select_for_update()`、`read_chain`、`_lock_sources((), current)`、`lock_actor` 顺序。核对最新稿及其全部模板，拒绝损坏链和重复待审。严格检查嵌套版本类型和范围，锁内重新 `capture_candidate/evaluate`。不一致报 `simulation_conflict`，版本本身非法报 `invalid_simulation_version`，业务阻断返回具体原因和刷新提示。
+- [x] 5. 只用锁内证据 `pack`，保存 `pending` 轮次，初次插入计数，否则按旧号条件更新恰好一行，失败整笔回滚。同一事务内不另开只读快照。不可吞掉数据库错误或重试写操作。
+- [x] 6. 运行 `sim_tests submit preparation edits` 和 `pg_sim_tests submit write_races`。全部通过，真实竞争用例无跳过。
+- [x] 7. 提交 `Submit one verified plan snapshot under the asset lock`。
 
 ### Task 7: 退回或核对完成，解锁后修订重送（S05–S12、F2–F4）
 
