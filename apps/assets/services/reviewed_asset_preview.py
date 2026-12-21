@@ -10,7 +10,7 @@ from apps.assets.services.preview_format import (
     PREVIEW_IDENTIFIER,
 )
 from apps.assets.services.reviewed_asset_preflight import ReviewedAssetPreflight
-from apps.assets.services.source_remediation import _safe_value
+from apps.assets.services.source_remediation import _append_row, _safe_value
 
 FULL_APPROVAL_HEADERS = (
     "规范化 ID",
@@ -46,8 +46,7 @@ def _append_literal_row(sheet, values, *, allow_oversized_marker: bool = False) 
             digest = hashlib.sha256(safe_value.encode("utf-8")).hexdigest()
             safe_value = f"[超长文本未写入：{len(safe_value)} 字符；SHA-256: {digest}]"
         safe_values.append(safe_value)
-    safe_values = tuple(safe_values)
-    sheet.append(safe_values)
+    _append_row(sheet, safe_values)
 
 
 def _literal_scalar(value):

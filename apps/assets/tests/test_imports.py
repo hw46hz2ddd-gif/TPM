@@ -203,6 +203,18 @@ class AssetWorkbookImportTests(TestCase):
         batch = import_asset_workbook(buffer, filename="preview.xlsx")
         self.assertEqual(batch.imported_count, 1)
 
+    def test_excel_errors_in_required_and_optional_cells_block_the_whole_batch(self):
+        bad = ("P-101", "Pump", "M", "Bay", 2024, "#N/A", "L", "P", "#REF!")
+        batch = import_asset_workbook(
+            upload(xlsx_bytes(rows=(VALID_ROW, bad))), filename="assets.xlsx"
+        )
+        self.assertEqual(batch.status, AssetImportBatch.Status.FAILED)
+        self.assertFalse(Asset.objects.exists())
+        self.assertCountEqual(
+            batch.issues.values_list("row_number", "field_name", "original_value"),
+            [(3, "owner_name", "#N/A"), (3, "manufacturer", "#REF!")],
+        )
+
     def test_public_commissioning_year_parser_preserves_import_semantics(self):
         self.assertEqual(parse_commissioning_year(2024), 2024)
         self.assertEqual(parse_commissioning_year(" 2024 "), 2024)

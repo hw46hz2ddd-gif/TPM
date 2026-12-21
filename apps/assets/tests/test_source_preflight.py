@@ -1,4 +1,5 @@
 import io
+import zipfile
 
 from django.test import TestCase
 from openpyxl import Workbook
@@ -54,6 +55,56 @@ def source_workbook_bytes():
 
 
 class SourceAssetWorkbookPreflightTests(TestCase):
+    def test_error_in_optional_source_header_is_not_silently_dropped(self):
+        workbook = Workbook()
+        workbook.active.title = "MD_Equipment"
+        workbook.active.append(SOURCE_HEADERS)
+        workbook.active["E1"] = "#N/A"
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        workbook.close()
+        with self.assertRaisesRegex(imports.InvalidWorkbook, "MD_Equipment!E1"):
+            imports.preflight_source_asset_workbook(buffer, filename="source.xlsx")
+
+    def test_source_formula_cache_blocks_excel_errors_but_never_replaces_the_formula(self):
+        # openpyxl writes no cached result for a formula. Supply Excel's saved
+        # result alongside the formula in the synthetic worksheet XML.
+        def with_cache(cell_xml):
+            output = io.BytesIO()
+            with (
+                zipfile.ZipFile(io.BytesIO(source_workbook_bytes())) as original,
+                zipfile.ZipFile(output, "w") as copy,
+            ):
+                for item in original.infolist():
+                    content = original.read(item)
+                    if item.filename == "xl/worksheets/sheet2.xml":
+                        start = content.index(b'<c r="C5"')
+                        end = content.index(b"</c>", start) + len(b"</c>")
+                        content = content[:start] + cell_xml + content[end:]
+                    copy.writestr(item, content)
+            return output
+
+        valid = with_cache(b'<c r="C5" t="n"><f>1+1</f><v>2</v></c>')
+        result = imports.preflight_source_asset_workbook(valid, filename="source.xlsx")
+        self.assertEqual(result.candidates[-1].asset_name, "=1+1")
+
+        invalid = with_cache(b'<c r="C5" t="e"><f>1/0</f><v>#DIV/0!</v></c>')
+        with self.assertRaisesRegex(imports.InvalidWorkbook, "MD_Equipment!C5") as raised:
+            imports.preflight_source_asset_workbook(invalid, filename="source.xlsx")
+        self.assertEqual(raised.exception.issue.original_value, "#DIV/0!")
+
+    def test_excel_error_is_not_projected_as_a_source_candidate(self):
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "MD_Equipment"
+        sheet.append(SOURCE_HEADERS)
+        sheet.append(("A-1", None, "#REF!"))
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        workbook.close()
+        with self.assertRaisesRegex(imports.InvalidWorkbook, "C2"):
+            imports.preflight_source_asset_workbook(buffer, filename="source.xlsx")
+
     def test_exposes_source_candidates_without_changing_preflight_counts(self):
         result = imports.preflight_source_asset_workbook(
             io.BytesIO(source_workbook_bytes()),

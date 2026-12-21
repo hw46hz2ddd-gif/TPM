@@ -3,6 +3,7 @@ import io
 import logging
 import math
 import re
+from contextlib import closing
 from dataclasses import dataclass
 from typing import BinaryIO
 
@@ -169,11 +170,21 @@ def _source_cell_value(row, column_index: int | None) -> object:
     return cell.value if cell is not None else None
 
 
-def _read_workbook(uploaded_file: BinaryIO, filename: str):
+def _read_workbook(uploaded_file: BinaryIO, filename: str, *, data_only: bool = False):
     try:
-        return open_xlsx_workbook(uploaded_file, filename=filename)
+        return open_xlsx_workbook(uploaded_file, filename=filename, data_only=data_only)
     except WorkbookReadError as exc:
         raise InvalidWorkbook(exc.reason, original_value=exc.original_value) from exc
+
+
+def _check_source_cell(cell, formula_cells: set[str]) -> None:
+    if cell.data_type == "e":
+        raise InvalidWorkbook(
+            f"MD_Equipment!{cell.coordinate} 包含 Excel 错误值，请修正后重试。",
+            original_value=str(cell.value),
+        )
+    if cell.data_type == "f":
+        formula_cells.add(cell.coordinate)
 
 
 def parse_commissioning_year(value: object) -> int | None:
@@ -207,8 +218,10 @@ def preflight_source_asset_workbook(
             raise InvalidWorkbook("MD_Equipment 工作表缺少表头。", original_value=filename)
 
         columns: dict[str, int] = {}
+        formula_cells: set[str] = set()
         required_headers = ("Asset ID", "Criticality", "Department/Owner")
         for column_index, cell in enumerate(header_row):
+            _check_source_cell(cell, formula_cells)
             if _is_blank(cell.value):
                 continue
             header = str(cell.value).strip()
@@ -229,6 +242,11 @@ def preflight_source_asset_workbook(
         for row_number, row in enumerate(sheet.iter_rows(min_row=2), start=2):
             if all(_is_blank(cell.value) for cell in row):
                 continue
+            for field in SOURCE_ASSET_HEADERS:
+                if field in columns:
+                    cell = _cell_at(row, columns[field])
+                    if cell is not None:
+                        _check_source_cell(cell, formula_cells)
             source_row_count += 1
             asset_value = _source_cell_value(row, columns["Asset ID"])
             owner_value = _source_cell_value(row, columns["Department/Owner"])
@@ -259,6 +277,17 @@ def preflight_source_asset_workbook(
                     asset_model_mark=_source_cell_value(row, columns.get("Asset Model Mark")),
                 )
             )
+
+        # The formula-visible view hides cached Excel errors. Never use cached
+        # results as source evidence or evaluate the formulas ourselves.
+        if formula_cells:
+            with closing(_read_workbook(uploaded_file, filename, data_only=True)) as cached:
+                cached_sheet = cached["MD_Equipment"]
+                cached_sheet.reset_dimensions()
+                for row in cached_sheet.iter_rows():
+                    for cell in row:
+                        if cell.data_type == "e" and cell.coordinate in formula_cells:
+                            _check_source_cell(cell, formula_cells)
 
         rows_by_asset_id: dict[str, list[SourceAssetCandidate]] = {}
         for candidate in candidates:
@@ -328,7 +357,6 @@ def preflight_source_asset_workbook(
 def _parse_sheet(workbook) -> tuple[list[dict], list[ImportIssue]]:
     if not workbook.worksheets:
         return [], [_issue(None, "file", "", "工作簿中没有工作表。")]
-
     if is_review_preview(workbook):
         return [], [_issue(
             None, "file", workbook.worksheets[0].title,
@@ -384,6 +412,10 @@ def _parse_sheet(workbook) -> tuple[list[dict], list[ImportIssue]]:
             if cell is not None and cell.data_type == "f":
                 row_issues.append(
                     _issue(row_number, field_name, cell.value, "不接受公式单元格，请填写静态值。")
+                )
+            elif cell is not None and cell.data_type == "e":
+                row_issues.append(
+                    _issue(row_number, field_name, cell.value, "请修正 Excel 错误值后重新上传。")
                 )
         if row_issues:
             issues.extend(row_issues)

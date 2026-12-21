@@ -81,12 +81,23 @@ def _joined_values(values) -> str:
 
 
 def _append_row(sheet, values):
+    from openpyxl.cell import Cell
+
     values = tuple(values)
     if any(isinstance(value, str) and len(value) > 32_767 for value in values):
         raise InvalidWorkbook(
             "整改工作簿单元格文本超过 Excel 32,767 字符上限，无法完整保留源值。"
         )
-    sheet.append(values)
+    # openpyxl otherwise infers an Excel error for literal text such as "#N/A".
+    cells = []
+    for value in values:
+        if isinstance(value, str):
+            cell = Cell(sheet, value=value)
+            cell.data_type = "s"
+            cells.append(cell)
+        else:
+            cells.append(value)
+    sheet.append(cells)
 
 
 def _summary_rows(preflight: SourceAssetPreflight, filename: str):

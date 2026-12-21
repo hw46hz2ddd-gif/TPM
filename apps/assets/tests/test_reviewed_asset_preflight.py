@@ -180,6 +180,37 @@ class ReviewedAssetPreflightTests(TestCase):
             reviewed_filename="reviewed.xlsx",
         )
 
+    def test_source_error_code_as_text_survives_remediation(self):
+        def set_text(workbook):
+            cell = workbook["MD_Equipment"]["E5"]
+            cell.value = "#N/A"
+            cell.data_type = "s"
+
+        source = edit_workbook(source_workbook_bytes(), set_text)
+        pristine = build_source_asset_remediation_workbook(io.BytesIO(source), filename="source.xlsx")
+        workbook = load_workbook(io.BytesIO(pristine))
+        self.addCleanup(workbook.close)
+        cell = workbook[CONFIRMATION_SHEET]["I3"]
+        self.assertEqual((cell.value, cell.data_type), ("#N/A", "s"))
+        self.assertTrue(self.preflight(pristine, approved_copy(pristine)).ready_for_import_preview)
+
+    def test_approved_error_code_as_text_survives_preview(self):
+        from apps.assets.services.reviewed_asset_preview import build_reviewed_asset_import_preview
+
+        def set_text(workbook):
+            cell = workbook[CONFIRMATION_SHEET]["U2"]
+            cell.value = "#N/A"
+            cell.data_type = "s"
+
+        pristine = remediation_workbook_bytes()
+        result = self.preflight(pristine, edit_workbook(approved_copy(pristine), set_text))
+        self.assertTrue(result.ready_for_import_preview)
+        workbook = load_workbook(io.BytesIO(build_reviewed_asset_import_preview(result)))
+        self.addCleanup(workbook.close)
+        for cell in (workbook["导入预览"]["I2"], workbook["完整批准资产"]["H2"]):
+            with self.subTest(sheet=cell.parent.title):
+                self.assertEqual((cell.value, cell.data_type), ("#N/A", "s"))
+
     def test_matching_pair_returns_hashes_stable_rows_and_zero_queries(self):
         # Removing hashes, changing source order, mutating results, or touching ORM breaks this contract.
         pristine = remediation_workbook_bytes()
@@ -522,6 +553,40 @@ class ReviewedAssetPreflightTests(TestCase):
         accepted = self.preflight(pristine, approved_copy(pristine, static_rows))
         self.assertTrue(accepted.ready_for_import_preview)
         self.assertEqual(accepted.approvals[1].description, "'=1+1")
+
+    def test_excel_errors_block_approval_and_cannot_justify_a_missing_serial(self):
+        pristine = remediation_workbook_bytes()
+        rows = default_approval_rows()
+        rows[0]["批准_个人责任人"] = "#N/A"
+        rows[1]["批准_序列号"] = ""
+        rows[1]["审核备注"] = "#REF!"
+        result = self.preflight(pristine, approved_copy(pristine, rows))
+
+        self.assertFalse(result.ready_for_import_preview)
+        self.assertEqual(result.accepted_exceptions, ())
+        locations = {(issue.row_number, issue.field_name) for issue in result.issues}
+        self.assertIn((2, "批准_个人责任人"), locations)
+        self.assertIn((3, "审核备注"), locations)
+        self.assertIn((3, "批准_序列号"), locations)
+
+    def test_excel_error_in_the_summary_is_not_ignored(self):
+        pristine = remediation_workbook_bytes()
+        changed = edit_workbook(
+            approved_copy(pristine), lambda book: book["说明与摘要"].cell(2, 2, "#DIV/0!")
+        )
+        with self.assertRaisesRegex(InvalidWorkbook, "B2"):
+            self.preflight(pristine, changed)
+
+    def test_extra_confirmation_column_data_or_formula_is_rejected(self):
+        pristine = remediation_workbook_bytes()
+        reviewed = approved_copy(pristine)
+        for value in ("=1+1", "extra"):
+            with self.subTest(value=value):
+                changed = edit_workbook(
+                    reviewed, lambda book: book[CONFIRMATION_SHEET].cell(2, 32, value)
+                )
+                with self.assertRaisesRegex(InvalidWorkbook, "AF2"):
+                    self.preflight(pristine, changed)
 
     def test_accepted_serial_exception_is_counted_and_does_not_invent_a_value(self):
         pristine = remediation_workbook_bytes()

@@ -94,6 +94,7 @@ class ReviewedAssetPreflight:
 
 
 _EXPECTED_SHEETS = [SUMMARY_SHEET, CONFIRMATION_SHEET, DUPLICATE_SHEET]
+_APPROVAL_START = len(CONFIRMATION_HEADERS) - len(APPROVAL_HEADERS)
 _APPROVAL_FIELDS = {
     "批准_Asset ID": "asset_code",
     "批准_父资产 ID": "parent_asset_code",
@@ -380,7 +381,7 @@ _CURRENT_MODEL_TEXT = (
 
 def _approval_issues(
     approvals: tuple[ReviewedAssetApproval, ...],
-    formula_fields: set[tuple[int, str]],
+    invalid_cells: set[tuple[int, str]],
 ) -> tuple[list[ReviewedAssetIssue], list[ReviewedAssetException]]:
     issues = []
     accepted_exceptions = []
@@ -474,7 +475,7 @@ def _approval_issues(
         note_is_static = bool(approval.review_note) and (
             approval.row_number,
             "审核备注",
-        ) not in formula_fields
+        ) not in invalid_cells
         if approval.is_duplicate and not note_is_static:
             issues.append(
                 ReviewedAssetIssue(
@@ -575,12 +576,12 @@ def _approval_issues(
     return issues, accepted_exceptions
 
 
-def _formula_issues(rows) -> tuple[list[ReviewedAssetIssue], set[tuple[int, str]]]:
+def _approval_cell_issues(rows) -> tuple[list[ReviewedAssetIssue], set[tuple[int, str]]]:
     if not rows:
         return [], set()
     headers = tuple(cell.value for cell in rows[0])
-    formula_issues = []
-    formula_fields = set()
+    issues = []
+    invalid_cells = set()
     for fallback_row_number, row in enumerate(rows[1:], start=2):
         row_number = _row_number(row, fallback_row_number)
         row_values = dict(zip(headers, (cell.value for cell in row)))
@@ -589,19 +590,21 @@ def _formula_issues(rows) -> tuple[list[ReviewedAssetIssue], set[tuple[int, str]
             if header not in _APPROVAL_FIELDS or column_index >= len(row):
                 continue
             cell = row[column_index]
-            if cell.data_type != "f":
+            if cell.data_type not in {"f", "e"}:
                 continue
-            formula_fields.add((row_number, header))
-            formula_issues.append(
+            invalid_cells.add((row_number, header))
+            issues.append(
                 ReviewedAssetIssue(
                     row_number,
                     asset_id,
                     header,
                     _text(cell.value),
-                    "批准字段和审核备注不接受公式单元格，请填写静态值。",
+                    "批准字段和审核备注不接受公式单元格，请填写静态值。"
+                    if cell.data_type == "f"
+                    else "批准字段和审核备注不接受 Excel 错误值，请修正后重试。",
                 )
             )
-    return formula_issues, formula_fields
+    return issues, invalid_cells
 
 
 def _contains_value(cell) -> bool:
@@ -620,23 +623,34 @@ def _validate_workbook_role(
 ) -> None:
     if getattr(workbook, "_external_links", ()):
         raise InvalidWorkbook("整改工作簿不接受外部链接。", original_value=filename)
-    for rows, sheet_name, allowed_formula_start in (
-        (summary_rows, SUMMARY_SHEET, None),
-        (confirmation_rows, CONFIRMATION_SHEET, None if is_pristine else 16),
-        (duplicate_rows, DUPLICATE_SHEET, None),
+    for rows, sheet_name in (
+        (summary_rows, SUMMARY_SHEET),
+        (confirmation_rows, CONFIRMATION_SHEET),
+        (duplicate_rows, DUPLICATE_SHEET),
     ):
-        for row in rows:
+        for row_index, row in enumerate(rows):
             for column_index, cell in enumerate(row):
-                if cell.data_type == "f" and (
-                    allowed_formula_start is None or column_index < allowed_formula_start
+                if sheet_name == CONFIRMATION_SHEET and column_index >= len(CONFIRMATION_HEADERS):
+                    if _contains_value(cell):
+                        raise InvalidWorkbook(
+                            f"{sheet_name}!{cell.coordinate} 超出资产确认表的列范围。",
+                            original_value=filename,
+                        )
+                    continue
+                # Report bad approval cells alongside other row issues.
+                if (
+                    sheet_name == CONFIRMATION_SHEET and not is_pristine
+                    and row_index > 0 and column_index >= _APPROVAL_START
                 ):
+                    continue
+                if cell.data_type in {"f", "e"}:
                     raise InvalidWorkbook(
-                        f"{sheet_name} 不接受公式单元格。",
+                        f"{sheet_name}!{cell.coordinate} 不接受公式或 Excel 错误值。",
                         original_value=filename,
                     )
     if is_pristine:
         for row in confirmation_rows[1:]:
-            if any(_contains_value(cell) for cell in row[16:]):
+            if any(_contains_value(cell) for cell in row[_APPROVAL_START:]):
                 raise InvalidWorkbook(
                     "原始整改表的批准字段和审核备注必须为空。",
                     original_value=filename,
@@ -727,8 +741,8 @@ def preflight_reviewed_asset_workbook(
                 pristine_confirmation,
                 reviewed_confirmation,
                 sheet_name=CONFIRMATION_SHEET,
-                headers=CONFIRMATION_HEADERS[:16],
-                column_count=16,
+                headers=CONFIRMATION_HEADERS[:_APPROVAL_START],
+                column_count=_APPROVAL_START,
             ),
             *_compare_evidence(
                 pristine_duplicates,
@@ -738,10 +752,10 @@ def preflight_reviewed_asset_workbook(
                 column_count=duplicate_column_count,
             ),
         ]
-        formula_issues, formula_fields = _formula_issues(reviewed_confirmation)
-        approval_issues, accepted_exceptions = _approval_issues(approvals, formula_fields)
+        cell_issues, invalid_cells = _approval_cell_issues(reviewed_confirmation)
+        approval_issues, accepted_exceptions = _approval_issues(approvals, invalid_cells)
         issues = tuple(
-            evidence_issues + formula_issues + projection_issues + approval_issues
+            evidence_issues + cell_issues + projection_issues + approval_issues
         )
         criticality_counts = tuple(
             (criticality, sum(approval.criticality == criticality for approval in approvals))
