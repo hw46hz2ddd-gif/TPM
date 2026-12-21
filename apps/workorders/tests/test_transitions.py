@@ -447,6 +447,26 @@ class WorkOrderTransitionBehaviorTests(WorkOrderTransitionTestBase):
             [first_completion, second_completion],
         )
 
+    def test_acceptance_can_equal_submission_in_another_time_zone(self):
+        from zoneinfo import ZoneInfo
+
+        instant = datetime(2026, 12, 1, 9, tzinfo=UTC)
+        order = self.submit_order(
+            self.create_order_in_state(WorkOrder.Status.IN_PROGRESS),
+            completed_at=instant,
+            occurred_at=instant,
+        )
+        closed = transition_work_order(
+            work_order_id=order.pk,
+            to_status=WorkOrder.Status.CLOSED,
+            actor=self.foreman,
+            expected_state_version=order.state_version,
+            occurred_at=instant.astimezone(ZoneInfo("Asia/Shanghai")),
+        )
+        closed.refresh_from_db()
+        self.assertEqual(closed.status, WorkOrder.Status.CLOSED)
+        self.assertEqual(closed.accepted_at, instant)
+
     def test_awaiting_acceptance_can_close_with_separate_acceptance_fields(self):
         completed_at = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
         accepted_at = datetime(2026, 12, 1, 10, 30, tzinfo=UTC)
