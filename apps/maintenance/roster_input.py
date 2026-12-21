@@ -71,15 +71,20 @@ def _safe(value):
     if type(value) in (str, date, bool, int, float):
         return value
     if type(value) is datetime:
-        if value.tzinfo is None or type(value.tzinfo) in (timezone, ZoneInfo):
+        if value.tzinfo is None or type(value.tzinfo) is timezone:
             return value
-        # Do not retain a caller-owned mutable tzinfo in either copy.
+        # A file-backed ZoneInfo cannot be deep-copied. Freeze each endpoint
+        # at its own offset so folds and the supplied zone name survive.
         try:
             offset = value.utcoffset()
         except Exception:
             # A caller-defined tzinfo can raise arbitrary errors on this endpoint.
             return None
         if offset is not None:
+            if type(value.tzinfo) is ZoneInfo:
+                name = value.tzinfo.key or value.tzname()
+                if type(name) is str:
+                    return value.replace(tzinfo=timezone(offset, name))
             return value.replace(tzinfo=timezone(offset))
 
 

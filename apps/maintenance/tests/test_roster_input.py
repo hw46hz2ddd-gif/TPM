@@ -71,3 +71,21 @@ class InputTests(SimpleTestCase):
         self.assertEqual(good.raw, self.b)
         found = match_shift(analyze(bad, self.b), "B", self.b.start.astimezone(UTC))
         self.assertEqual((found.day, found.facts[0].position), (self.b.start.date(), 2))
+
+    def test_file_zone_can_be_copied_without_reopening_the_source(self):
+        from dataclasses import asdict
+        from io import BytesIO
+        from struct import pack
+        from zoneinfo import ZoneInfo
+
+        # Synthetic TZif v1 with a single fixed +08:00 offset and no transitions.
+        data = b"TZif" + bytes(16) + pack(">6I", 0, 0, 0, 0, 1, 4)
+        data += pack(">iBB", 8 * 3600, 0, 0) + b"CST\0"
+        with BytesIO(data) as stream:
+            zone = ZoneInfo.from_file(stream, key="Asia/Shanghai")
+        a = replace(self.a, start=self.a.start.replace(tzinfo=zone))
+        result = self.prepare(rows=[a])
+        snapshot = asdict(result)["rows"][0]["raw"]["start"]
+        self.assertEqual(snapshot.isoformat(), a.start.isoformat())
+        self.assertEqual(snapshot.tzname(), "Asia/Shanghai")
+        self.assertFalse(result.issues)
