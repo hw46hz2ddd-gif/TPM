@@ -7,6 +7,7 @@ from uuid import UUID
 
 from django.core.exceptions import ValidationError
 
+from . import read_evidence
 from .asset_plan_selection import AssetRef, TemplateChoice, _asset, _current_numbers, _sources
 from .checklist_catalog import task_key
 from .models import AssetPlanVersion, PlanItem, TemplateReview
@@ -135,6 +136,8 @@ def _restore_with_items(asset: AssetRef, version: AssetPlanVersion) -> tuple[Pla
         sources.extend(group_sources)
 
     current = _current_numbers(list(choices))
+    if (evidence := read_evidence.current.get()) is not None:
+        evidence.effective.append((version.pk, tuple(sorted(current.items()))))
     if current.keys() != choices.keys():
         raise _inconsistent(version.number, "生效模板不完整")
     replacements = tuple(

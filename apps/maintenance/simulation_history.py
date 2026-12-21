@@ -10,7 +10,7 @@ from . import applicability_history, exemption_history, inspection_history, trig
 from .applicability_results import summarize
 from .asset_plan_history import AssetRef, _require_asset, _restore_with_items
 from .asset_plan_readiness import _read_once
-from .models import InspectionBatch, TriggerBatch
+from .models import AssetPlanVersion, InspectionBatch, TriggerBatch
 from .simulation_chain import SCOPE, RoundKey, checked_snapshot, key_for, read_chain
 from .simulation_snapshot import Snapshot
 from .template_reviews import _effective
@@ -179,14 +179,18 @@ def template_versions(snapshot):
     return tuple(templates)
 
 
+def _source_verified(version: AssetPlanVersion, snapshot: Snapshot) -> bool:
+    try:
+        return _matches(version, snapshot)
+    except ValidationError:
+        return False
+
+
 def _current(asset_id, row, snapshot):
     report = _read_once(asset_id)
     source_state = "快照无法核实"
     if snapshot:
-        try:
-            valid = _matches(row.version, snapshot)
-        except ValidationError:
-            valid = False
+        valid = _source_verified(row.version, snapshot)
         source_state = "已核实" if valid else "当前来源无法核实"
     templates = template_versions(snapshot) if snapshot else ()
     return CurrentComparison(report.asset, report.draft_number, report.review_number, report.config_number,

@@ -6,7 +6,7 @@ from uuid import UUID
 from django.core.exceptions import ValidationError
 
 from .applicability_results import Counts, ReviewedItem, Status
-from .asset_plan_history import AssetRef
+from .asset_plan_history import AssetRef, PlanDraft
 from .exemption_results import ExemptionResult
 from .inspection_results import InspectionResult
 from .trigger_results import TriggerResult, TriggerRow
@@ -149,14 +149,18 @@ def _gaps(items: tuple[TriggerRow, ...], replaced: bool) -> tuple[tuple[int, ...
     return gaps, reconfirm
 
 
+def template_refs(draft: PlanDraft) -> tuple[TemplateRef, ...]:
+    current = {r.template_id: r.current_number for r in draft.replacements}
+    return tuple(TemplateRef(t.template_id, t.number, current.get(t.template_id, t.number))
+                 for t in draft.templates)
+
+
 def summarize_plan(
     triggers: TriggerResult, exemption: ExemptionResult, order: tuple[int, ...], *, inspections: InspectionResult,
 ) -> ReadinessReport:
     rows = _ordered_rows(triggers, inspections, exemption, order)
     draft = triggers.draft
-    current = {r.template_id: r.current_number for r in draft.replacements}
-    templates = tuple(TemplateRef(t.template_id, t.number, current.get(t.template_id, t.number))
-                      for t in draft.templates)
+    templates = template_refs(draft)
     problems = _problems(triggers, inspections, exemption, rows)
     replaced = bool(draft.replacements)
     pending = () if replaced else tuple(r.item.plan_item_id for r in rows if r.item.status == Status.PENDING)
