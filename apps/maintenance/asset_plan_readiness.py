@@ -7,6 +7,7 @@ from django.core.exceptions import ValidationError
 from . import asset_maintenance_exemption, asset_plan_triggers
 from .asset_plan_history import AssetRef, _require_asset, _versions
 from .exemption_history import load_chain
+from .readiness_consistency import consistent_read
 from .readiness_results import Problem, ReadinessReport, summarize_plan
 from .trigger_history import capture
 
@@ -39,4 +40,4 @@ def _read_once(asset_id: UUID) -> ReadinessReport:
 
 
 def read_plan_readiness(asset_id: UUID) -> ReadinessReport:
-    return _read_once(asset_id)
+    return consistent_read(asset_id, _read_once)
