@@ -169,6 +169,32 @@ def _restore(kind, value):
     return value
 
 
+def _validate_links(snap):
+    """A sequence number and its primary key must identify the same record throughout."""
+    h = snap.header
+    ids = {("review", h.review_number): h.review_id}
+    if h.config_number:
+        ids["maintenance", h.config_number] = h.config_id
+    if h.inspection_number:
+        ids["operator", h.inspection_number] = h.inspection_id
+    origins, batches, entries = {}, {}, set()
+    _require(len({row.judgment.id for row in snap.rows}) == len(snap.rows))
+    for row in snap.rows:
+        j, cfg = row.judgment, row.config
+        _require(ids.setdefault(("review", j.origin.number), j.origin_id) == j.origin_id)
+        _require(j.origin.actor_id > 0 and origins.setdefault(j.origin_id, j.origin) == j.origin)
+        if cfg is None:
+            continue
+        # Maintenance and inspection use distinct batch and entry tables.
+        role = row.source.source.item.responsible
+        _require((role, cfg.entry_id) not in entries)
+        entries.add((role, cfg.entry_id))
+        _require(ids.setdefault((role, cfg.number), cfg.batch_id) == cfg.batch_id)
+        metadata = (cfg.review_number, cfg.actor_id, cfg.created_at, cfg.change_reason)
+        _require(cfg.actor_id > 0 and batches.setdefault((role, cfg.batch_id), metadata) == metadata)
+    _require(len({(kind, pk) for (kind, _), pk in ids.items()}) == len(ids))
+
+
 def _validate(snap):
     h = snap.header
     _require(h.item_count == len(snap.rows) > 0 and h.reason.strip())
@@ -179,6 +205,7 @@ def _validate(snap):
         _require((number == 0 and pk is None) or (0 < number < 2**31 and pk and pk > 0))
     for attr in ("task_key", "plan_item_id", "template_item_id"):
         _require(len({getattr(r, attr) for r in snap.rows}) == h.item_count)
+    _validate_links(snap)
     states = {"maintenance": [], "operator": []}
     versions = {}
     for index, row in enumerate(snap.rows, 1):
@@ -198,9 +225,9 @@ def _validate(snap):
             _require(cfg is None and not row.external)
             continue
         maintenance = item.responsible == "maintenance"
-        head, tail = (h.config_number, h.config_id) if maintenance else (h.inspection_number, h.inspection_id)
+        head = h.config_number if maintenance else h.inspection_number
         _require(j.status == "applicable" and cfg and 0 < cfg.number <= head)
-        _require(cfg.entry_id > 0 and cfg.batch_id > 0 and (cfg.number != head or cfg.batch_id == tail))
+        _require(cfg.entry_id > 0 and cfg.batch_id > 0)
         _require(cfg.change_reason.strip() and cfg.action in ("save", "reconfirm")
                  and j.origin.number <= cfg.review_number <= h.review_number and cfg.created_at >= j.origin.created_at)
         result = (assess if maintenance else assess_inspection)(item.cadence, dict(cfg.values))

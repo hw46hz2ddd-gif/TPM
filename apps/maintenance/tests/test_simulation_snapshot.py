@@ -1,4 +1,5 @@
 from copy import deepcopy
+from dataclasses import replace
 from decimal import Decimal
 from hashlib import sha256
 import json
@@ -83,6 +84,41 @@ class SnapshotTests(SimulationFixture, TestCase):
             mutate(p)
             digest = sha256(json.dumps(p, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
             self.assertEqual(self.error_code(unpack, p, digest), "simulation_snapshot_invalid")
+
+    def test_conflicting_judgment_links(self):
+        self.ready()
+        snap = self.snap()
+        first, second, third = snap.rows
+        original = second.judgment
+        for change in (dict(id=first.judgment.id), dict(origin_id=snap.header.review_id + 1),
+                       dict(origin=replace(original.origin, reason="不同理由")),
+                       dict(origin=replace(original.origin, actor_id=0))):
+            with self.subTest(change=change):
+                row = replace(second, judgment=replace(original, **change))
+                altered = replace(snap, rows=(first, row, third))
+                self.assertEqual(self.error_code(unpack, *pack(altered)), "simulation_snapshot_invalid")
+
+    def test_conflicting_prior_reviews_and_batch_links(self):
+        self.expanded()
+        self.applicable(self.m, self.month, self.other)
+        self.review(Judgment(self.o, "excluded", "免检"), expected_number=1, draft_number=2)
+        self.maintain(C(self.m, "save", TIME), C(self.month, "save", TIME), review=2)
+        signal = dict(rule="condition", signal="温度", source="T1", condition="高", reset="复位")
+        self.maintain(C(self.other, "save", signal), number=1, review=2)
+        snap = self.snap()
+        first, second, third, last = snap.rows
+        for change in (dict(entry_id=first.config.entry_id), dict(actor_id=self.actor.pk),
+                       dict(change_reason="另一个批次"), dict(batch_id=last.config.batch_id),
+                       dict(batch_id=last.config.batch_id + 1)):
+            with self.subTest(change=change):
+                altered = replace(third, config=replace(third.config, **change))
+                invalid = replace(snap, rows=(first, second, altered, last))
+                self.assertEqual(self.error_code(unpack, *pack(invalid)), "simulation_snapshot_invalid")
+        for pk in (snap.header.review_id, snap.header.review_id + 1):
+            with self.subTest(pk=pk):
+                row = replace(first, judgment=replace(first.judgment, origin_id=pk))
+                invalid = replace(snap, rows=(row, second, third, last))
+                self.assertEqual(self.error_code(unpack, *pack(invalid)), "simulation_snapshot_invalid")
 
     def test_blockers(self):
         self.assertIsNone(capture_candidate(self.asset.pk).snapshot)
