@@ -167,9 +167,20 @@ def _matches(version, snapshot):
     return True
 
 
+def template_versions(snapshot):
+    templates = []
+    keys = dict.fromkeys((r.source.template_id, r.source.number) for r in snapshot.rows)
+    for pk, original in keys:
+        try:
+            active = _effective(pk)
+        except ValidationError:
+            active = None
+        templates.append((pk, original, active.version.number if active else None))
+    return tuple(templates)
+
+
 def _current(asset_id, row, snapshot):
     report = _read_once(asset_id)
-    templates = []
     source_state = "快照无法核实"
     if snapshot:
         try:
@@ -177,15 +188,9 @@ def _current(asset_id, row, snapshot):
         except ValidationError:
             valid = False
         source_state = "已核实" if valid else "当前来源无法核实"
-        keys = dict.fromkeys((r.source.template_id, r.source.number) for r in snapshot.rows)
-        for pk, original in keys:
-            try:
-                active = _effective(pk)
-            except ValidationError:
-                active = None
-            templates.append((pk, original, active.version.number if active else None))
+    templates = template_versions(snapshot) if snapshot else ()
     return CurrentComparison(report.asset, report.draft_number, report.review_number, report.config_number,
-                             report.inspection_number, report.exemption_number, tuple(templates),
+                             report.inspection_number, report.exemption_number, templates,
                              report.state, source_state)
 
 

@@ -8,8 +8,8 @@ from django.db import connection, connections, transaction
 from django.test import TestCase, TransactionTestCase
 
 from apps.maintenance import asset_plan_simulation as service
-from apps.maintenance.models import InspectionCounter, PlanItem, PlanReviewDecision
-from apps.maintenance.simulation_consistency import Observation, checked_read, coordinates
+from apps.maintenance.models import InspectionBatch, InspectionCounter, PlanItem, PlanReviewDecision
+from apps.maintenance.simulation_consistency import checked_read, coordinates
 from apps.maintenance.tests.simulation_fixtures import SimulationFixture
 
 
@@ -28,6 +28,53 @@ class CoordinateTests(SimulationFixture, TestCase):
         self.assertEqual(detail.current.templates, original.current.templates)
         self.assertEqual(detail.current.source_state, "当前来源无法核实")
 
+    def assert_retried(self, name, change, read):
+        original = getattr(service, name)
+        stable = read()
+        calls = []
+
+        def transient(*args, **kwargs):
+            calls.append(1)
+            if len(calls) > 1:
+                return original(*args, **kwargs)
+            with transaction.atomic():
+                change()
+                value = original(*args, **kwargs)
+                transaction.set_rollback(True)
+                return value
+
+        with patch.object(service, "consistent_read", checked_read), patch.object(service, name, transient):
+            self.assertEqual(read(), stable)
+        self.assertEqual(len(calls), 2)
+
+    def test_history_rejects_an_intermediate_decision(self):
+        self.ready()
+        self.seed_round("returned")
+        self.assert_retried("history_once", lambda: PlanReviewDecision._writer.update(note="过期"),
+                            lambda: service.plan_review_history(self.asset.pk))
+
+    def test_intermediate_missing_round_is_not_a_stable_error(self):
+        self.ready()
+        self.seed_round("returned")
+        self.assert_retried("detail_once", lambda: PlanReviewDecision._writer.update(action="checked"),
+                            lambda: service.read_plan_review(self.asset.pk, number=1))
+
+    def test_diagnostics_compare_raw_counter_and_tail_even_if_hidden(self):
+        self.ready()
+        InspectionCounter._writer.update(number=3)
+        read = lambda: service.prepare_plan_review(self.asset.pk)
+        self.assertIsNone(read().report.inspection_number)
+        for change in (lambda: InspectionCounter._writer.update(number=4),
+                       lambda: InspectionBatch._writer.update(number=2)):
+            with self.subTest(change=change):
+                self.assert_retried("prepare_once", change, read)
+
+    def test_detail_does_not_report_transient_counter_damage(self):
+        self.ready()
+        self.seed_round()
+        self.assert_retried("detail_once", lambda: InspectionCounter._writer.update(number=4),
+                            lambda: service.read_plan_review(self.asset.pk, number=1))
+
     def test_middle_changed(self):
         self.ready()
         row = self.seed_round("returned")
@@ -40,8 +87,7 @@ class CoordinateTests(SimulationFixture, TestCase):
                 middle = coordinates(pk, 1)
                 transaction.set_rollback(True)
             self.assertNotEqual(middle, original)
-            attempts = iter([Observation("过期", middle), Observation("最新", original)])
-            self.assertEqual(checked_read(pk, number=1, read=lambda: next(attempts)), "最新")
+            self.assert_retried("detail_once", update, lambda: service.read_plan_review(pk, number=1))
 
     def test_churn(self):
         calls = []
@@ -50,7 +96,7 @@ class CoordinateTests(SimulationFixture, TestCase):
             self.asset.name += "变"
             self.asset.save()
             calls.append(1)
-            return Observation("混合", coordinates(self.asset.pk, None))
+            return "混合"
 
         code = self.error_code(checked_read, self.asset.pk, number=None, read=changing)
         self.assertEqual((len(calls), code), (2, "simulation_changed"))

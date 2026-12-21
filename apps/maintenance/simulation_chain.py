@@ -7,6 +7,7 @@ from uuid import UUID
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 
+from . import read_evidence
 from .models import PlanReviewCounter, PlanReviewRound
 
 if TYPE_CHECKING:
@@ -51,12 +52,20 @@ def _belongs(row, asset_id):
                 and decision.note.strip() == decision.note and (row.state == "checked" or decision.note))
 
 
-def read_chain(asset_id: UUID) -> Chain:
+def chain_sources(asset_id: UUID):
     claim = Q(plan__asset_id=asset_id) | Q(asset_uuid=asset_id)
-    counters = list(PlanReviewCounter.objects.filter(claim).select_related("plan"))
+    counters = list(PlanReviewCounter.objects.filter(claim).select_related("plan").order_by("pk"))
     rows = PlanReviewRound.objects.filter(
         claim | Q(version__plan__asset_id=asset_id) | Q(decision__asset_uuid=asset_id)
     ).select_related("plan", "version", "decision").order_by("number", "pk")
+    return counters, rows
+
+
+def read_chain(asset_id: UUID) -> Chain:
+    counters, rows = chain_sources(asset_id)
+    if (evidence := read_evidence.current.get()) is not None:
+        # Use the same evaluated rows as the ownership and decision checks, including disputed rows.
+        evidence.chains.append((counters, tuple(rows)))
     head, problem = 0, ""
     if counters:
         if len(counters) == 1 and counters[0].asset_uuid == counters[0].plan.asset_id == asset_id:

@@ -6,58 +6,79 @@ from uuid import UUID
 
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
-from django.db.models import Q
 
-from .asset_plan_selection import _current_numbers
-from .models import AssetPlanVersion, PlanReviewCounter, PlanReviewRound
+from .models import AssetPlanVersion
+from .read_evidence import ReadEvidence, collect
 from .readiness_consistency import ReadCoordinates, _coordinates
-from .simulation_chain import checked_snapshot
-from .simulation_history import ReviewDetail
+from .simulation_chain import chain_sources, checked_snapshot
+from .simulation_history import ReviewDetail, template_versions
 from .simulation_preparation import Preparation
+
+
+def _round(row):
+    decision = getattr(row, "decision", None)
+    outcome = None if decision is None else (
+        decision.pk, decision.asset_uuid, decision.number, decision.action,
+        decision.actor_id, decision.decided_at, decision.note,
+    )
+    return (row.pk, row.plan_id, row.plan.asset_id, row.asset_uuid, row.version_id, row.version.plan_id,
+            row.version.number, row.version.created_at, row.draft_number, row.number, row.state, row.digest,
+            row.submitted_at, row.submitted_by_id, outcome)
+
+
+def _chain(counters, rows):
+    head = tuple((c.pk, c.plan_id, c.plan.asset_id, c.asset_uuid, c.number) for c in counters)
+    return head, tuple(_round(row) for row in rows)
 
 
 @dataclass(frozen=True)
 class SimulationCoordinates:
     draft: ReadCoordinates
-    counters: tuple
-    head: tuple
-    rounds: tuple
+    sequences: tuple
+    chain: tuple
     templates: tuple
+
+    def includes(self, evidence: ReadEvidence):
+        d = self.draft
+        identity = (d.asset, d.draft_id, d.draft_number, d.catalog_id, d.approval_id)
+        return (all(actual == identity for actual in evidence.drafts)
+                and all(actual in self.sequences for actual in evidence.sequences)
+                and all(_chain(*actual) == self.chain for actual in evidence.chains))
 
     def matches(self, value):
         if isinstance(value, Preparation):
-            return self.draft.matches(value.report)
+            return self.draft.matches(value.report) and (
+                value.expected is None or value.expected.coordinates == self.draft)
         if isinstance(value, ReviewDetail):
             now = value.current
-            if now.asset != self.draft.asset or now.draft_number != self.draft.draft_number:
-                return False
-            current = dict(self.templates)
-            return all(n is None or current.get(pk) == n for pk, _, n in now.templates)
+            return (now.asset == self.draft.asset and now.draft_number == self.draft.draft_number
+                    and now.templates == self.templates)
         return True
 
 
 @dataclass(frozen=True)
 class Observation[T]:
     value: T
-    evidence: SimulationCoordinates
+    evidence: ReadEvidence
+
+
+def _sequences(draft):
+    if draft.draft_id is None:
+        return ()
+    pk = draft.draft_id
+    trigger, inspection, exemption = AssetPlanVersion.objects.values_list(
+        "trigger_counter__pk", "inspection_counter__pk", "exemption_counter__pk").get(pk=pk)
+    return (
+        (pk, "trigger_counter", trigger, draft.config_number, draft.config_tail, (draft.review_id,)),
+        (pk, "inspection_counter", inspection, draft.inspection_number, draft.inspection_tail, (draft.review_id,)),
+        (pk, "exemption_counter", exemption, draft.exemption_number, draft.exemption_tail, ()),
+    )
 
 
 def coordinates(asset_id: UUID, number: int | None) -> SimulationCoordinates:
     draft = _coordinates(asset_id)
-    # Keep raw identifiers even when the public result intentionally hides a damaged count.
-    counters = tuple(AssetPlanVersion.objects.filter(pk=draft.draft_id).values_list(
-        "trigger_counter__pk", "inspection_counter__pk", "exemption_counter__pk"))
-    claim = Q(plan__asset_id=asset_id) | Q(asset_uuid=asset_id)
-    head = tuple(PlanReviewCounter.objects.filter(claim).order_by("pk").values_list(
-        "pk", "plan_id", "asset_uuid", "number"))
-    rows = PlanReviewRound.objects.filter(
-        claim | Q(version__plan__asset_id=asset_id) | Q(decision__asset_uuid=asset_id)
-    ).order_by("pk")
-    rounds = tuple(rows.values_list(
-        "pk", "plan_id", "asset_uuid", "version_id", "draft_number", "number", "state", "digest",
-        "submitted_at", "submitted_by_id", "decision__pk", "decision__asset_uuid", "decision__number",
-        "decision__action", "decision__actor_id", "decision__decided_at", "decision__note",
-    ))
+    counters, rows = chain_sources(asset_id)
+    chain = _chain(counters, rows.defer("payload"))
     templates = ()
     if type(number) is int and 0 < number < 2**31:
         submitted = rows.filter(number=number, plan__asset_id=asset_id, asset_uuid=asset_id).first()
@@ -67,34 +88,35 @@ def coordinates(asset_id: UUID, number: int | None) -> SimulationCoordinates:
             except ValidationError:
                 pass  # No original template IDs can be trusted.
             else:
-                keys = {row.source.template_id for row in original.rows}
-                templates = tuple(sorted(_current_numbers(list(keys)).items()))
-    return SimulationCoordinates(draft, counters, head, rounds, templates)
+                templates = template_versions(original)
+    return SimulationCoordinates(draft, _sequences(draft), chain, templates)
 
 
-def checked_read[T](asset_id: UUID, *, number: int | None, read: Callable[[], Observation[T]]) -> T:
+def checked_read[T](asset_id: UUID, *, number: int | None, read: Callable[[], T]) -> T:
     for _ in range(2):
         before = coordinates(asset_id, number)
         try:
-            observed = read()
+            with collect() as evidence:
+                observed = Observation(read(), evidence)
         except ValidationError as exc:
-            if exc.code == "simulation_not_found" and before != coordinates(asset_id, number):
+            if exc.code == "simulation_not_found" and (
+                    not before.includes(evidence) or before != coordinates(asset_id, number)):
                 continue
             raise
         after = coordinates(asset_id, number)
-        if before == observed.evidence == after and before.matches(observed.value):
+        if before == after and before.includes(observed.evidence) and before.matches(observed.value):
             return observed.value
     raise ValidationError("读取期间送审资料已变化，请刷新重试。", code="simulation_changed")
 
 
-def consistent_read[T](asset_id: UUID, *, number: int | None, read: Callable[[], Observation[T]]) -> T:
+def consistent_read[T](asset_id: UUID, *, number: int | None, read: Callable[[], T]) -> T:
     postgres = connection.vendor == "postgresql"
     if postgres and (connection.in_atomic_block or not connection.get_autocommit()):
         return checked_read(asset_id, number=number, read=read)
     if connection.in_atomic_block:
-        return read().value
+        return read()
     with transaction.atomic():
         if postgres:
             with connection.cursor() as cursor:
                 cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        return read().value
+        return read()

@@ -12,6 +12,7 @@ from .asset_plan_history import _require_asset, _require_version, _restore_with_
 from .checklist_catalog import ChecklistResponsible
 from .exemption_results import ExemptionHistory, HistoryEntry, Record
 from .models import ApplicabilityItem, AssetPlanVersion, ExemptionRecord
+from .read_evidence import record_sequence
 
 Action = ExemptionRecord.Action
 
@@ -20,10 +21,11 @@ def load_chain(asset, version):
     # Capture the counter and the exact immutable event IDs in one SELECT. A commit
     # between queries can add a new ID, but cannot change the captured sequence.
     pairs = list(AssetPlanVersion.objects.filter(pk=version.pk).values_list(
-        "exemption_counter__number", "exemptions__pk",
+        "exemption_counter__number", "exemptions__pk", "exemption_counter__pk", "exemptions__number",
     ))
+    record_sequence(version.pk, "exemption_counter", pairs)
     head = pairs[0][0] or 0
-    ids = [pk for _, pk in pairs if pk is not None]
+    ids = [pk for _, pk, *_ in pairs if pk is not None]
     moved = Q(asset_uuid=asset.id, draft_number=version.number) & ~Q(version=version)
     events = list(ExemptionRecord.objects.filter(Q(pk__in=ids) | moved)
                   .select_related("review").order_by("number", "pk"))

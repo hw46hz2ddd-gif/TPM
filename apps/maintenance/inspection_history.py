@@ -16,7 +16,7 @@ Captured = tuple[ApplicabilityReview | None, int, list[int]]
 
 
 def capture(version: AssetPlanVersion) -> Captured:
-    return _capture(version, "inspection_counter__number", "inspection_batches__pk")
+    return _capture(version, "inspection_counter", "inspection_batches")
 
 
 def verify(
