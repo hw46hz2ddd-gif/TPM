@@ -9,8 +9,9 @@ from django.db import connection, transaction
 from django.db.models import Q
 
 from .asset_plan_selection import _current_numbers
-from .models import AssetPlanVersion, PlanItem, PlanReviewCounter, PlanReviewRound
+from .models import AssetPlanVersion, PlanReviewCounter, PlanReviewRound
 from .readiness_consistency import ReadCoordinates, _coordinates
+from .simulation_chain import checked_snapshot
 from .simulation_history import ReviewDetail
 from .simulation_preparation import Preparation
 
@@ -59,10 +60,15 @@ def coordinates(asset_id: UUID, number: int | None) -> SimulationCoordinates:
     ))
     templates = ()
     if type(number) is int and 0 < number < 2**31:
-        submitted = rows.filter(number=number, plan__asset_id=asset_id).values("version_id")
-        keys = PlanItem.objects.filter(version_id__in=submitted).values_list(
-            "template_item__version__template_id", flat=True).distinct()
-        templates = tuple(sorted(_current_numbers(list(keys)).items()))
+        submitted = rows.filter(number=number, plan__asset_id=asset_id, asset_uuid=asset_id).first()
+        if submitted:
+            try:
+                original = checked_snapshot(submitted)
+            except ValidationError:
+                pass  # No original template IDs can be trusted.
+            else:
+                keys = {row.source.template_id for row in original.rows}
+                templates = tuple(sorted(_current_numbers(list(keys)).items()))
     return SimulationCoordinates(draft, counters, head, rounds, templates)
 
 

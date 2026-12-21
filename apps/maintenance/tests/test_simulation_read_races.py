@@ -1,18 +1,33 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from unittest import skipUnless
+from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
 from django.db import connection, connections, transaction
 from django.test import TestCase, TransactionTestCase
 
 from apps.maintenance import asset_plan_simulation as service
-from apps.maintenance.models import InspectionCounter, PlanReviewDecision
+from apps.maintenance.models import InspectionCounter, PlanItem, PlanReviewDecision
 from apps.maintenance.simulation_consistency import Observation, checked_read, coordinates
 from apps.maintenance.tests.simulation_fixtures import SimulationFixture
 
 
 class CoordinateTests(SimulationFixture, TestCase):
+    def test_original_templates_survive_damaged_live_selection(self):
+        self.ready()
+        self.seed_round("returned")
+        pk = self.asset.pk
+        original = service.read_plan_review(pk, number=1)
+        wrong = PlanItem.objects.get(pk=self.m).template_item_id
+        PlanItem._writer.filter(pk=self.other_o).update(template_item_id=wrong)
+        with patch.object(service, "consistent_read", checked_read):
+            detail = service.read_plan_review(pk, number=1)
+        self.assertEqual(detail.snapshot, original.snapshot)
+        self.assertEqual(len(detail.current.templates), 2)
+        self.assertEqual(detail.current.templates, original.current.templates)
+        self.assertEqual(detail.current.source_state, "当前来源无法核实")
+
     def test_middle_changed(self):
         self.ready()
         row = self.seed_round("returned")
