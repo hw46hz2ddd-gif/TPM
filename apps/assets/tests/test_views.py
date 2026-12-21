@@ -1,8 +1,10 @@
-from unittest import mock
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from unittest import mock, skipUnless
 
 import segno
-from django.db import IntegrityError
-from django.test import TestCase, override_settings
+from django.db import IntegrityError, connection, connections
+from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
 from apps.assets.models import Asset
@@ -24,7 +26,91 @@ def form_values(**overrides):
     return values
 
 
+@skipUnless(connection.vendor == "postgresql", "PostgreSQL row locking")
+class ConcurrentAssetEditTests(TransactionTestCase):
+    def test_only_one_editor_can_commit_the_same_version(self):
+        asset = Asset.objects.create(**form_values())
+        url = reverse("assets:update", kwargs={"asset_id": asset.pk})
+        token = self.client.get(url).context["form"]["edit_token"].value()
+        ready = Barrier(2)
+
+        def edit(owner):
+            try:
+                client = Client()
+                ready.wait(timeout=5)
+                response = client.post(url, form_values(edit_token=token, owner_name=owner))
+                return response.status_code, owner, response.content.decode()
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = sorted(pool.map(edit, ("Owner A", "Owner B"), timeout=15))
+        self.assertEqual([status for status, _, _ in results], [200, 302])
+        self.assertIn("重新加载", results[0][2])
+        asset.refresh_from_db()
+        self.assertEqual(asset.owner_name, results[1][1])
+
+
 class AssetFormAndViewTests(TestCase):
+    def edit_token(self, asset):
+        response = self.client.get(reverse("assets:update", kwargs={"asset_id": asset.pk}))
+        self.assertContains(response, 'name="edit_token"')
+        return response.context["form"]["edit_token"].value()
+
+    def test_stale_editor_cannot_undo_an_owner_change(self):
+        asset = Asset.objects.create(**form_values())
+        url = reverse("assets:update", kwargs={"asset_id": asset.pk})
+        first, second = self.edit_token(asset), self.edit_token(asset)
+        saved = self.client.post(url, form_values(edit_token=first, owner_name="New owner"))
+        self.assertEqual(saved.status_code, 302)
+
+        stale = self.client.post(url, form_values(edit_token=second, location="Room 2"))
+        self.assertContains(stale, "重新加载")
+        self.assertContains(stale, "Room 2")
+        self.assertContains(stale, f'href="{url}" target="_blank"')
+        asset.refresh_from_db()
+        self.assertEqual((asset.owner_name, asset.location), ("New owner", "Room 1"))
+
+        refreshed = self.client.post(
+            url, form_values(edit_token=self.edit_token(asset), owner_name="New owner", location="Room 2")
+        )
+        self.assertEqual(refreshed.status_code, 302)
+        asset.refresh_from_db()
+        self.assertEqual((asset.owner_name, asset.location), ("New owner", "Room 2"))
+
+    def test_edit_detects_owner_change_even_when_timestamp_is_unchanged(self):
+        asset = Asset.objects.create(**form_values())
+        url = reverse("assets:update", kwargs={"asset_id": asset.pk})
+        token = self.edit_token(asset)
+        Asset.objects.filter(pk=asset.pk).update(owner_name="New owner")
+
+        response = self.client.post(url, form_values(edit_token=token, location="Room 2"))
+
+        self.assertContains(response, "重新加载")
+        asset.refresh_from_db()
+        self.assertEqual((asset.owner_name, asset.location), ("New owner", "Room 1"))
+
+    def test_edit_without_a_valid_version_is_rejected(self):
+        asset = Asset.objects.create(**form_values())
+        url = reverse("assets:update", kwargs={"asset_id": asset.pk})
+        for data in ({}, {"edit_token": "invalid"}):
+            with self.subTest(data=data):
+                response = self.client.post(url, form_values(location="Room 2", **data))
+                self.assertContains(response, "重新加载")
+                asset.refresh_from_db()
+                self.assertEqual(asset.location, "Room 1")
+
+    def test_edit_token_does_not_authorize_saving_another_asset(self):
+        first = Asset.objects.create(**form_values())
+        second = Asset.objects.create(**form_values(asset_code="Pump-B"))
+        url = reverse("assets:update", kwargs={"asset_id": second.pk})
+        response = self.client.post(
+            url, form_values(asset_code="Pump-B", edit_token=self.edit_token(first), location="Room 2")
+        )
+        self.assertContains(response, "重新加载")
+        second.refresh_from_db()
+        self.assertEqual(second.location, "Room 1")
+
     def test_optional_qr_dependency_is_not_loaded_with_the_register_app(self):
         from apps.assets import views
 
@@ -55,7 +141,7 @@ class AssetFormAndViewTests(TestCase):
 
         response = self.client.post(
             reverse("assets:update", kwargs={"asset_id": asset_id}),
-            form_values(asset_code="Pump-B", name="Updated pump"),
+            form_values(asset_code="Pump-B", name="Updated pump", edit_token=self.edit_token(asset)),
         )
 
         self.assertEqual(response.status_code, 302)
@@ -82,7 +168,7 @@ class AssetFormAndViewTests(TestCase):
 
         edit_response = self.client.post(
             reverse("assets:update", kwargs={"asset_id": asset.pk}),
-            form_values(asset_code=" Pump-A "),
+            form_values(asset_code=" Pump-A ", edit_token=self.edit_token(asset)),
         )
         self.assertEqual(edit_response.status_code, 302)
 
@@ -106,7 +192,7 @@ class AssetFormAndViewTests(TestCase):
         with mock.patch.object(Asset, "save", side_effect=IntegrityError("unique collision")):
             response = self.client.post(
                 reverse("assets:update", kwargs={"asset_id": asset.pk}),
-                form_values(asset_code="P-102"),
+                form_values(asset_code="P-102", edit_token=self.edit_token(asset)),
             )
 
         self.assertEqual(response.status_code, 200)
@@ -134,7 +220,7 @@ class AssetFormAndViewTests(TestCase):
 
         response = self.client.post(
             reverse("assets:update", kwargs={"asset_id": first.pk}),
-            form_values(asset_code="Cycle-A", name="Updated pump"),
+            form_values(asset_code="Cycle-A", name="Updated pump", edit_token=self.edit_token(first)),
         )
 
         self.assertEqual(response.status_code, 200)

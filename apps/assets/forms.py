@@ -1,3 +1,6 @@
+import hashlib
+import json
+
 from django import forms
 from django.core.exceptions import ValidationError
 
@@ -38,6 +41,27 @@ class AssetForm(forms.ModelForm):
         if matches.exists():
             raise ValidationError("设备编号已存在。")
         return asset_code
+
+
+class AssetUpdateForm(AssetForm):
+    edit_token = forms.CharField(widget=forms.HiddenInput, required=False)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Bind to the original editable values too, even if the clock repeats
+        # or a bulk edit did not advance updated_at.
+        state = [
+            str(self.instance.pk),
+            self.instance.updated_at.isoformat(),
+            *(self.initial[name] for name in self.Meta.fields),
+        ]
+        self.initial["edit_token"] = hashlib.sha256(json.dumps(state).encode()).hexdigest()
+
+    def clean(self):
+        values = super().clean()
+        if values.get("edit_token") != self.initial["edit_token"]:
+            raise ValidationError("设备资料已变更或页面版本无效。请保留修改内容，重新加载后核对。")
+        return values
 
 
 class AssetImportForm(forms.Form):
