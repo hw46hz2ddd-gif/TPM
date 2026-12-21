@@ -98,7 +98,7 @@ def test_lookup_once(self): self.assertEqual(q40, q1)
 
 **Interfaces** 导出 `load_catalog(catalog_id: UUID) -> CatalogIndex` 和 `match_task(row: PreparedRow, catalog: CatalogIndex) -> TaskMatch`。内部 `CatalogIndex` 存 `catalog_id, approved, problem, by_key, by_description`，`approved` 为 `ApprovedCatalog | None`。返回 `TaskMatch(target, candidates, allow_draft, allow_period, issues)`，目标与候选均用现有 `catalog_comparison.SourceItem`，候选为元组，目标可空。
 
-- [ ] 1. 在 `tests.test_template_versions.TemplateFixture` 上测不存在、待审、驳回、缺业务决定、未解决争议、快照损坏和正常批准。用额外合成目录的同一张表中按行排列的 001、002 两条“读数”测排序。覆盖缺号、非法号、未知号、零或单一候选、标点微差。用例之间隔离目录批准历史，避免无意触发跨目录编号争议。同号 `Straße` 的描述填“读数”，另测仅改职责、仅改分组、缺描述、缺分组。
+- [x] 1. 在 `tests.test_template_versions.TemplateFixture` 上测不存在、待审、驳回、缺业务决定、未解决争议、快照损坏和正常批准。用额外合成目录的同一张表中按行排列的 001、002 两条“读数”测排序。覆盖缺号、非法号、未知号、零或单一候选、标点微差。用例之间隔离目录批准历史，避免无意触发跨目录编号争议。同号 `Straße` 的描述填“读数”，另测仅改职责、仅改分组、缺描述、缺分组。
 
 ```python
 def test_unavailable(self): self.assertEqual((match.target, match.candidates, match.allow_draft), (None, (), False))
@@ -109,10 +109,10 @@ def test_changed_group(self): self.assertEqual((match.allow_draft, match.allow_p
 def test_no_group(self): self.assertEqual((match.allow_draft, match.allow_period), (True, False))
 ```
 
-- [ ] 2. 运行 `run_legacy_tests "$MT.test_legacy_catalog"`，预期缺少 `load_catalog`。
-- [ ] 3. 用 `load_snapshots({catalog_id})`、`approved_evidence(catalog_id)` 校验身份、最新轮次及双决定。将已知失败分别映射为 `catalog_not_found, catalog_unapproved, catalog_inconsistent`，禁用整个索引。按 `SHEET_ORDER` 和源行号建中文描述索引。编号命中优先，按设计 3.2 决定两个开关。候选、描述冲突、职责冲突或未知职责均关闭两者。分组不同保留提示。目录事实与前一步设备定位独立。
-- [ ] 4. 运行 `run_legacy_tests "$MT.test_legacy_catalog" "$MT.test_catalog_comparison" "$MT.test_catalog_reviews"`，全部通过。
-- [ ] 5. 提交 `Verify the named catalog and keep description candidates unbound`。
+- [x] 2. 运行 `run_legacy_tests "$MT.test_legacy_catalog"`，预期缺少 `load_catalog`。
+- [x] 3. 用 `load_snapshots({catalog_id})`、`approved_evidence(catalog_id)` 校验身份、最新轮次及双决定。将已知失败分别映射为 `catalog_not_found, catalog_unapproved, catalog_inconsistent`，禁用整个索引。按 `SHEET_ORDER` 和源行号建中文描述索引。编号命中优先，按设计 3.2 决定两个开关。候选、描述冲突、职责冲突或未知职责均关闭两者。分组不同保留提示。目录事实与前一步设备定位独立。
+- [x] 4. 运行 `run_legacy_tests "$MT.test_legacy_catalog" "$MT.test_catalog_comparison" "$MT.test_catalog_reviews"`，全部通过。
+- [x] 5. 提交 `Verify the named catalog and keep description candidates unbound`。
 
 ### Task 4: 比较明确的周期字段并保留缺口（L09–L12、F3）
 
