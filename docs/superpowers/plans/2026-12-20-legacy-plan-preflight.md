@@ -120,7 +120,7 @@ def test_no_group(self): self.assertEqual((match.allow_draft, match.allow_period
 
 **Interfaces** `assess_legacy(row: PreparedRow) -> LegacyParameters` 输出 `values, explicit, missing, issues, comparable`。`explicit` 为有明确依据的字段名集合，`values` 为规范化键值对。`compare_parameters(left: LegacyParameters, right: LegacyParameters) -> tuple[Difference, ...]` 产出 `Difference(field, before, after)`。`draft_parameters(row: ReadinessRow) -> LegacyParameters` 只适配本稿已核实值。缺口留在各自一侧，差异只含可比的双边值。
 
-- [ ] 1. 用 `TIME`、`FIRST` 构造表驱动测试。Other 季度仅给 `rule, frequency`，对照完整月度。固定日、周、月逐一测。Monthly 隐含与显式纯日历均对照同频双触发。覆盖每班、条件、厂家文件换版与三种下层规则、仅有厂家原文、缺分支、错误职责、点检误填两种运行量规则。两边首次时点、日历引用、依据同时改变时逐字段保留差异。测零基准、小时与次数、单位缺失、非法阈值、未知字段和 `America/New_York` 的 2026-11-01 01:30 两个偏移及 03-08 02:30 跳时。
+- [x] 1. 用 `TIME`、`FIRST` 构造表驱动测试。Other 季度仅给 `rule, frequency`，对照完整月度。固定日、周、月逐一测。Monthly 隐含与显式纯日历均对照同频双触发。覆盖每班、条件、厂家文件换版与三种下层规则、仅有厂家原文、缺分支、错误职责、点检误填两种运行量规则。两边首次时点、日历引用、依据同时改变时逐字段保留差异。测零基准、小时与次数、单位缺失、非法阈值、未知字段和 `America/New_York` 的 2026-11-01 01:30 两个偏移及 03-08 02:30 跳时。
 
 ```python
 def test_quarter(self): self.assertEqual((fields, old.missing), (("frequency",), ("first_due", "basis", "calendar")))
@@ -133,11 +133,11 @@ def test_ambiguous_clock(self): self.assertEqual((fold_fields, gap.comparable), 
 def test_invalid_operator(self): self.assertEqual((old.comparable, old.issues[0].path), (False, "parameters.rule"))
 ```
 
-- [ ] 2. 运行 `run_legacy_tests "$MT.test_legacy_rules"`，预期缺少 `assess_legacy`。
-- [ ] 3. 记录人工字段后再调用 `trigger_rules.assess` 或 `inspection_rules.assess_inspection`。分组本身可证明固定频次。维护固定组未提供规则时保留日历字段，列 `rule` 待补并提示运行量未知。点检不要求补运行量。未选择 Other 规则或厂家下层时，分别标 `rule` 或 `underlying` 待补，保留旧原值，不用新稿反填。非法值取出领域错误路径，暂停该行周期比较。保留有效输入与仍可确定的缺口。
-- [ ] 4. 按字段名稳定输出差异。只比较有证据的相同分支及共有日历或运行量字段，单位未明或不同不比读数。厂家先比文件与下层类别，下层相同再比其参数。数值用精确十进制。时间用 `trigger_rules.encode(..., compare=True)` 的本地时刻、偏移与时区键核对，在结果中保持不可变。重确认不参与比较。
-- [ ] 5. 运行 `run_legacy_tests "$MT.test_legacy_rules" "$MT.test_trigger_rules" "$MT.test_inspection_rules"`，全部通过。
-- [ ] 6. 提交 `Compare only evidenced legacy rule fields and preserve unknowns`。
+- [x] 2. 运行 `run_legacy_tests "$MT.test_legacy_rules"`，预期缺少 `assess_legacy`。
+- [x] 3. 记录人工字段后再调用 `trigger_rules.assess` 或 `inspection_rules.assess_inspection`。分组本身可证明固定频次。维护固定组未提供规则时保留日历字段，列 `rule` 待补并提示运行量未知。点检不要求补运行量。未选择 Other 规则或厂家下层时，分别标 `rule` 或 `underlying` 待补，保留旧原值，不用新稿反填。非法值取出领域错误路径，暂停该行周期比较。保留有效输入与仍可确定的缺口。
+- [x] 4. 按字段名稳定输出差异。只比较有证据的相同分支及共有日历或运行量字段，单位未明或不同不比读数。厂家先比文件与下层类别，下层相同再比其参数。数值用精确十进制。时间用 `trigger_rules.encode(..., compare=True)` 的本地时刻、偏移与时区键核对，在结果中保持不可变。重确认不参与比较。
+- [x] 5. 运行 `run_legacy_tests "$MT.test_legacy_rules" "$MT.test_trigger_rules" "$MT.test_inspection_rules"`，全部通过。
+- [x] 6. 提交 `Compare only evidenced legacy rule fields and preserve unknowns`。
 
 ### Task 5: 定位跨文件重复与冲突，不合并原行（L06、L11、F4）
 
