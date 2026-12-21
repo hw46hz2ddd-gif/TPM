@@ -145,7 +145,7 @@ def test_invalid_operator(self): self.assertEqual((old.comparable, old.issues[0]
 
 **Interfaces** `find_duplicates(owners: tuple[Ownership, ...], parameters: dict[int, LegacyParameters]) -> tuple[DuplicateGroup, ...]`。以批内位置查参数。`DuplicateGroup(asset_id, task_key, positions, conflicts)` 的 `conflicts` 为含字段路径和相关位置的 `Issue` 元组。
 
-- [ ] 1. 用三份文件记录同台设备同一 Other 维护任务，都明确 `rule="runtime"`，第一行给小时阈值，第二行给采样时间，第三行给 `unit="hours"` 和 `baseline=0`。完全相同两行和不同依据另设用例。再让第 4 行给出同单位的基准 5。另测未知同号、空号、同名候选、不同设备、未归属、相同参数不同原文，输入顺序打散。
+- [x] 1. 用三份文件记录同台设备同一 Other 维护任务，都明确 `rule="runtime"`，第一行给小时阈值，第二行给采样时间，第三行给 `unit="hours"` 和 `baseline=0`。完全相同两行和不同依据另设用例。再让第 4 行给出同单位的基准 5。另测未知同号、空号、同名候选、不同设备、未归属、相同参数不同原文，输入顺序打散。
 
 ```python
 def test_identical(self): self.assertEqual((g.positions, g.conflicts), ((1, 3), ()))
@@ -155,10 +155,10 @@ def test_wording(self): self.assertEqual([i.path for i in g.conflicts], ["period
 def test_unmatched(self): self.assertEqual([g.task_key for g in groups], ["unknown"])
 ```
 
-- [ ] 2. 运行 `run_legacy_tests "$MT.test_legacy_duplicates"`，预期缺少 `find_duplicates`。
-- [ ] 3. 按稳定 UUID 和非空合法任务键建组，不依赖目录批准或候选。多行即保留全组位置，按首次出现排序。逐字段收集明确的不同值及对应位置。原文、描述、职责、分组与 `reference` 分开核对。参数复用任务 4 的可比规则，冲突不扩散到缺值行。既不填另一行的缺口，也不选出代表行。
-- [ ] 4. 运行 `run_legacy_tests "$MT.test_legacy_duplicates" "$MT.test_legacy_rules"`，全部通过。
-- [ ] 5. 提交 `Flag duplicate legacy tasks without choosing a winning record`。
+- [x] 2. 运行 `run_legacy_tests "$MT.test_legacy_duplicates"`，预期缺少 `find_duplicates`。
+- [x] 3. 按稳定 UUID 和非空合法任务键建组，不依赖目录批准或候选。多行即保留全组位置，按首次出现排序。逐字段收集明确的不同值及对应位置。原文、描述、职责、分组与 `reference` 分开核对。参数复用任务 4 的可比规则，冲突不扩散到缺值行。既不填另一行的缺口，也不选出代表行。
+- [x] 4. 运行 `run_legacy_tests "$MT.test_legacy_duplicates" "$MT.test_legacy_rules"`，全部通过。
+- [x] 5. 提交 `Flag duplicate legacy tasks without choosing a winning record`。
 
 ### Task 6: 辨别最新稿中的漏选、排除、判断和资料状态（L05、L07–L12）
 
