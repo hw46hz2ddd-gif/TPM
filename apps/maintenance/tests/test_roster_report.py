@@ -96,6 +96,14 @@ class ExampleTests(ReportMixin, CalendarFixture, TestCase):
             self.assertEqual((line.message, line.match, line.days.natural), ("未试核", None, None))
             self.assertTrue(line.advice)
 
+    def test_large_source_number_does_not_hide_handover(self):
+        a, b = r1().rows
+        number = 10 ** 4500
+        r = self.trial(roster=replace(r1(), rows=(replace(a, number=number), b)))
+        self.assertEqual(r.coverage.timed.data.rows[0].number, number)
+        self.assertEqual(r.lines[0].match.day, jan(9))
+        self.assertIn("输入位置 1", r.lines[0].message)
+        self.assertIn("B 班开始", r.lines[0].message)
 
 class IntegrityTests(ReportMixin, SimulationFixture, TestCase):
     def setUp(self):

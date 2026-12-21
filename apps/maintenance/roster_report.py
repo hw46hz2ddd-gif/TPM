@@ -73,7 +73,11 @@ def _line(item, coverage, calendar):
         row = coverage.timed.data.rows[fact.position - 1]
         source = f"输入位置 {fact.position}"
         if row.number:
-            source += f"，原行 {row.number}"
+            try:
+                source += f"，原行 {row.number}"
+            except ValueError:
+                # Keep the exact integer on the row even above Python's decimal limit.
+                source += "，原行号见原始记录"
         parts.append(f"{fact.ref} 班{_RELATIONS[fact.relation]}（{source}）")
     if match.day:
         parts.append(f"{item.ref} 班归属日 {match.day}，{match.basis}")
