@@ -91,11 +91,11 @@ Last updated: 2026-12-20
 
 ## Phase twelve scope
 
-The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness-design.md) awaits full approval. The user chose a read-only check of the latest draft. Pending operator decisions keep the whole draft incomplete even when the maintenance side is complete. A verifiable exemption that became obsolete after a maintenance item was marked applicable is historical only. No withdrawal is required. Prepare the implementation plan only after approval.
+The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness-design.md) keeps all edits available during a read-only check. Pending operator decisions keep the whole draft incomplete even when the maintenance side is complete. A verifiable exemption that became obsolete after a maintenance item was marked applicable is historical only. No withdrawal is required. The [six-task implementation plan](docs/superpowers/plans/2026-12-20-asset-plan-readiness.md) covers R01–R15. No phase twelve code or database changes have been made.
 
 ## Next task
 
-Phase twelve is in design on `codex/task12-asset-plan-readiness` from `main@05f8076`. The user authorized the merge of PR #24 and continued design only. A separate design is needed for formal plan approval and activation, including the maintenance exemption check. No schedule, dispatch, production calendar or MES mapping is enabled.
+Task 12 phase twelve covers a read-only check of the latest asset plan on `codex/task12-asset-plan-readiness`, based on `main@05f8076`. The user approved the design on 2026-12-20. Confirm the implementation plan before development. Formal plan approval and activation, scheduling, dispatch, calendar data and MES mapping remain separate work.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
