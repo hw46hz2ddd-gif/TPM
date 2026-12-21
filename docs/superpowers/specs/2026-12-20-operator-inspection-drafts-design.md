@@ -1,6 +1,6 @@
 # Task 12 第十三阶段 · 逐设备操作点检配置草稿与整稿检查
 
-2026-12-20 · 用户已选方案 B。整稿待批准，基线为 [PR #26](https://github.com/hw46hz2ddd-gif/TPM/pull/26) 合并后的 `main@2f4f826`。
+2026-12-20 · 用户已批准方案 B 的完整设计，见[第十三阶段实施计划](../plans/2026-12-20-operator-inspection-drafts.md)。基线为 [PR #26](https://github.com/hw46hz2ddd-gif/TPM/pull/26) 合并后的 `main@2f4f826`。
 
 ## 1. 工程师怎样交接
 
