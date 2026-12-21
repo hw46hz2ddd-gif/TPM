@@ -1,0 +1,56 @@
+from dataclasses import replace
+
+from django.test import SimpleTestCase
+
+from apps.maintenance.roster_input import prepare_roster
+from apps.maintenance.tests.roster_fixtures import r1
+
+
+class InputTests(SimpleTestCase):
+    def setUp(self):
+        self.base = r1()
+        self.a, self.b = self.base.rows
+
+    def prepare(self, **changes):
+        return prepare_roster(replace(self.base, **changes))
+
+    def test_positions_survive_bad_row_and_duplicate_numbers(self):
+        rows = [self.a, {}, self.a]
+        data = self.prepare(rows=rows)
+        rows.clear()
+        self.assertEqual([(x.position, x.number) for x in data.rows], [(1, 21), (2, None), (3, 21)])
+        self.assertEqual([(i.position, i.field) for i in data.issues], [(2, "row")])
+        self.assertIsNone(data.rows[1].raw)
+
+    def test_header_and_row_errors_coexist(self):
+        for number in (True, 0, -1):
+            bad = self.prepare(start=self.a.start, rows=[replace(self.a, number=number, sheet=" ")])
+            self.assertFalse(bad.header.valid or bad.header.range_valid)
+            self.assertEqual({(i.position, i.field) for i in bad.issues},
+                             {(None, "start"), (1, "number"), (1, "sheet")})
+            self.assertTrue(all(i.reason and i.advice for i in bad.issues))
+
+    def test_exact_text_and_safe_raw(self):
+        data = self.prepare(version=" 02 ", rows=[replace(self.a, ref=" a01 ", evidence=" =原文 ", number=True)])
+        row, = data.rows
+        self.assertEqual((data.header.version, row.ref, row.raw.ref, row.evidence, row.number),
+                         ("02", "a01", " a01 ", "=原文", None))
+        mutable = []
+        row, = self.prepare(rows=[replace(self.a, evidence=mutable, ref="A\0", day=self.a.start)]).rows
+        self.assertIsNone(row.raw.evidence)
+        self.assertEqual({i.field for i in row.issues}, {"ref", "day", "evidence"})
+
+    def test_required_header_fields(self):
+        for field in ("ref", "version", "zone", "source", "start", "end"):
+            self.assertFalse(self.prepare(**{field: None}).header.valid)
+        for zone in ("Factory", "posixrules", "localtime", "bad/zone"):
+            self.assertFalse(self.prepare(zone=zone).header.valid)
+        for source in (5, " ", "a\0"):
+            self.assertFalse(self.prepare(source=source).header.valid)
+        self.assertTrue(self.prepare(start=self.base.end).header.valid)
+        self.assertFalse(self.prepare(start=self.base.end, end=self.base.start).header.range_valid)
+
+    def test_shape_is_a_call_error(self):
+        for value in (None, {}, replace(self.base, rows=set()), replace(self.base, rows=iter(()))):
+            with self.assertRaises(TypeError):
+                prepare_roster(value)
