@@ -225,7 +225,7 @@ def test_decision_race(self): self.assertEqual((wins, decisions, pending), (1, 1
 
 **Interfaces:** `history_once(asset_id: UUID) -> ReviewHistory`，含 `entries, missing_ranges, problems, scope`。`detail_once(asset_id: UUID, *, number: int) -> ReviewDetail`，含 `summary, snapshot, current, problems, scope`。摘要含任务 3 的键、稿号及各批号（含 `draft_number, inspection_number, external_count`）、提交人和时间、待核数、状态、决定人和时间、说明。`current` 按设计第 5 节返回当前设备、稿、计数、原模板版本对照、整稿状态与来源核验状态。
 
-- [ ] 1. 通过服务建立两轮、退回理由和新稿，改号改名，换掉旧模板后再将旧模板升版。造空历史、未知轮、外设备同号、打断中间轮、篡改快照或原始凭证。核对查询及原整稿检查、旧计划预检在待审期间无写入、无行锁、无延迟取值。
+- [x] 1. 通过服务建立两轮、退回理由和新稿，改号改名，换掉旧模板后再将旧模板升版。造空历史、未知轮、外设备同号、打断中间轮、篡改快照或原始凭证。核对查询及原整稿检查、旧计划预检在待审期间无写入、无行锁、无延迟取值。
 
 ```python
 def test_history(self): self.assertEqual([e.key.number for e in history.entries], [2, 1])
@@ -236,11 +236,11 @@ def test_source_damage(self): self.assertEqual((detail.snapshot, detail.current.
 def test_payload_damage(self): self.assertEqual((detail.snapshot, detail.summary.external_count), (None, None))
 ```
 
-- [ ] 2. 运行 `sim_tests history`，预期缺少历史接口。
-- [ ] 3. 核对 `read_chain`，按轮倒序列可信摘要与缺失区间。详情只定位指定设备和正整数轮次，拒绝布尔号及未知轮。归属有疑问只显示安全诊断，不能暴露对方操作者、内容或理由。完整性异常时不隐藏其余可信轮次。
-- [ ] 4. 用 `checked_snapshot` 读取当时值，不从当前资料重建。另用原稿、固定复核与相应历史批次及豁免引用核验当时来源，区分后续正常修订和来源损坏。当前整稿独立读取。按原模板集合逐个核实当前生效版，含已移除模板，无法核实时只在当前侧提示。
-- [ ] 5. 运行 `sim_tests history decisions chain`，全部通过，`assertNumQueries(0)` 遍历返回结果不追加查询。
-- [ ] 6. 提交 `Keep historical submission evidence separate from live changes`。
+- [x] 2. 运行 `sim_tests history`，预期缺少历史接口。
+- [x] 3. 核对 `read_chain`，按轮倒序列可信摘要与缺失区间。详情只定位指定设备和正整数轮次，拒绝布尔号及未知轮。归属有疑问只显示安全诊断，不能暴露对方操作者、内容或理由。完整性异常时不隐藏其余可信轮次。
+- [x] 4. 用 `checked_snapshot` 读取当时值，不从当前资料重建。另用原稿、固定复核与相应历史批次及豁免引用核验当时来源，区分后续正常修订和来源损坏。当前整稿独立读取。按原模板集合逐个核实当前生效版，含已移除模板，无法核实时只在当前侧提示。
+- [x] 5. 运行 `sim_tests history decisions chain`，全部通过，`assertNumQueries(0)` 遍历返回结果不追加查询。
+- [x] 6. 提交 `Keep historical submission evidence separate from live changes`。
 
 ### Task 9: 统一公开服务和读事务，完成端到端验收（S01–S12、F5）
 
