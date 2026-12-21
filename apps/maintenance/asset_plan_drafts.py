@@ -12,6 +12,8 @@ from apps.assets.models import Asset
 from .asset_plan_history import DraftSummary, _inconsistent, _restore, _summary
 from .asset_plan_selection import AssetRef, SelectionIssue, SelectionPreview, TemplateChoice, preview_asset_selection
 from .catalog_versions import _check_actor
+from .simulation_chain import assert_editable
+from .simulation_changes import selection_key
 from .checklist_catalog import task_key
 from .models import (
     AssetPlan, AssetPlanVersion, AssetTask, CatalogReview, MaintenanceTemplate, PlanItem, TemplateItem, TemplateReview,
@@ -105,6 +107,7 @@ def _append(plan, number, review, resolved, actor, reason):
 def save_asset_plan_draft(
     asset_id: UUID, *, catalog_id: UUID, templates: tuple[TemplateChoice, ...],
     expected_number: int, actor: AbstractBaseUser, reason: str,
+    expected_round: int = 0,
 ) -> SavedDraft:
     if type(expected_number) is not int or not 0 <= expected_number < 2**31:
         raise ValidationError("预期修订号必须为非负整数。", code="invalid_number")
@@ -116,6 +119,7 @@ def save_asset_plan_draft(
     # Lock the asset even if it has no plan yet. Concurrent first saves share this row.
     asset = _lock_asset(asset_id)
     plan = AssetPlan.objects.select_for_update().filter(asset=asset).first()
+    chain = assert_editable(asset_id, expected_round)
     current = plan.versions.select_related("review").order_by("-number").first() if plan else None
     if plan and current is None:
         raise _inconsistent(0, "计划缺失全部修订")
@@ -127,11 +131,13 @@ def save_asset_plan_draft(
     _lock_actor(actor)
     if current:
         # The latest draft must be readable even if every old selection is being removed.
-        _restore(AssetRef(asset.pk, asset.asset_code, asset.name), current)
+        original = _restore(AssetRef(asset.pk, asset.asset_code, asset.name), current)
     preview = preview_asset_selection(asset_id, catalog_id=catalog_id, templates=templates)
     if not preview.is_valid or not preview.items:
         raise InvalidSelection(preview)
     review, resolved = _resolve(preview, locked)
+    if current and chain.head and selection_key(original.items) == selection_key(preview.items):
+        raise ValidationError("勾选来源未改变，请在原稿修订。", code="simulation_selection_unchanged")
     if plan is None:
         plan, = AssetPlan._writer.bulk_create([AssetPlan(asset=asset)])
     version = _append(plan, number + 1, review, resolved, actor, reason)

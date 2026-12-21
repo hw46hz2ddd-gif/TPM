@@ -130,7 +130,7 @@ def test_limit(self): self.assertEqual(exc.code, "simulation_exhausted")
 
 **Interfaces:** `save_asset_plan_draft`、`save_applicability`、`save_triggers`、`save_inspections`、`save_exemption` 新增仅限关键字参数 `expected_round: int = 0`，返回值不变。两类配置透传给 `lock_configuration`。`selection_key(rows: Iterable[SelectionSource]) -> tuple` 供建稿和重送共用。`simulation_changes.py` 只依赖来源类型，快照类型用 `TYPE_CHECKING` 延迟引入，避免与写入口形成循环导入。在 `save_asset_plan_draft` 比较 `_restore(...).items` 与 `preview.items`。
 
-- [ ] 1. 用任务 3 的夹具分别构造可成功的换勾选、复核、维护、点检、豁免更正。各跑无轮次、待审、刚退回、核对完成、链损坏五种状态。对比业务行，不允许锁定时先创建任务或批次。另测 B 设备可写，原稿同源重排、只换原因、首次送审前同源建稿，及五个入口的原账号规则。
+- [x] 1. 用任务 3 的夹具分别构造可成功的换勾选、复核、维护、点检、豁免更正。各跑无轮次、待审、刚退回、核对完成、链损坏五种状态。对比业务行，不允许锁定时先创建任务或批次。另测 B 设备可写，原稿同源重排、只换原因、首次送审前同源建稿，及五个入口的原账号规则。
 
 ```python
 def test_all_pending(self): self.assertEqual(codes, ["simulation_locked"] * 5)
@@ -140,11 +140,11 @@ def test_reordered_after_return(self): self.assertEqual(exc.code, "simulation_se
 def test_disabled_editor(self): self.assertEqual(accepted, [True, True, False, False, False])
 ```
 
-- [ ] 2. 运行 `sim_tests edits`，预期旧入口接受了待审保存或不认识 `expected_round`。
-- [ ] 3. 在设备、计划锁之后，模板和账号锁之前调用 `assert_editable`。首次建稿在设备锁内处理无计划情形。保留稿号、复核号及各自批号检查。勾选和适用性继续检查账号存在，配置和豁免继续检查启用。共享配置检查接收预期轮号，两个调用点均传入。
-- [ ] 4. 选定来源键用规范任务键、目录项主键、模板 UUID、版本和模板项位置，排序忽略勾选顺序。比较前先沿用原来源校验。首次送审后，若与当前稿同源同选择，在 `_append` 前拒绝重复建稿。换版或改选沿用原新稿清空判断的语义。
-- [ ] 5. 运行 `sim_tests edits chain` 及 `"$PY" manage.py test --settings=config.test_settings "$MT.test_asset_plan_drafts" "$MT.test_asset_plan_applicability" "$MT.test_trigger_writes" "$MT.test_inspection_writes" "$MT.test_exemption_writes"`，全部通过。
-- [ ] 6. 提交 `Guard every plan editor against pending and stale simulation rounds`。
+- [x] 2. 运行 `sim_tests edits`，预期旧入口接受了待审保存或不认识 `expected_round`。
+- [x] 3. 在设备、计划锁之后，模板和账号锁之前调用 `assert_editable`。首次建稿在设备锁内处理无计划情形。保留稿号、复核号及各自批号检查。勾选和适用性继续检查账号存在，配置和豁免继续检查启用。共享配置检查接收预期轮号，两个调用点均传入。
+- [x] 4. 选定来源键用规范任务键、目录项主键、模板 UUID、版本和模板项位置，排序忽略勾选顺序。比较前先沿用原来源校验。首次送审后，若与当前稿同源同选择，在 `_append` 前拒绝重复建稿。换版或改选沿用原新稿清空判断的语义。
+- [x] 5. 运行 `sim_tests edits chain` 及 `"$PY" manage.py test --settings=config.test_settings "$MT.test_asset_plan_drafts" "$MT.test_asset_plan_applicability" "$MT.test_trigger_writes" "$MT.test_inspection_writes" "$MT.test_exemption_writes"`，全部通过。
+- [x] 6. 提交 `Guard every plan editor against pending and stale simulation rounds`。
 
 ### Task 5: 给出送审条件和重送差异（S01–S03、S07–S10、F4）
 

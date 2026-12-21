@@ -126,9 +126,10 @@ _writer = BatchWriter("inspection", InspectionBatch, InspectionEntry, Inspection
 def save_inspections(
     asset_id: UUID, *, draft_number: int, expected_review_number: int, expected_number: int,
     changes: tuple[TriggerChange, ...], actor: AbstractBaseUser, change_reason: str,
+    expected_round: int = 0,
 ) -> InspectionResult:
     ref, version = lock_configuration(asset_id, draft_number, expected_review_number, expected_number,
-                                      actor, change_reason)
+                                      actor, change_reason, expected_round)
     captured = capture(version)
     review, head, _ = captured
     if head == expected_number == 2**31 - 1:

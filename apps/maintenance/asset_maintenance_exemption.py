@@ -13,6 +13,7 @@ from .applicability_results import Status, result_for
 from .asset_plan_drafts import _lock_asset, _lock_sources
 from .asset_plan_history import AssetRef, _require_asset, _require_version, _restore_with_items, _versions
 from .catalog_versions import _check_actor
+from .simulation_chain import assert_editable
 from .checklist_catalog import ChecklistResponsible
 from .exemption_history import basis, exemption_history, load_chain, read_exemption_record, verify_chain
 from .exemption_results import ExemptionResult, PreviousDraft
@@ -126,6 +127,7 @@ def _validate_action(result, action):
 def save_exemption(
     asset_id: UUID, *, draft_number: int, expected_review_number: int, expected_number: int,
     action: str, actor: AbstractBaseUser, change_reason: str = "", reason: str = "", reference: str = "",
+    expected_round: int = 0,
 ) -> ExemptionResult:
     for path, value, minimum in (("draft_number", draft_number, 1),
                                  ("expected_review_number", expected_review_number, 0),
@@ -137,6 +139,7 @@ def save_exemption(
     ref = AssetRef(asset.id, asset.asset_code, asset.name)
     if not AssetPlan.objects.select_for_update().filter(asset=asset).exists():
         raise ValidationError("请先建勾选稿。", code="plan_not_found")
+    assert_editable(asset_id, expected_round)
     version = _require_version(ref, None)
     _lock_sources((), version)
     users = get_user_model().objects.select_for_update(no_key=True)
