@@ -108,7 +108,7 @@ def test_invalid_snapshot(self): self.assertEqual(exc.code, "simulation_snapshot
 
 **Interfaces:** `RoundKey(asset_id: UUID, number: int, round_id: int)`，`read_chain(asset_id: UUID) -> Chain`。内部 `Chain(head, latest, pending, entries, missing_ranges, problem)` 保留可核实记录，`latest/pending` 为对应轮次对象或 `None`。`checked_snapshot(row: PlanReviewRound) -> Snapshot` 核对任务 2 的内容与轮次头。`simulation_chain.py` 顶层只引用模型和基础类型，函数内导入 `unpack`，避免经整稿服务循环导入编辑入口。`assert_editable(asset_id: UUID, expected_round: int) -> Chain` 在调用端持有设备和计划锁时使用。`next_number(head: int) -> int` 单独检查上限。
 
-- [ ] 1. 用 `_writer` 和任务 2 的 `pack` 造第 1 轮已退回、第 2 轮待审。分别删除末轮、挪动稿外键、错挂决定、删计数、伪造待审带决定、两台同轮号、损坏快照内容并测试极大缺口。真实无历史时接受 0，拒绝 `True`、负数、小数及字符串。
+- [x] 1. 用 `_writer` 和任务 2 的 `pack` 造第 1 轮已退回、第 2 轮待审。分别删除末轮、挪动稿外键、错挂决定、删计数、伪造待审带决定、两台同轮号、损坏快照内容并测试极大缺口。真实无历史时接受 0，拒绝 `True`、负数、小数及字符串。
 
 ```python
 def test_no_history(self): self.assertEqual((chain.head, chain.pending, chain.problem), (0, None, ""))
@@ -118,11 +118,11 @@ def test_bad_payload_still_locked(self): self.assertEqual(exc.code, "simulation_
 def test_limit(self): self.assertEqual(exc.code, "simulation_exhausted")
 ```
 
-- [ ] 2. 运行 `sim_tests chain`，预期缺少 `read_chain`。
-- [ ] 3. 取本计划、固定设备 UUID 或稿关系指向本设备的轮次、计数及决定，双向核对归属、稿号、时间、决定号/动作及理由。只允许末轮待审。按相邻轮号和独立计数推导缺失区间，不遍历巨大空洞。单看末号不能证明历史连续，错挂不能消失为无历史。
-- [ ] 4. 链损坏拒写 `simulation_inconsistent`，待审拒编辑 `simulation_locked`，已解锁而预期号不同报 `simulation_conflict`。内容损坏独立报 `simulation_snapshot_invalid`，不改变已核实的锁。仅新开轮次时拒绝 `head == 2**31-1`，将测试中的 `MAX_ROUND` 临时调小验证末轮仍能终结。
-- [ ] 5. 运行 `sim_tests storage snapshot chain`，全部通过。
-- [ ] 6. 提交 `Verify simulation ownership, continuity and pending state`。
+- [x] 2. 运行 `sim_tests chain`，预期缺少 `read_chain`。
+- [x] 3. 取本计划、固定设备 UUID 或稿关系指向本设备的轮次、计数及决定，双向核对归属、稿号、时间、决定号/动作及理由。只允许末轮待审。按相邻轮号和独立计数推导缺失区间，不遍历巨大空洞。单看末号不能证明历史连续，错挂不能消失为无历史。
+- [x] 4. 链损坏拒写 `simulation_inconsistent`，待审拒编辑 `simulation_locked`，已解锁而预期号不同报 `simulation_conflict`。内容损坏独立报 `simulation_snapshot_invalid`，不改变已核实的锁。仅新开轮次时拒绝 `head == 2**31-1`，将测试中的 `MAX_ROUND` 临时调小验证末轮仍能终结。
+- [x] 5. 运行 `sim_tests storage snapshot chain`，全部通过。
+- [x] 6. 提交 `Verify simulation ownership, continuity and pending state`。
 
 ### Task 4: 让全部五个编辑入口服从同一把锁（S05、S07、S08、S11、F3）
 

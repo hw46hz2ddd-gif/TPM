@@ -38,3 +38,21 @@ class SimulationFixture(InspectionFixture):
         with self.assertRaises(ValidationError) as caught:
             fn(*args, **kwargs)
         return caught.exception.code
+
+    def seed_round(self, state="pending", number=1):
+        from apps.maintenance.models import PlanReviewCounter, PlanReviewDecision, PlanReviewRound
+        from apps.maintenance.simulation_snapshot import capture_candidate, pack
+
+        payload, digest = pack(capture_candidate(self.asset.pk).snapshot)
+        common = dict(asset_uuid=self.asset.pk, number=number)
+        row, = PlanReviewRound._writer.bulk_create([PlanReviewRound(
+            **common, version=self.version, draft_number=self.version.number, plan=self.version.plan,
+            submitted_by=self.actor, payload=payload, digest=digest, state=state)])
+        if state != "pending":
+            PlanReviewDecision._writer.bulk_create([PlanReviewDecision(
+                **common, round=row, actor=self.peer, note="请修订", action=state)])
+        if number == 1:
+            PlanReviewCounter._writer.bulk_create([PlanReviewCounter(**common, plan=self.version.plan)])
+        else:
+            PlanReviewCounter._writer.filter(plan=self.version.plan).update(number=number)
+        return row
