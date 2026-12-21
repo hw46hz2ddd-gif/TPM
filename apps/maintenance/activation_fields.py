@@ -95,7 +95,7 @@ def _parameters(key, old, new, status):
     left, right = encode(before, compare=True), encode(after, compare=True)
     changed_role = old.source.source.item.responsible != new.item.source.source.item.responsible
     for path, label in LABELS.items():
-        if path not in before and path not in after:
+        if path not in before and path not in after and path not in new.missing:
             continue
         comparable = (path in before and path in after and not changed_role
                       and _meaning(before, path) == _meaning(after, path))

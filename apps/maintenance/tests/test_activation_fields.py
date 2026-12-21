@@ -109,6 +109,20 @@ class FieldTests(SimulationFixture, TestCase):
         delta, = compare(values).changes
         self.assertEqual((delta.old.value, delta.new.status), (Decimal("0.00"), "未填"))
 
+    def test_rule_switch_lists_new_required_but_empty_fields(self):
+        values = {"rule": "manufacturer", "document": "D1"}
+        change = C(self.other_o, "save", values, ("calendar", "basis", "first_due", "shift", "shift_basis"))
+        self.inspect_save(change, number=1, expected_round=1)
+        result = compare_fields(_read_facts(self.asset.pk), self.base)
+        missing = [(d.path, d.old.status, d.new.status, d.comparable)
+                   for d in result.changes if d.new.status == "未填"]
+        self.assertEqual(missing, [(field, "不适用", "未填", False)
+                                   for field in ("model", "revision", "page", "underlying")])
+        document = next(d for d in result.changes if d.path == "document")
+        self.assertEqual((document.new.value, document.new.status), ("D1", "已填"))
+        self.assertFalse(result.complete)
+        self.assertNotIn("signal", [d.path for d in result.changes])
+
     def test_clear(self):
         self.maintain(C(self.m, "clear", {}), number=1, expected_round=1)
         result = compare_fields(_read_facts(self.asset.pk), self.base)
