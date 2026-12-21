@@ -53,6 +53,7 @@ class ConsistencyTests(WriteFixture, TestCase):
         real = _read_once(self.asset.pk)
         for stale in (replace(real, asset=replace(real.asset, name="临时")),
                       replace(real, review_number=0), replace(real, config_number=1),
+                      replace(real, inspection_number=1),
                       replace(real, exemption_number=1), replace(real, round_no=999),
                       replace(real, templates=(replace(real.templates[0], current_number=99),))):
             with self.subTest(stale=stale):

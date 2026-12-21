@@ -25,6 +25,8 @@ class ReadCoordinates:
     review_number: int = 0
     config_number: int = 0
     config_tail: tuple[int, int] | None = None
+    inspection_number: int = 0
+    inspection_tail: tuple[int, int] | None = None
     exemption_number: int = 0
     exemption_tail: tuple[int, int] | None = None
     effective: tuple[tuple[UUID, int], ...] = ()
@@ -41,6 +43,7 @@ class ReadCoordinates:
             self.catalog_id == report.catalog_id and self.round_no == report.round_no
             and self.review_number == report.review_number
             and report.config_number in (None, self.config_number)
+            and report.inspection_number in (None, self.inspection_number)
             and report.exemption_number in (None, self.exemption_number)
             and self.effective == tuple(sorted((t.template_id, t.current_number) for t in report.templates))
         )
@@ -48,7 +51,9 @@ class ReadCoordinates:
 
 def _coordinates(asset_id: UUID) -> ReadCoordinates:
     asset = _require_asset(asset_id)
-    version = _versions(asset.id).select_related("trigger_counter", "exemption_counter").first()
+    version = _versions(asset.id).select_related(
+        "trigger_counter", "exemption_counter", "inspection_counter",
+    ).first()
     if version is None:
         return ReadCoordinates(asset)
     review = review_for(version)
@@ -60,6 +65,8 @@ def _coordinates(asset_id: UUID) -> ReadCoordinates:
         review_id=review.pk if review else None, review_number=review.number if review else 0,
         config_number=version.trigger_counter.number if hasattr(version, "trigger_counter") else 0,
         config_tail=version.trigger_batches.order_by("-number").values_list("pk", "number").first(),
+        inspection_number=version.inspection_counter.number if hasattr(version, "inspection_counter") else 0,
+        inspection_tail=version.inspection_batches.order_by("-number").values_list("pk", "number").first(),
         exemption_number=version.exemption_counter.number if hasattr(version, "exemption_counter") else 0,
         exemption_tail=version.exemptions.order_by("-number").values_list("pk", "number").first(),
         effective=tuple(sorted(effective.items())),
