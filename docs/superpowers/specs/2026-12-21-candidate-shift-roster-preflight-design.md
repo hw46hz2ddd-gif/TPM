@@ -1,6 +1,6 @@
 # Task 12 第十八阶段 · 候选班表只读预检
 
-2026-12-21　设计草案，待用户审定。基线为 [PR #31](https://github.com/hw46hz2ddd-gif/TPM/pull/31) 合并后的 [main@2a953ac](https://github.com/hw46hz2ddd-gif/TPM/commit/2a953ac906417c247533c70803e4138b13095177)。本稿只讨论设计。
+2026-12-21　用户已批准提交 `6d72a6c` 的设计全文，含文中建议及 S01–S14。基线为 [PR #31](https://github.com/hw46hz2ddd-gif/TPM/pull/31) 合并后的 [main@2a953ac](https://github.com/hw46hz2ddd-gif/TPM/commit/2a953ac906417c247533c70803e4138b13095177)。实施计划另行确认。
 
 ## 1. 工程师要核对什么
 
