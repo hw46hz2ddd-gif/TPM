@@ -152,7 +152,7 @@ def test_disabled_editor(self): self.assertEqual(accepted, [True, True, False, F
 
 **Interfaces:** `has_changes(previous: Snapshot, current: Snapshot) -> bool`。`prepare_once(asset_id: UUID) -> Preparation`，冻结结果含 `report, latest_key, state, locked, edit_round, expected, changed, external, blockers, scope`。无历史时 `state="none"`、`latest_key=None`，链不可信时 `state="unverified"` 且锁定。`expected: SubmissionVersion | None` 仅可提交时给出，含 `asset: AssetRef, plan_id, coordinates: ReadCoordinates, templates, evidence_digest, latest_key, state`。`edit_round` 为最新已终结轮号或 0，待审或链不可信时为 `None`。内部 `evaluate(asset_id: UUID, chain: Chain, candidate: Candidate) -> Preparation` 供任务 6 复用。
 
-- [ ] 1. 覆盖无稿、最新空稿或损坏而旧稿齐全、点检待判、缺日历引用、仅外部待核、需重确认、模板换版、无点检、仅点检、全排除及豁免记录/撤回/失效。分别改判断说明、班次依据、豁免引用。重申同文再确认、改值再还原、同值小数不同精度、只改设备名称、换模板或勾选，验证重送判定。
+- [x] 1. 覆盖无稿、最新空稿或损坏而旧稿齐全、点检待判、缺日历引用、仅外部待核、需重确认、模板换版、无点检、仅点检、全排除及豁免记录/撤回/失效。分别改判断说明、班次依据、豁免引用。重申同文再确认、改值再还原、同值小数不同精度、只改设备名称、换模板或勾选，验证重送判定。
 
 ```python
 def test_blocked(self): self.assertIsNone(blocked.expected)
@@ -163,11 +163,11 @@ def test_reverted(self): self.assertIn("simulation_unchanged", p.blockers)
 def test_damaged_prior(self): self.assertEqual((same_source.expected, changed_source.changed), (None, True))
 ```
 
-- [ ] 2. 运行 `sim_tests preparation`，预期缺少 `prepare_once`。
-- [ ] 3. 按 `selection_key` 匹配，比较结论、判断说明、规范参数和依据、当前豁免理由与引用。用 `trigger_rules.encode(values, compare=True)` 比较数值和带偏移及区名的时间。忽略操作人、批号、操作时间、流水 ID、变更说明与展示名。首次到期和采样时间是业务参数，必须参与比较。只比最近终结轮。快照损坏时独立还原其可信原稿选择与本稿比较，只有可证实的勾选或模板变化才允许重送，其余返回人工核实提示。
-- [ ] 4. 汇合第 2、3 项证据、`readiness_consistency._coordinates` 以及原始引用模板版本。保留原检查状态和问题位置。按整稿状态核对两侧资料、维护与有效豁免互斥及最新计数可信。点检侧“无点检项”“无适用点检项”均可满足门槛，不能硬性要求点检状态等于“已齐”。豁免测试数组依次对应已记录、待重确认、已撤回、恢复适用且维护配齐。送审版本包含完整内容校验值以识别同号异值。未变、待审、计数耗尽或损坏均不给送审版本，不隐式写入。
-- [ ] 5. 运行 `sim_tests preparation snapshot edits`，全部通过，另断言结果在事务外访问无额外 SQL。
-- [ ] 6. 提交 `Report eligibility and require a substantive change before resubmission`。
+- [x] 2. 运行 `sim_tests preparation`，预期缺少 `prepare_once`。
+- [x] 3. 按 `selection_key` 匹配，比较结论、判断说明、规范参数和依据、当前豁免理由与引用。用 `trigger_rules.encode(values, compare=True)` 比较数值和带偏移及区名的时间。忽略操作人、批号、操作时间、流水 ID、变更说明与展示名。首次到期和采样时间是业务参数，必须参与比较。只比最近终结轮。快照损坏时独立还原其可信原稿选择与本稿比较，只有可证实的勾选或模板变化才允许重送，其余返回人工核实提示。
+- [x] 4. 汇合第 2、3 项证据、`readiness_consistency._coordinates` 以及原始引用模板版本。保留原检查状态和问题位置。按整稿状态核对两侧资料、维护与有效豁免互斥及最新计数可信。点检侧“无点检项”“无适用点检项”均可满足门槛，不能硬性要求点检状态等于“已齐”。豁免测试数组依次对应已记录、待重确认、已撤回、恢复适用且维护配齐。送审版本包含完整内容校验值以识别同号异值。未变、待审、计数耗尽或损坏均不给送审版本，不隐式写入。
+- [x] 5. 运行 `sim_tests preparation snapshot edits`，全部通过，另断言结果在事务外访问无额外 SQL。
+- [x] 6. 提交 `Report eligibility and require a substantive change before resubmission`。
 
 ### Task 6: 在短事务内送审并冻结编辑（S01、S02、S05、S11、S12）
 
