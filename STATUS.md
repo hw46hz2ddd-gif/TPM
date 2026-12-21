@@ -1,5 +1,7 @@
 # Project Status
 
+Task 12 phase sixteen is complete locally on `codex/task12-phase-sixteen` at product commit `78a9aac`. The user approved the [design](docs/superpowers/specs/2026-12-21-asset-plan-activation-gaps-design.md) and the [eight-task TDD plan](docs/superpowers/plans/2026-12-21-asset-plan-activation-gaps.md). All eight tasks have separate commits. An independent review of `8def70d..0de502a` found three issues. All three have [regression tests and separate fixes](docs/superpowers/plans/2026-12-21-asset-plan-activation-gaps.md#独立审查与整改).
+
 [PR #29](https://github.com/hw46hz2ddd-gif/TPM/pull/29) merged Task 12 phase fifteen into [`main@8def70d`](https://github.com/hw46hz2ddd-gif/TPM/commit/8def70d961e971d6420f916f94ddcc5e66fa76b6) on 2026-12-21 (New York). The source branch, GitHub test merge and final merge have the same tree. Both copies of `codex/task12-phase-fifteen` remain at `35f3092`. GitHub reported no check runs, commit statuses or formal PR reviews. The six findings from independent local review were fixed and regression-tested before publication.
 
 [PR #28](https://github.com/hw46hz2ddd-gif/TPM/pull/28) merged Task 12 phase fourteen into [`main@15f4d85`](https://github.com/hw46hz2ddd-gif/TPM/commit/15f4d853943619e156f53d3fd0fd527873e5139d) on 2026-12-20 (New York). The source head, GitHub test merge and final merge have the same tree. Local and remote `codex/task12-phase-fourteen` remain at `358abdb`. GitHub reported no automated checks or formal PR reviews. The full branch received an independent local review and four fixes before merge.
@@ -30,6 +32,8 @@
 Last updated: 2026-12-21
 
 ## Current baseline
+
+- Task 12 phase sixteen adds [read_plan_activation_gaps(asset_id)](apps/maintenance/asset_plan_activation_gaps.py). The immutable result lists required material, blocking reasons and available evidence per item in the latest draft. It compares business fields and provenance separately against the last trusted simulated submission. A damaged historical source limits comparison without changing a trustworthy current verdict. External evidence remains unverified. Simulation is optional. No formal approval, activation, dispatch, new schema or write path.
 
 - Task 12 phase fifteen follows the [approved design](docs/superpowers/specs/2026-12-20-asset-plan-simulated-review-design.md) and [nine-task TDD plan](docs/superpowers/plans/2026-12-20-asset-plan-simulated-review.md). The [internal service](apps/maintenance/asset_plan_simulation.py) exposes `prepare_plan_review`, `submit_plan_review`, `decide_plan_review`, `plan_review_history` and `read_plan_review`. Pass the current preparation's expected version to submit. While pending, all five plan editors reject writes. After a reasoned return or simulated check, pass the refreshed `edit_round` as `expected_round` on edits. External checks remain visible and unresolved. No simulation authorizes work. Migration `maintenance.0011` adds three empty tables. Assess pending locks and back up history before reversal. See the [data dictionary](docs/data-dictionary/2026-12-03-current-model-baseline.md).
 
@@ -113,7 +117,7 @@ The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness
 
 ## Next task
 
-On 2026-12-21 the user approved the [phase sixteen design](docs/superpowers/specs/2026-12-21-asset-plan-activation-gaps-design.md) at `7830564` on `codex/task12-phase-sixteen`, based on `main@8def70d`. Approval covers the design only. The [eight-task TDD plan for G01–G14](docs/superpowers/plans/2026-12-21-asset-plan-activation-gaps.md) is ready for user review. Confirm the plan and execution method before implementation. Each task has a separate commit, followed by independent review of the whole branch and checks on SQLite and PostgreSQL. No phase sixteen product code has been written. Check the latest draft and list missing evidence, reasons and required materials per item. Compare business values against the latest simulated submission and show provenance changes separately. Simulation is optional. External checks remain required before activation. Formal approval, activation and dispatch are out of scope. Preserve the existing worktrees and branches.
+Decide how to integrate the verified local phase sixteen branch into `main`. The earlier backlog entry awaiting plan approval is superseded by the approved plan and acceptance record above. No phase sixteen push, PR or merge has been performed. Preserve the existing worktrees and branches.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -167,6 +171,8 @@ The [Q01–Q06 handoff](docs/handoffs/2026-12-20-quality-integration.md) records
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- Phase sixteen, 2026-12-21. Both full suites at `78a9aac` discovered 1,153 tests with zero failures. In-memory SQLite passed 1,013 with 140 PostgreSQL-only skips. Isolated PostgreSQL 16 passed 1,152 with one SQLite-only vendor guard skipped. All 68 additions ran on PostgreSQL, including 15 multi-connection cases. Both system checks passed with no migration drift. Only synthetic data was used. All private instances were stopped and their sockets and PID files checked. See the [acceptance record](docs/superpowers/plans/2026-12-21-asset-plan-activation-gaps.md#最终双库验收) for G01–G14 and F1–F5.
 
 - Before and after merging PR #29, both full suites discovered 1,085 tests with zero failures. In-memory SQLite passed 961 with 124 PostgreSQL-only skips. Isolated PostgreSQL 16.15 passed 1,084 with one SQLite-only skip, including all 107 new tests. The post-merge run used a verified clean export of `8def70d`. Both system and migration checks passed. Both temporary servers were stopped and their PID files and sockets were absent. No business data was used.
 
