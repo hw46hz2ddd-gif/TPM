@@ -10,6 +10,8 @@ class ReadEvidence:
     sequences: list[tuple] = field(default_factory=list)
     chains: list[tuple] = field(default_factory=list)
     drafts: list[tuple] = field(default_factory=list)
+    review_numbers: list[tuple[int, int]] = field(default_factory=list)
+    effective: list[tuple] = field(default_factory=list)
 
 
 # One collector per checked attempt. Ordinary reads and writers do not collect evidence.

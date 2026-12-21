@@ -43,11 +43,16 @@ def _read_facts(asset_id: UUID) -> DraftFacts:
 
     try:
         captured = capture(version)
+        if evidence is not None:
+            evidence.review_numbers.append((version.review.round_no, captured[0].number if captured[0] else 0))
         triggers, rows = asset_plan_triggers._read(asset, version, True, captured)
         exemption = asset_maintenance_exemption._assess(
             asset, version, True, load_chain(asset, version), captured[0]
         )
         inspection_sources = inspection_history.capture(version)
+        if evidence is not None:
+            review = inspection_sources[0]
+            evidence.review_numbers.append((version.review.round_no, review.number if review else 0))
         if captured[0] != inspection_sources[0]:
             raise ValidationError("复核版本不一致。", code="review_inconsistent")
         inspections = asset_plan_inspections._current(asset, version, inspection_sources)
