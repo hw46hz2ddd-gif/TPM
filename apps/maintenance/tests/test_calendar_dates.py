@@ -48,6 +48,19 @@ class DateTests(SimpleTestCase):
                 self.assertEqual(result.original, stamp)
                 self.assertTrue(result.local is None and result.day is None and result.reason)
 
+    def test_local_fold_keeps_distinct_instant_evidence(self):
+        day = date(2026, 11, 1)
+        zone = ZoneInfo("America/New_York")
+        days = calendar(start=day, end=day, zone=zone.key, rows=[DayRow(day, True, False)])
+        first = datetime(2026, 11, 1, 1, 30, tzinfo=zone)
+        earlier = locate(days, first)
+        later = locate(days, first.replace(fold=1))
+        self.assertEqual(earlier.original.isoformat(), "2026-11-01T01:30:00-04:00")
+        self.assertEqual(later.local.isoformat(), "2026-11-01T01:30:00-05:00")
+        self.assertNotEqual(earlier, later)
+        self.assertEqual(len({earlier, later}), 2)
+        self.assertEqual(locate(days, first), earlier)
+
 
 class WorkdayTests(SimpleTestCase):
     def hint(self, days, n=8):

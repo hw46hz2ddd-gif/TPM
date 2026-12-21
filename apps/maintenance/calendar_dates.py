@@ -1,6 +1,6 @@
 """Local dates for one candidate. The original due instant never changes."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -14,6 +14,12 @@ class FirstDay:
     day: Day | None
     day_delta: int | None
     reason: str = ""
+    original_iso: str | None = field(init=False)
+
+    def __post_init__(self):
+        # Same-zone datetime equality ignores fold. Include the original UTC offset in value identity.
+        raw = self.original.isoformat() if self.original is not None else None
+        object.__setattr__(self, "original_iso", raw)
 
 
 def locate(coverage: Coverage, first_due: datetime | None) -> FirstDay:
