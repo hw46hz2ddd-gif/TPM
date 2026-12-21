@@ -62,7 +62,7 @@ git commit -m "$message" -- "${files[@]}"
 
 **Interfaces:** 三表继承 `_History`，外键均 `PROTECT`。`PlanReviewCounter(plan, asset_uuid, number)` 以计划一对一保存末号。`PlanReviewRound(plan, version, asset_uuid, draft_number, number, state, submitted_by, submitted_at, payload, digest)` 单独固定设备、计划和稿，`payload` 用 JSONField，`digest` 为 64 位十六进制文本。`PlanReviewDecision(round, asset_uuid, number, action, actor, decided_at, note)` 对轮次一对一。账号关联现有用户，时间取服务端。`state` 仅 `pending/returned/checked`，决定 `action` 仅后两者。
 
-- [ ] 1. 仿 `tests/test_inspection_storage.py`，带已保存的勾选、复核、维护、点检和豁免历史从 `0010_operator_inspections` 升级，比较旧表全量行。使用历史模型或在退到 0010 前建立夹具，结束恢复叶节点。另测非正号、同计划同号、双待审、双决定、非法状态、空退回理由、公有增删改和删除受保护来源。
+- [x] 1. 仿 `tests/test_inspection_storage.py`，带已保存的勾选、复核、维护、点检和豁免历史从 `0010_operator_inspections` 升级，比较旧表全量行。使用历史模型或在退到 0010 前建立夹具，结束恢复叶节点。另测非正号、同计划同号、双待审、双决定、非法状态、空退回理由、公有增删改和删除受保护来源。
 
 ```python
 def test_upgrade(self): self.assertEqual((before == after, new_counts), (True, (0, 0, 0)))
@@ -72,11 +72,11 @@ def test_direct_update(self): self.assertRaises(ValidationError, PlanReviewRound
 def test_protected(self): self.assertRaises(ProtectedError, delete_referenced_actor)
 ```
 
-- [ ] 2. 运行 `sim_tests storage`，预期缺少轮次模型。
-- [ ] 3. 在 `models.py` 定义上述字段、正数检查、状态白名单、每计划轮号唯一、`state="pending"` 条件唯一和退回说明非空约束。测试用独立保存点隔离每次约束失败。旧计划不建计数行，零表示从未送审。
-- [ ] 4. 运行 `"$PY" manage.py makemigrations maintenance --name plan_simulation --settings=config.test_settings`，核实只新增三表及相关约束。数据字典记录 0011、首次送审前的空表语义、回退丢锁和历史的备份要求。
-- [ ] 5. 运行 `sim_tests storage` 和 `"$PY" manage.py makemigrations --check --dry-run --settings=config.test_settings`，预期通过且无漂移。
-- [ ] 6. 提交 `Store protected asset plan simulation rounds and decisions`。
+- [x] 2. 运行 `sim_tests storage`，预期缺少轮次模型。
+- [x] 3. 在 `models.py` 定义上述字段、正数检查、状态白名单、每计划轮号唯一、`state="pending"` 条件唯一和退回说明非空约束。测试用独立保存点隔离每次约束失败。旧计划不建计数行，零表示从未送审。
+- [x] 4. 运行 `"$PY" manage.py makemigrations maintenance --name plan_simulation --settings=config.test_settings`，核实只新增三表及相关约束。数据字典记录 0011、首次送审前的空表语义、回退丢锁和历史的备份要求。
+- [x] 5. 运行 `sim_tests storage` 和 `"$PY" manage.py makemigrations --check --dry-run --settings=config.test_settings`，预期通过且无漂移。
+- [x] 6. 提交 `Store protected asset plan simulation rounds and decisions`。
 
 ### Task 2: 固定整稿快照和逐项真实依据（S01–S04、S10、F1）
 
