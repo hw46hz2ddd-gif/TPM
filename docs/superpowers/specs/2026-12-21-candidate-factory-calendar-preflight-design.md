@@ -1,6 +1,6 @@
 # Task 12 第十七阶段 · 候选工厂日历只读预检
 
-2026-12-21　设计稿，待用户审定。基线为 [PR #30](https://github.com/hw46hz2ddd-gif/TPM/pull/30) 合并后的 `main@78f999f`。本阶段只讨论设计。
+2026-12-21　用户已批准提交 `73d3ee1` 的设计全文，含文中设计建议。基线为 [PR #30](https://github.com/hw46hz2ddd-gif/TPM/pull/30) 合并后的 `main@78f999f`。实施计划另行确认。
 
 ## 1. 工程师要判断什么
 

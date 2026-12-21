@@ -117,7 +117,7 @@ The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness
 
 ## Next task
 
-The user chose a read-only preflight of one explicitly supplied daily calendar against the latest equipment plan. Review the [Task 12 phase seventeen design](docs/superpowers/specs/2026-12-21-candidate-factory-calendar-preflight-design.md) with the user before implementation planning. The independent design review found no unresolved planning questions. The proposed C01–C14 scenarios have not been implemented. No calendar is stored or bound, and formal checks, approval, activation and dispatch remain unchanged. Preserve existing worktrees and branches.
+The user approved the full [Task 12 phase seventeen design](docs/superpowers/specs/2026-12-21-candidate-factory-calendar-preflight-design.md) at `73d3ee1` on 2026-12-21. Prepare a TDD implementation plan for C01–C14 and submit it for user review. Implementation has not started. Preserve existing worktrees and branches.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
