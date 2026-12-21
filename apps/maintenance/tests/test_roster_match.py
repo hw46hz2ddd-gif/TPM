@@ -88,3 +88,45 @@ class MatchTests(SimpleTestCase):
             self.assertIn("扩大覆盖期", r.advice)
             self.assertNotIn("补首期", r.advice)
             self.assertIn("补首期", trial(*rows, due=outside.end + EPS).advice)
+
+    def test_only_inferences_depending_on_uncertain_midnight_stop(self):
+        from datetime import date, datetime
+        from zoneinfo import ZoneInfo
+
+        for zone, begin, day, last in (
+            ("America/Havana", date(2020, 11, 1), date(2020, 11, 3), date(2020, 11, 4)),
+            ("Pacific/Apia", date(2011, 12, 30), date(2011, 12, 31), date(2012, 1, 2)),
+            ("UTC", jan(8), jan(10), date.max),
+        ):
+            t = datetime.combine(day, at(10, 9).time(), ZoneInfo(zone))
+            row = ShiftRow("A", t, t.replace(hour=15))
+            coverage = analyze(row, zone=zone, start=begin, end=last)
+            self.assertIsNone(coverage.gaps)
+            self.assertTrue(coverage.issues)
+            result = match_shift(coverage, "A", t.astimezone(UTC))
+            self.assertEqual((result.state, result.day), ("matched", day))
+            self.assertEqual([f.relation for f in result.facts], ["start"])
+
+    def test_unresolved_edge_is_not_a_missing_or_broken_shift(self):
+        from datetime import date, datetime
+        from zoneinfo import ZoneInfo
+
+        zone = ZoneInfo("America/Havana")
+        edge = datetime(2020, 11, 1, 0, 15, fold=0, tzinfo=zone)
+        middle = edge.replace(day=3, hour=4)
+        uncertain = ShiftRow("A", edge, edge.replace(hour=2))
+        certain = ShiftRow("A", middle, middle.replace(hour=7))
+        c = analyze(uncertain, certain, zone=zone.key, start=edge.date(), end=date(2020, 11, 7))
+        self.assertEqual((c.counts, c.unlocated), ((2, 2), ()))
+        blocked = match_shift(c, "A", edge.astimezone(UTC))
+        self.assertEqual((blocked.related, blocked.day, blocked.facts), ((1,), None, ()))
+        self.assertIn("边界", blocked.advice)
+        self.assertNotIn("无法定位", blocked.advice)
+        self.assertEqual(match_shift(c, "A", middle.astimezone(UTC)).day, middle.date())
+
+        # An ambiguous closing midnight must not be selected to admit an edge shift.
+        closing = ShiftRow("A", edge.replace(month=10, day=31, hour=22), edge, date(2020, 10, 31), "样例")
+        c = analyze(closing, zone=zone.key, start=date(2020, 10, 30), end=date(2020, 10, 31))
+        blocked = match_shift(c, "A", closing.start.astimezone(UTC))
+        self.assertIsNone(blocked.day)
+        self.assertIn("边界", blocked.advice)

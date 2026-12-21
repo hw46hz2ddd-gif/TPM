@@ -36,14 +36,22 @@ def _facts(coverage, instant):
 
 
 def _unmatched(rows, facts, instant):
-    crossing = tuple(x for x in rows if x.state == "outside" and x.start <= instant <= x.end)
+    touching = tuple(x for x in rows if x.state in ("outside", "unknown") and x.start <= instant <= x.end)
     if not rows:
         state, advice = "no_ref", "清单没有该班次引用，请核对计划引用与班表"
-    elif crossing:
-        rows = crossing
-        state, advice = "no_period", "首期涉及的班次超出范围，请扩大覆盖期"
+    elif touching:
+        rows = touching
+        states = {x.state for x in rows}
+        reasons = []
+        if "outside" in states:
+            reasons.append("首期涉及的班次超出范围，请扩大覆盖期")
+        if "unknown" in states:
+            reasons.append("首期涉及的班次范围未定，请核实覆盖边界")
+        state, advice = "no_period", "。".join(reasons)
     elif any(x.state == "inside" for x in rows):
         state, advice = "no_period", "该引用在首期无对应时段，请补首期班次记录"
+    elif any(x.state == "unknown" for x in rows):
+        state, advice = "no_period", "班次范围未定，请核实覆盖边界"
     elif any(x.state == "outside" for x in rows):
         state, advice = "no_period", "该引用的班次超出范围，请扩大覆盖期"
     else:
@@ -53,7 +61,7 @@ def _unmatched(rows, facts, instant):
 
 def _interferes(other: TimedRow, shift: TimedRow, instant: datetime) -> bool:
     u, v = other.start, other.end
-    if other.state == "outside":
+    if other.state in ("outside", "unknown"):
         return max(shift.start, u) < min(shift.end, v) or u <= instant <= v
     # A single endpoint can rule out interference but cannot supply an interval.
     if u is not None and v is None:

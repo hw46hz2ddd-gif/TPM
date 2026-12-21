@@ -74,25 +74,38 @@ def _roundtrip(stamp, zone):
 def _midnight(day, zone):
     wall = datetime.combine(day, time.min, tzinfo=zone)
     candidates = {_roundtrip(wall.replace(fold=f), zone) for f in (0, 1)} - {None}
-    if len(candidates) == 1:
-        return candidates.pop()
+    return tuple(sorted(candidates))
 
 
 def _bounds(header, zone, issues):
     if not header.range_valid or not zone:
-        return None
-    start = _midnight(header.start, zone)
-    if not start:
+        return (), ()
+    starts = _midnight(header.start, zone)
+    if len(starts) != 1:
         issues.append(Issue(None, "start", "boundary", f"{header.start} 午夜无法唯一确定", "请核对起日和时区"))
     if header.end == date.max:
         issues.append(Issue(None, "end", "overflow", f"{header.end} 的次日超出范围", "请核对止日"))
-        return None
+        return starts, ()
     after = header.end + timedelta(days=1)
-    end = _midnight(after, zone)
-    if not end:
+    ends = _midnight(after, zone)
+    if len(ends) != 1:
         issues.append(Issue(None, "end", "boundary", f"{after} 午夜无法唯一确定", "请核对止日和时区"))
-    if start and end:
-        return Span(start, end)
+    return starts, ends
+
+
+def _range_state(header, edges, row, start, end):
+    if not header.range_valid:
+        return "unknown"
+    starts, ends = edges
+    # Accept an interval only if every possible midnight admits it. Without
+    # a midnight, a distinct interior local date is independent of that edge.
+    before = start < starts[0] if starts else row.start.date() < header.start
+    after = end > ends[-1] if ends else (row.end.date() - header.end).days > 1
+    if before or after:
+        return "outside"
+    left = start >= starts[-1] if starts else row.start.date() > header.start
+    right = end <= ends[0] if ends else row.end.date() <= header.end
+    return "inside" if left and right else "unknown"
 
 
 def _endpoint(row, field, zone, issues):
@@ -126,7 +139,7 @@ def _attribution(row, issues):
     return None, None
 
 
-def _timed(row, zone, bounds):
+def _timed(row, zone, header, edges):
     issues = list(row.issues)
     start = _endpoint(row, "start", zone, issues)
     end = _endpoint(row, "end", zone, issues)
@@ -137,14 +150,10 @@ def _timed(row, zone, bounds):
             code = "zero" if start == end else "reversed"
             reason = "班次时长为零" if start == end else "结束早于开始"
             issues.append(Issue(row.position, "end", code, reason, "请明写两端实际日期和时刻"))
-        elif not bounds:
-            state = "unknown"
-        elif bounds.start <= start and end <= bounds.end:
-            state = "inside"
         else:
-            state = "outside"
-            issues.append(Issue(row.position, "interval", "outside", "班次跨出声明范围", "请扩大覆盖期，不能裁剪班次"))
-        if start < end:
+            state = _range_state(header, edges, row, start, end)
+            if state == "outside":
+                issues.append(Issue(row.position, "interval", "outside", "班次跨出声明范围", "请扩大覆盖期，不能裁剪班次"))
             day, basis = _attribution(row, issues)
     return TimedRow(row, start, end, state, day, basis, tuple(issues))
 
@@ -152,7 +161,9 @@ def _timed(row, zone, bounds):
 def resolve_times(data: PreparedRoster) -> TimedRoster:
     zone = ZoneInfo(data.header.zone) if data.header.zone else None
     issues = [i for i in data.issues if i.position is None]
-    bounds = _bounds(data.header, zone, issues)
-    rows = tuple(_timed(row, zone, bounds) for row in data.rows)
+    edges = _bounds(data.header, zone, issues)
+    starts, ends = edges
+    bounds = Span(starts[0], ends[0]) if len(starts) == len(ends) == 1 else None
+    rows = tuple(_timed(row, zone, data.header, edges) for row in data.rows)
     issues.extend(i for x in rows for i in x.issues)
     return TimedRoster(data, bounds, rows, tuple(issues))
