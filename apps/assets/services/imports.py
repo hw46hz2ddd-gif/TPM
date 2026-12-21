@@ -372,6 +372,11 @@ def _parse_sheet(workbook) -> tuple[list[dict], list[ImportIssue]]:
     issues: list[ImportIssue] = []
     columns: dict[str, int] = {}
     for column_index, cell in enumerate(header_row):
+        if cell.data_type == "e":
+            issues.append(_issue(
+                1, "header", cell.value, f"{cell.coordinate} 包含 Excel 错误值，请修正后重新上传。"
+            ))
+            continue
         if cell.data_type == "f":
             issues.append(_issue(1, "header", cell.value, "表头不能使用公式。"))
             continue

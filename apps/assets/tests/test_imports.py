@@ -234,6 +234,34 @@ class AssetWorkbookImportTests(TestCase):
         batch = import_asset_workbook(buffer, filename="preview.xlsx")
         self.assertEqual(batch.imported_count, 1)
 
+    def test_optional_excel_error_header_is_located_in_page_and_csv(self):
+        content = xlsx_bytes(headers=(*CHINESE_HEADERS[:-1], "#N/A"))
+        response = self.client.post(
+            reverse("assets:import"), {"workbook": upload(content)}, follow=True
+        )
+        batch = AssetImportBatch.objects.get()
+        self.assertEqual(batch.status, AssetImportBatch.Status.FAILED)
+        self.assertFalse(Asset.objects.exists())
+        self.assertContains(response, "I1")
+        self.assertContains(response, "Excel 错误值")
+        report = list(csv.reader(io.StringIO(build_import_report(batch).decode("utf-8-sig"))))
+        self.assertEqual(report[1][:3], ["1", "表头", "#N/A"])
+        self.assertIn("I1", report[1][3])
+        self.assertIn("Excel 错误值", report[1][3])
+
+    def test_literal_excel_error_text_in_optional_field_is_preserved(self):
+        workbook = load_workbook(io.BytesIO(xlsx_bytes()))
+        cell = workbook.active["I2"]
+        cell.value = "#N/A"
+        cell.data_type = "s"
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        workbook.close()
+
+        batch = import_asset_workbook(buffer, filename="assets.xlsx")
+        self.assertEqual(batch.imported_count, 1)
+        self.assertEqual(Asset.objects.get().manufacturer, "#N/A")
+
     def test_excel_errors_in_required_and_optional_cells_block_the_whole_batch(self):
         bad = ("P-101", "Pump", "M", "Bay", 2024, "#N/A", "L", "P", "#REF!")
         batch = import_asset_workbook(
