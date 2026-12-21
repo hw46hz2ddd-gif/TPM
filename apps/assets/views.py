@@ -6,7 +6,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_GET
 
-from apps.assets.forms import AssetForm, AssetImportForm
+from apps.assets.forms import AssetForm, AssetImportForm, AssetUpdateForm
 from apps.assets.models import Asset, AssetImportBatch
 
 
@@ -52,19 +52,22 @@ def asset_create(request: HttpRequest) -> HttpResponse:
 
 @require_http_methods(["GET", "POST"])
 def asset_update(request: HttpRequest, asset_id) -> HttpResponse:
-    asset = get_object_or_404(Asset, pk=asset_id)
     if request.method == "POST":
-        form = AssetForm(request.POST, instance=asset)
-        if form.is_valid():
-            try:
-                with transaction.atomic():
-                    form.save()
-            except IntegrityError:
-                form.add_error("asset_code", "设备编号已被其他操作占用，请修改后重试。")
-            else:
-                return redirect("assets:detail", asset_id=asset.pk)
+        data = request.POST
+        with transaction.atomic():
+            asset = get_object_or_404(Asset.objects.select_for_update(), pk=asset_id)
+            form = AssetUpdateForm(data, instance=asset)
+            if form.is_valid():
+                try:
+                    with transaction.atomic():
+                        form.save()
+                except IntegrityError:
+                    form.add_error("asset_code", "设备编号已被其他操作占用，请修改后重试。")
+                else:
+                    return redirect("assets:detail", asset_id=asset.pk)
     else:
-        form = AssetForm(instance=asset)
+        asset = get_object_or_404(Asset, pk=asset_id)
+        form = AssetUpdateForm(instance=asset)
     return render(request, "assets/asset_form.html", {"form": form, "asset": asset})
 
 

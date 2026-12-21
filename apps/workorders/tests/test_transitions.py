@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -110,6 +110,14 @@ class WorkOrderCreationTests(TestCase):
         )
 
         self.assertEqual(work_order.state_events.get().occurred_at, occurred_at)
+
+    def test_create_rejects_an_event_without_a_time_zone_before_writing(self):
+        with self.assertRaises(InvalidWorkOrderTransition):
+            create_work_order(
+                asset=self.asset, order_type="maintenance", occurred_at=datetime(2026, 12, 1, 9)
+            )
+        self.assertFalse(WorkOrder.objects.exists())
+        self.assertFalse(WorkOrderStateEvent.objects.exists())
 
     def test_create_work_order_rejects_unknown_order_type_without_writes(self):
         with self.assertRaises(InvalidWorkOrderTransition):
@@ -286,17 +294,34 @@ class WorkOrderTransitionTestBase(TestCase):
             expected_state_version=work_order.state_version,
         )
 
-    def submit_order(self, work_order, *, completed_at):
+    def submit_order(self, work_order, *, completed_at, occurred_at=None):
         return transition_work_order(
             work_order_id=work_order.pk,
             to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
             actor=self.maintainer,
             expected_state_version=work_order.state_version,
             execution_completed_at=completed_at,
+            occurred_at=occurred_at,
         )
 
 
 class WorkOrderTransitionBehaviorTests(WorkOrderTransitionTestBase):
+    def test_completion_and_submission_can_be_the_same_instant_in_different_zones(self):
+        from zoneinfo import ZoneInfo
+
+        order = self.create_order_in_state(WorkOrder.Status.IN_PROGRESS)
+        submitted = datetime(2026, 12, 1, 9, tzinfo=UTC)
+        result = transition_work_order(
+            work_order_id=order.pk,
+            to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+            actor=self.maintainer,
+            expected_state_version=order.state_version,
+            execution_completed_at=submitted.astimezone(ZoneInfo("Asia/Shanghai")),
+            occurred_at=submitted,
+        )
+        result.refresh_from_db()
+        self.assertEqual(result.execution_completed_at, submitted)
+
     def test_pending_can_start_and_records_actor_and_event_time(self):
         work_order = self.create_pending_order()
         occurred_at = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
@@ -422,12 +447,33 @@ class WorkOrderTransitionBehaviorTests(WorkOrderTransitionTestBase):
             [first_completion, second_completion],
         )
 
+    def test_acceptance_can_equal_submission_in_another_time_zone(self):
+        from zoneinfo import ZoneInfo
+
+        instant = datetime(2026, 12, 1, 9, tzinfo=UTC)
+        order = self.submit_order(
+            self.create_order_in_state(WorkOrder.Status.IN_PROGRESS),
+            completed_at=instant,
+            occurred_at=instant,
+        )
+        closed = transition_work_order(
+            work_order_id=order.pk,
+            to_status=WorkOrder.Status.CLOSED,
+            actor=self.foreman,
+            expected_state_version=order.state_version,
+            occurred_at=instant.astimezone(ZoneInfo("Asia/Shanghai")),
+        )
+        closed.refresh_from_db()
+        self.assertEqual(closed.status, WorkOrder.Status.CLOSED)
+        self.assertEqual(closed.accepted_at, instant)
+
     def test_awaiting_acceptance_can_close_with_separate_acceptance_fields(self):
         completed_at = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
         accepted_at = datetime(2026, 12, 1, 10, 30, tzinfo=UTC)
         work_order = self.submit_order(
             self.start_order(self.create_pending_order()),
             completed_at=completed_at,
+            occurred_at=completed_at + timedelta(minutes=10),
         )
 
         result = transition_work_order(
@@ -496,6 +542,82 @@ class WorkOrderTransitionRejectionTests(WorkOrderTransitionTestBase):
             work_order.state_events.count(),
         )
         self.assertEqual(current, original)
+
+    def test_submission_rejects_incomplete_or_future_completion_without_writes(self):
+        submitted = datetime(2026, 12, 1, 9, tzinfo=UTC)
+        for completed in (date(2026, 12, 1), datetime(2026, 12, 1, 8), submitted + timedelta(seconds=1)):
+            with self.subTest(completed=completed):
+                self.assert_rejected_without_writes(
+                    self.create_order_in_state(WorkOrder.Status.IN_PROGRESS),
+                    to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+                    actor=self.maintainer,
+                    execution_completed_at=completed,
+                    occurred_at=submitted,
+                )
+
+    def test_transition_rejects_invalid_event_times_without_writes(self):
+        for value in (date(2026, 12, 1), datetime(2026, 12, 1, 8), ""):
+            with self.subTest(value=value):
+                self.assert_rejected_without_writes(
+                    self.create_pending_order(),
+                    to_status=WorkOrder.Status.IN_PROGRESS,
+                    actor=self.maintainer,
+                    occurred_at=value,
+                )
+
+    def test_start_and_closure_reject_an_explicit_naive_completion_without_writes(self):
+        for initial, target, actor in (
+            (WorkOrder.Status.PENDING, WorkOrder.Status.IN_PROGRESS, self.maintainer),
+            (WorkOrder.Status.AWAITING_ACCEPTANCE, WorkOrder.Status.CLOSED, self.foreman),
+        ):
+            with self.subTest(target=target):
+                self.assert_rejected_without_writes(
+                    self.create_order_in_state(initial),
+                    to_status=target,
+                    actor=actor,
+                    execution_completed_at=datetime(2026, 12, 1, 8),
+                    occurred_at=datetime(2026, 12, 1, 10, tzinfo=UTC),
+                )
+
+    def test_acceptance_cannot_precede_submission_even_after_completion(self):
+        completed = datetime(2026, 12, 1, 9, tzinfo=UTC)
+        order = self.submit_order(
+            self.start_order(self.create_pending_order()),
+            completed_at=completed,
+            occurred_at=completed + timedelta(hours=2),
+        )
+        self.assert_rejected_without_writes(
+            order, to_status=WorkOrder.Status.CLOSED, actor=self.foreman,
+            occurred_at=completed + timedelta(hours=1),
+        )
+
+    def test_acceptance_cannot_precede_stored_execution_even_if_caller_supplies_an_earlier_time(self):
+        order = self.create_order_in_state(WorkOrder.Status.AWAITING_ACCEPTANCE)
+        self.assert_rejected_without_writes(
+            order, to_status=WorkOrder.Status.CLOSED, actor=self.foreman,
+            occurred_at=order.execution_completed_at - timedelta(seconds=1),
+            execution_completed_at=order.execution_completed_at - timedelta(hours=1),
+        )
+
+    def test_acceptance_checks_all_submissions_even_when_resubmission_is_backdated(self):
+        completed = datetime(2026, 12, 1, 9, tzinfo=UTC)
+        order = self.submit_order(
+            self.create_order_in_state(WorkOrder.Status.IN_PROGRESS),
+            completed_at=completed,
+            occurred_at=completed + timedelta(hours=3),
+        )
+        returned = transition_work_order(
+            work_order_id=order.pk, to_status=WorkOrder.Status.IN_PROGRESS,
+            actor=self.foreman, reason="rework", expected_state_version=order.state_version,
+            occurred_at=completed + timedelta(hours=4),
+        )
+        resubmitted = self.submit_order(
+            returned, completed_at=completed, occurred_at=completed + timedelta(hours=1)
+        )
+        self.assert_rejected_without_writes(
+            resubmitted, to_status=WorkOrder.Status.CLOSED, actor=self.foreman,
+            occurred_at=completed + timedelta(hours=2),
+        )
 
     def test_transition_rejects_unknown_target_without_writes(self):
         self.assert_rejected_without_writes(

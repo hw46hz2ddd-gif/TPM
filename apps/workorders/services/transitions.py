@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from django.contrib.auth.base_user import AbstractBaseUser
@@ -40,6 +40,18 @@ ALLOWED_TRANSITIONS = frozenset(
 )
 
 
+def _require_aware(value: datetime, field: str) -> datetime:
+    if not isinstance(value, datetime) or not timezone.is_aware(value):
+        raise InvalidWorkOrderTransition(f"{field} must be a timezone-aware datetime.")
+    return value
+
+
+def _event_time(occurred_at: datetime | None) -> datetime:
+    if occurred_at is None:
+        return timezone.now()
+    return _require_aware(occurred_at, "occurred_at")
+
+
 def create_work_order(
     *,
     asset: Asset,
@@ -50,7 +62,7 @@ def create_work_order(
     if order_type not in WorkOrder.OrderType.values:
         raise InvalidWorkOrderTransition(f"Unknown work-order type: {order_type}")
 
-    event_time = occurred_at or timezone.now()
+    event_time = _event_time(occurred_at)
     with transaction.atomic():
         work_order = WorkOrder.objects.create(
             asset=asset,
@@ -85,7 +97,9 @@ def transition_work_order(
     execution_completed_at: datetime | None = None,
     occurred_at: datetime | None = None,
 ) -> WorkOrder:
-    event_time = occurred_at or timezone.now()
+    event_time = _event_time(occurred_at)
+    if execution_completed_at is not None:
+        _require_aware(execution_completed_at, "execution_completed_at")
     normalized_reason = (reason or "").strip()
 
     with transaction.atomic():
@@ -114,13 +128,27 @@ def transition_work_order(
             raise InvalidWorkOrderTransition(
                 "A reason is required to return or withdraw a work order."
             )
-        if (
-            to_status == WorkOrder.Status.AWAITING_ACCEPTANCE
-            and execution_completed_at is None
-        ):
-            raise InvalidWorkOrderTransition(
-                "Execution completion time is required before acceptance."
+        if to_status in (WorkOrder.Status.AWAITING_ACCEPTANCE, WorkOrder.Status.CLOSED):
+            completed_at = (
+                work_order.execution_completed_at
+                if to_status == WorkOrder.Status.CLOSED
+                else execution_completed_at
             )
+            if completed_at is None:
+                raise InvalidWorkOrderTransition(
+                    "Execution completion time is required before acceptance."
+                )
+            if to_status == WorkOrder.Status.CLOSED:
+                _require_aware(completed_at, "execution_completed_at")
+            if completed_at.astimezone(UTC) > event_time.astimezone(UTC):
+                raise InvalidWorkOrderTransition(
+                    "Execution completion cannot follow submission or acceptance."
+                )
+            if to_status == WorkOrder.Status.CLOSED and work_order.state_events.filter(
+                to_status=WorkOrder.Status.AWAITING_ACCEPTANCE,
+                occurred_at__gt=event_time,
+            ).exists():
+                raise InvalidWorkOrderTransition("Acceptance cannot precede submission.")
 
         details = None
         if (

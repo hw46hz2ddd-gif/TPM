@@ -2,35 +2,18 @@ import io
 import hashlib
 
 from apps.assets.services.imports import CHINESE_HEADERS, InvalidWorkbook
-from apps.assets.services.reviewed_asset_preflight import ReviewedAssetPreflight
-from apps.assets.services.source_remediation import _safe_value
-
-IMPORT_PREVIEW_SHEET = "导入预览"
-FULL_APPROVAL_SHEET = "完整批准资产"
-PREFLIGHT_SUMMARY_SHEET = "预检摘要"
-PREFLIGHT_ISSUES_SHEET = "预检问题"
-
-FULL_APPROVAL_HEADERS = (
-    "规范化 ID",
-    "源行号",
-    "是否重复",
-    "批准_Asset ID",
-    "批准_父资产 ID",
-    "批准_设备名称",
-    "批准_型号",
-    "批准_制造商",
-    "批准_序列号",
-    "批准_投用日期",
-    "规范化投用年份",
-    "批准_关键度",
-    "批准_个人责任人",
-    "批准_位置",
-    "批准_描述",
-    "批准_型号标记",
-    "批准_生产线",
-    "批准_工序",
-    "审核备注",
+from apps.assets.services.preview_format import (
+    FULL_APPROVAL_HEADERS,
+    FULL_APPROVAL_SHEET,
+    IMPORT_PREVIEW_SHEET,
+    PREFLIGHT_ISSUES_SHEET,
+    PREFLIGHT_SUMMARY_SHEET,
+    PREVIEW_IDENTIFIER,
+    SUMMARY_KEYS,
 )
+from apps.assets.services.reviewed_asset_preflight import ReviewedAssetPreflight
+from apps.assets.services.source_remediation import _append_row, _safe_value
+
 ISSUE_HEADERS = ("类型", "源行", "Asset ID", "字段", "原值", "原因")
 
 
@@ -44,8 +27,7 @@ def _append_literal_row(sheet, values, *, allow_oversized_marker: bool = False) 
             digest = hashlib.sha256(safe_value.encode("utf-8")).hexdigest()
             safe_value = f"[超长文本未写入：{len(safe_value)} 字符；SHA-256: {digest}]"
         safe_values.append(safe_value)
-    safe_values = tuple(safe_values)
-    sheet.append(safe_values)
+    _append_row(sheet, safe_values)
 
 
 def _literal_scalar(value):
@@ -74,11 +56,12 @@ def _approval_values(approval) -> tuple[object, ...]:
 
 
 def _summary_rows(result: ReviewedAssetPreflight):
+    status, pristine, reviewed = SUMMARY_KEYS
     criticality = dict(result.criticality_counts)
     return (
-        ("预检状态", "可生成导入预览" if result.ready_for_import_preview else "阻止导入预览"),
-        ("原始整改表 SHA-256", result.pristine_sha256),
-        ("审核表 SHA-256", result.reviewed_sha256),
+        (status, "可生成导入预览" if result.ready_for_import_preview else "阻止导入预览"),
+        (pristine, result.pristine_sha256),
+        (reviewed, result.reviewed_sha256),
         ("批准资产数", len(result.approvals)),
         ("源确认行数", result.source_row_count),
         ("重复 ID 组", result.duplicate_group_count),
@@ -90,8 +73,8 @@ def _summary_rows(result: ReviewedAssetPreflight):
         ("阻断问题数", len(result.issues)),
         ("接受例外数", len(result.accepted_exceptions)),
         (
-            "当前模型不支持字段",
-            "关键度、序列号、描述、型号标记、父资产层级、审核备注及来源证明不会由当前 Asset 模型存储。",
+            "导入限制",
+            "本文件仅供核对。九列预览不含关键度、序列号、父资产等完整资料。请使用原始整改表和审核表走受控导入流程。",
         ),
         ("数据库导入", "未执行数据库导入"),
     )
@@ -114,6 +97,7 @@ def build_reviewed_asset_import_preview(result: ReviewedAssetPreflight) -> bytes
     from openpyxl import Workbook
 
     workbook = Workbook()
+    workbook.properties.identifier = PREVIEW_IDENTIFIER
     blocked = not result.ready_for_import_preview
     try:
         preview = workbook.active

@@ -39,8 +39,8 @@ def _rewind(uploaded_file: BinaryIO, filename: str) -> None:
         raise WorkbookReadError("无法打开工作簿，请检查文件格式。", original_value=filename) from exc
 
 
-def open_xlsx_workbook(uploaded_file: BinaryIO, *, filename: str):
-    """Open a read-only XLSX workbook. The caller must close the workbook."""
+def open_xlsx_workbook(uploaded_file: BinaryIO, *, filename: str, data_only: bool = False):
+    """Open read-only with formulas visible by default. The caller must close it."""
     if PurePath(filename).suffix.casefold() != ".xlsx":
         raise WorkbookReadError("只支持 .xlsx 格式的工作簿。", original_value=filename)
 
@@ -69,7 +69,7 @@ def open_xlsx_workbook(uploaded_file: BinaryIO, *, filename: str):
         raise WorkbookReadError("XML 安全解析组件未启用，无法处理工作簿。")
 
     try:
-        workbook = load_workbook(uploaded_file, read_only=True, data_only=False)
+        workbook = load_workbook(uploaded_file, read_only=True, data_only=data_only)
     except Exception as exc:
         raise WorkbookReadError("无法读取工作簿，请检查文件格式或内容。", original_value=filename) from exc
 

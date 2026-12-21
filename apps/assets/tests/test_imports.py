@@ -143,6 +143,137 @@ def workbook_with_understated_dimensions(content):
 
 
 class AssetWorkbookImportTests(TestCase):
+    def test_review_preview_upload_fails_without_creating_partial_assets(self):
+        from apps.assets.services.reviewed_asset_preview import build_reviewed_asset_import_preview
+        from apps.assets.tests.test_reviewed_asset_preview import approved_result
+
+        content = build_reviewed_asset_import_preview(approved_result())
+        response = self.client.post(
+            reverse("assets:import"), {"workbook": upload(content)}, follow=True
+        )
+
+        batch = AssetImportBatch.objects.get()
+        self.assertEqual(batch.status, AssetImportBatch.Status.FAILED)
+        self.assertEqual(batch.imported_count, 0)
+        self.assertFalse(Asset.objects.exists())
+        self.assertContains(response, "受控导入")
+        self.assertIn("预览", build_import_report(batch).decode("utf-8-sig"))
+
+    def test_new_preview_stays_blocked_when_all_tabs_are_renamed(self):
+        from apps.assets.services.reviewed_asset_preview import build_reviewed_asset_import_preview
+        from apps.assets.tests.test_reviewed_asset_preview import approved_result
+
+        content = build_reviewed_asset_import_preview(approved_result())
+        workbook = load_workbook(io.BytesIO(content))
+        for index, sheet in enumerate(workbook):
+            sheet.title = f"Sheet{index}"
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        workbook.close()
+        batch = import_asset_workbook(buffer, filename="equipment.xlsx")
+        self.assertEqual(batch.status, AssetImportBatch.Status.FAILED)
+        self.assertFalse(Asset.objects.exists())
+
+    def test_legacy_preview_sheets_are_recognized_without_file_metadata(self):
+        for first, others in (
+            ("导入预览", ()),
+            ("设备台账", ("完整批准资产", "预检摘要", "预检问题")),
+            ("设备台账", ("完整批准资产", "预检摘要")),
+        ):
+            with self.subTest(first=first, others=others):
+                row = (first, *VALID_ROW[1:])
+                workbook = load_workbook(io.BytesIO(xlsx_bytes(rows=(row,))))
+                workbook.active.title = first
+                for name in others:
+                    workbook.create_sheet(name)
+                buffer = io.BytesIO()
+                workbook.save(buffer)
+                workbook.close()
+                batch = import_asset_workbook(buffer, filename="renamed.xlsx")
+                self.assertEqual(batch.status, AssetImportBatch.Status.FAILED)
+                self.assertIn("受控导入", batch.issues.get().reason)
+                self.assertFalse(Asset.objects.exists())
+
+    def test_legacy_preview_with_renamed_tabs_still_requires_controlled_import(self):
+        from apps.assets.services.reviewed_asset_preview import build_reviewed_asset_import_preview
+        from apps.assets.tests.test_reviewed_asset_preview import approved_result
+
+        content = build_reviewed_asset_import_preview(approved_result())
+        workbook = load_workbook(io.BytesIO(content))
+        workbook.properties.identifier = None
+        for index, sheet in enumerate(workbook):
+            sheet.title = f"Old{index}"
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        workbook.close()
+
+        batch = import_asset_workbook(buffer, filename="equipment.xlsx")
+        self.assertEqual(batch.status, AssetImportBatch.Status.FAILED)
+        self.assertIn("受控导入", batch.issues.get().reason)
+        self.assertFalse(Asset.objects.exists())
+
+    def test_approval_headers_alone_do_not_block_an_ordinary_multisheet_import(self):
+        from apps.assets.tests.test_reviewed_asset_preview import FULL_APPROVAL_HEADERS
+
+        workbook = load_workbook(io.BytesIO(xlsx_bytes()))
+        workbook.create_sheet("对照").append(FULL_APPROVAL_HEADERS)
+        workbook.create_sheet("说明").append(("预检状态", "已核实"))
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        workbook.close()
+
+        batch = import_asset_workbook(buffer, filename="equipment.xlsx")
+        self.assertEqual(batch.imported_count, 1)
+
+    def test_ordinary_first_sheet_with_unrelated_tabs_still_imports(self):
+        workbook = load_workbook(io.BytesIO(xlsx_bytes()))
+        workbook.create_sheet("说明")
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        workbook.close()
+        batch = import_asset_workbook(buffer, filename="preview.xlsx")
+        self.assertEqual(batch.imported_count, 1)
+
+    def test_optional_excel_error_header_is_located_in_page_and_csv(self):
+        content = xlsx_bytes(headers=(*CHINESE_HEADERS[:-1], "#N/A"))
+        response = self.client.post(
+            reverse("assets:import"), {"workbook": upload(content)}, follow=True
+        )
+        batch = AssetImportBatch.objects.get()
+        self.assertEqual(batch.status, AssetImportBatch.Status.FAILED)
+        self.assertFalse(Asset.objects.exists())
+        self.assertContains(response, "I1")
+        self.assertContains(response, "Excel 错误值")
+        report = list(csv.reader(io.StringIO(build_import_report(batch).decode("utf-8-sig"))))
+        self.assertEqual(report[1][:3], ["1", "表头", "#N/A"])
+        self.assertIn("I1", report[1][3])
+        self.assertIn("Excel 错误值", report[1][3])
+
+    def test_literal_excel_error_text_in_optional_field_is_preserved(self):
+        workbook = load_workbook(io.BytesIO(xlsx_bytes()))
+        cell = workbook.active["I2"]
+        cell.value = "#N/A"
+        cell.data_type = "s"
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        workbook.close()
+
+        batch = import_asset_workbook(buffer, filename="assets.xlsx")
+        self.assertEqual(batch.imported_count, 1)
+        self.assertEqual(Asset.objects.get().manufacturer, "#N/A")
+
+    def test_excel_errors_in_required_and_optional_cells_block_the_whole_batch(self):
+        bad = ("P-101", "Pump", "M", "Bay", 2024, "#N/A", "L", "P", "#REF!")
+        batch = import_asset_workbook(
+            upload(xlsx_bytes(rows=(VALID_ROW, bad))), filename="assets.xlsx"
+        )
+        self.assertEqual(batch.status, AssetImportBatch.Status.FAILED)
+        self.assertFalse(Asset.objects.exists())
+        self.assertCountEqual(
+            batch.issues.values_list("row_number", "field_name", "original_value"),
+            [(3, "owner_name", "#N/A"), (3, "manufacturer", "#REF!")],
+        )
+
     def test_public_commissioning_year_parser_preserves_import_semantics(self):
         self.assertEqual(parse_commissioning_year(2024), 2024)
         self.assertEqual(parse_commissioning_year(" 2024 "), 2024)
@@ -343,6 +474,10 @@ class AssetWorkbookImportTests(TestCase):
         )
 
     def test_upload_summary_and_csv_download_routes(self):
+        form = self.client.get(reverse("assets:import"))
+        self.assertContains(form, "校验通过后会立即导入全部设备")
+        self.assertContains(form, '<button type="submit">校验并导入设备</button>', html=True)
+
         template_response = self.client.get(reverse("assets:template"))
         self.assertEqual(template_response.status_code, 200)
         self.assertIn(".xlsx", template_response["Content-Disposition"])

@@ -16,12 +16,13 @@
 <main>
   <p><a href="{% url 'assets:list' %}">返回设备台账</a></p>
   <h1>导入设备台账</h1>
-  <p>下载标准模板，按首个工作表的表头填写设备资料。导入会先校验整张表；有异常时不会写入任何设备。</p>
+  <p>请按标准模板填写首个工作表。校验通过后会立即导入全部设备。如有异常，整批设备均不写入。</p>
+  <p>审核预览仅供核对。已审核的资产请走受控导入流程，请勿复制预览数据到标准模板。</p>
   <p><a href="{% url 'assets:template' %}">下载 XLSX 模板</a></p>
   <form method="post" enctype="multipart/form-data">
     {% csrf_token %}
     {{ form.as_p }}
-    <button type="submit">上传并校验</button>
+    <button type="submit">校验并导入设备</button>
   </form>
 </main>
 </body>

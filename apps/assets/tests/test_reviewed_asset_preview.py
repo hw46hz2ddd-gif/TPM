@@ -126,7 +126,8 @@ class ReviewedAssetPreviewTests(TestCase):
         self.assertEqual(summary["重复 ID 组"], 1)
         self.assertEqual((summary["关键度 A"], summary["关键度 B"], summary["关键度 C"]), (1, 1, 0))
         self.assertEqual(summary["数据库导入"], "未执行数据库导入")
-        self.assertIn("序列号", summary["当前模型不支持字段"])
+        self.assertIn("受控导入", summary.get("导入限制", ""))
+        self.assertIn("序列号", summary["导入限制"])
         issues = workbook["预检问题"]
         self.assertEqual(issues.max_row, 1)
         self.assertEqual(tuple(cell.value for cell in issues[1]), ("类型", "源行", "Asset ID", "字段", "原值", "原因"))

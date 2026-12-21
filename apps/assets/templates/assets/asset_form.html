@@ -17,6 +17,9 @@
 <main>
   <p><a href="{% if asset %}{% url 'assets:detail' asset_id=asset.pk %}{% else %}{% url 'assets:list' %}{% endif %}">返回</a></p>
   <h1>{% if asset %}编辑设备{% else %}新增设备{% endif %}</h1>
+  {% if asset and form.non_field_errors %}
+    <p><a href="{% url 'assets:update' asset_id=asset.pk %}" target="_blank" rel="noopener">在新标签页打开最新资料</a></p>
+  {% endif %}
   <form method="post">
     {% csrf_token %}
     {{ form.as_p }}

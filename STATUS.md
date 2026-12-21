@@ -95,7 +95,7 @@ The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness
 
 ## Next task
 
-Task 12 phase twelve covers a read-only check of the latest asset plan on `codex/task12-asset-plan-readiness`, based on `main@05f8076`. The user approved the design and the implementation plan on 2026-12-20. All six tasks are implemented locally. The branch awaits an integration decision. Formal plan approval and activation, scheduling, dispatch, calendar data and MES mapping remain separate work.
+The user approved phase twelve’s design and implementation plan on 2026-12-20. All six tasks merged in [PR #25](https://github.com/hw46hz2ddd-gif/TPM/pull/25) at [`ba3b92a`](https://github.com/hw46hz2ddd-gif/TPM/commit/ba3b92a4a9546636155b900cef0d4bf31d948028). Next, define the scope of Task 12 phase thirteen. Formal plan approval and activation, scheduling, dispatch, calendar data and MES mapping remain separate work.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -110,6 +110,10 @@ Task 19A and the P2 period-endpoint type guard are complete and merged into `mai
 Do not resume Symphony Issue #2 from prior authorization. A future attempt requires fresh explicit authorization for that exact issue, a fresh-clone check of the published one-hour workflow, a recorded absolute workflow path, immediate claim-then-disarm handling, a run-scoped log boundary, and proof of exactly one dispatch. A second or indeterminate dispatch remains blocked.
 
 In parallel, business and IT still need to provide per-asset plans/checklist applicability, the official factory calendar, and production identity/deployment/security/backup parameters. The 70-candidate asset fields, duplicate-row resolutions, named owners, criticality, and production line/process values are now approved in the reviewed workbook but have not been imported. MES interface and mapping details remain explicitly deferred.
+
+## Asset and work-order quality fixes
+
+The [Q01–Q06 handoff](docs/handoffs/2026-12-20-quality-integration.md) records the five fixes on `codex/tpm-quality-integration` based on PR #24. At `5c8d2d1`, SQLite passed 690 tests with 56 skips and PostgreSQL 16.15 passed 745 with one skip. Independent re-review found no remaining blockers. After combining the fixes with PR #25, SQLite passed 740 of 804 tests with 64 PostgreSQL-only skips and disposable PostgreSQL 16.15 passed 803 of 804 with one SQLite-only skip. Both system and migration checks passed. Real data gates are unchanged.
 
 ## Blockers
 
