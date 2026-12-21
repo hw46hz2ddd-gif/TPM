@@ -34,7 +34,7 @@ class Batch:
 @dataclass(frozen=True)
 class TriggerHistory:
     draft_number: int
-    number: int
+    number: int | None
     batches: tuple[Batch, ...]
     missing_ranges: tuple[tuple[int, int], ...]
     problem: str
