@@ -16,11 +16,15 @@ from .trigger_rules import assess, decode, encode
 
 
 def capture(version):
+    return _capture(version, "trigger_counter__number", "trigger_batches__pk")
+
+
+def _capture(version, counter, batches):
     # Pin the review and batch IDs with the independent counter in the same statement.
     reviews = _reviews(version)
     rows = list(AssetPlanVersion.objects.filter(pk=version.pk).annotate(
         latest=Subquery(reviews.values("pk")[:1]),
-    ).values_list("trigger_counter__number", "trigger_batches__pk", "latest"))
+    ).values_list(counter, batches, "latest"))
     head, _, review_id = rows[0]
     review = reviews.get(pk=review_id) if review_id else None
     return review, head or 0, [pk for _, pk, _ in rows if pk is not None]
@@ -54,18 +58,18 @@ def historical_items(version, draft, rows, review):
             yield ReviewedItem(row.pk, source, decision.status, decision.note, origin)
 
 
-def _change(batch, entry, prior, decision, cadence):
+def _change(batch, entry, prior, decision, cadence, assess_values):
     pk = entry.plan_item_id
     identity = (pk, batch.number, entry.pk, entry.action)
     if not decision or decision.status != Status.APPLICABLE or decision.origin_id != entry.origin_id:
         return Change(*identity, problem="原适用判断无法核实")
     try:
         values = decode(entry.parameters)
-        result = assess(cadence, values)
+        result = assess_values(cadence, values)
         if entry.action == "clear":
             if values:
                 return Change(*identity, problem="清空操作含参数")
-        elif result.values == assess(cadence, {}).values or encode(dict(result.values)) != entry.parameters:
+        elif result.values == assess_values(cadence, {}).values or encode(dict(result.values)) != entry.parameters:
             return Change(*identity, problem="配置参数不完整或不规范")
     except ValidationError:
         return Change(*identity, problem="配置参数无法核实")
@@ -101,17 +105,22 @@ def _structure(asset, version, batch, entries, selected, prior, last):
 
 
 def verify(asset, version, captured, draft, rows):
+    return _verify(asset, version, captured, draft, rows, TriggerBatch, TriggerEntry,
+                   ChecklistResponsible.MAINTENANCE, assess)
+
+
+def _verify(asset, version, captured, draft, rows, batch_model, entry_model, responsible, assess_values):
     review, head, ids = captured
     # Also check claims filed under a foreign draft, never treating them as local predecessors.
     moved = ~Q(version=version) & (Q(asset_uuid=asset.id, draft_number=version.number)
                                    | Q(entries__plan_item__version=version))
-    claims = list(TriggerBatch.objects.filter(Q(pk__in=ids) | moved).select_related("review")
+    claims = list(batch_model.objects.filter(Q(pk__in=ids) | moved).select_related("review")
                   .distinct().order_by("number", "pk"))
     grouped = defaultdict(list)
-    for entry in TriggerEntry.objects.filter(batch_id__in=ids).select_related("judgment").order_by("pk"):
+    for entry in entry_model.objects.filter(batch_id__in=ids).select_related("judgment").order_by("pk"):
         grouped[entry.batch_id].append(entry)
     selected = {row.pk: source.source.item.cadence for row, source in zip(rows, draft.items if draft else (), strict=True)
-                if source.source.item.responsible == ChecklistResponsible.MAINTENANCE}
+                if source.source.item.responsible == responsible}
     needed = {batch.review_id for batch in claims}
     evidence = _decisions(version, selected, needed) if needed and selected else {}
     batches, missing = [], []
@@ -137,7 +146,7 @@ def verify(asset, version, captured, draft, rows):
             for entry in entries:
                 pk = entry.plan_item_id
                 decision = evidence.get((batch.review_id, pk))
-                change = _change(batch, entry, changes.get(pk), decision, selected[pk])
+                change = _change(batch, entry, changes.get(pk), decision, selected[pk], assess_values)
                 changes[pk] = change
                 records.append(change)
             batches.append(Batch(batch.number, batch.review_number, batch.actor_id, batch.created_at,

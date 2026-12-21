@@ -4,7 +4,7 @@ from uuid import UUID
 
 from django.core.exceptions import ValidationError
 
-from . import asset_maintenance_exemption, asset_plan_triggers
+from . import asset_maintenance_exemption, asset_plan_inspections, asset_plan_triggers, inspection_history
 from .asset_plan_history import AssetRef, _require_asset, _versions
 from .exemption_history import load_chain
 from .readiness_consistency import consistent_read
@@ -15,7 +15,7 @@ from .trigger_history import capture
 def _unverified(asset: AssetRef, draft_number: int, code: str) -> ReadinessReport:
     area = "draft" if code == "plan_inconsistent" else "review"
     return ReadinessReport(
-        asset, state="无法核实", maintenance="无法核实", operator="无法核实",
+        asset, state="无法核实", maintenance="无法核实", operator="无法核实", inspection_state="无法核实",
         draft_number=draft_number, problems=(Problem(area, code, draft_number if area == "draft" else None),),
     )
 
@@ -32,7 +32,11 @@ def _read_once(asset_id: UUID) -> ReadinessReport:
         exemption = asset_maintenance_exemption._assess(
             asset, version, True, load_chain(asset, version), captured[0]
         )
-        return summarize_plan(triggers, exemption, tuple(row.pk for row in rows))
+        inspection_sources = inspection_history.capture(version)
+        if captured[0] != inspection_sources[0]:
+            raise ValidationError("复核版本不一致。", code="review_inconsistent")
+        inspections = asset_plan_inspections._current(asset, version, inspection_sources)
+        return summarize_plan(triggers, exemption, tuple(row.pk for row in rows), inspections=inspections)
     except ValidationError as exc:
         if getattr(exc, "code", None) not in ("plan_inconsistent", "review_inconsistent"):
             raise

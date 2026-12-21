@@ -85,9 +85,10 @@ class GapTests(WriteFixture, TestCase):
         self.assertEqual(row.missing, ("first_due", "calendar"))
         self.assertEqual((r.reconfirm_ids, r.configuration_ids), ((self.m,), (self.m, self.other)))
         self.assertEqual(r.rows[2].state, "filled")
-        self.assertEqual(r.rows[1].values, ())
+        self.assertEqual(dict(r.rows[1].values)["frequency"], "daily")
+        self.assertIn("first_due", r.rows[1].missing)
         self.write(TriggerChange(self.m, "reconfirm", TIME), expected=3, number=1)
-        self.assertEqual(self.report().incomplete_ids, (self.other,))
+        self.assertEqual(self.report().incomplete_ids, (self.o, self.other))
 
     def test_excluded_hides_old_configuration(self):
         self.applicable(self.m)

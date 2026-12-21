@@ -22,7 +22,7 @@ class Change:
 
 @dataclass(frozen=True)
 class Batch:
-    number: int
+    number: int | None
     review_number: int | None = None
     actor_id: int | None = None
     created_at: datetime | None = None
@@ -34,7 +34,7 @@ class Batch:
 @dataclass(frozen=True)
 class TriggerHistory:
     draft_number: int
-    number: int
+    number: int | None
     batches: tuple[Batch, ...]
     missing_ranges: tuple[tuple[int, int], ...]
     problem: str

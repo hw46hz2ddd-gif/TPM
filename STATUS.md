@@ -1,5 +1,9 @@
 # Project Status
 
+[PR #26](https://github.com/hw46hz2ddd-gif/TPM/pull/26) merged Q01–Q05 into [`main@2f4f826`](https://github.com/hw46hz2ddd-gif/TPM/commit/2f4f8261c421a1b499d00ff19980906edcbf0ede) on 2026-12-20 (New York). Q06 verified identical trees for the tested branch, GitHub test merge and final merge. Both local and remote `codex/tpm-quality-integration` remain at `1875f27`. The merge had no GitHub automated checks or formal PR reviews. Both database suites passed locally before and after the merge.
+
+[PR #25](https://github.com/hw46hz2ddd-gif/TPM/pull/25) merged all six tasks of Task 12 phase twelve at [`ba3b92a`](https://github.com/hw46hz2ddd-gif/TPM/commit/ba3b92a4a9546636155b900cef0d4bf31d948028). The user approved the design and implementation plan on 2026-12-20. The [read-only readiness report](apps/maintenance/asset_plan_readiness.py) checks maintenance parameters, exemption evidence and inspection applicability. The phase twelve branch remains at `6f25cfd`.
+
 [PR #24](https://github.com/hw46hz2ddd-gif/TPM/pull/24) merged Task 12 phase eleven into `main` at [`05f8076`](https://github.com/hw46hz2ddd-gif/TPM/commit/05f80768ee39483bb7707fe22cd4390e22130807) on 2026-12-18 (New York). The merged tree matches all 10 commits through [`ebeb67b`](https://github.com/hw46hz2ddd-gif/TPM/commit/ebeb67be88f5a49b434ea56087d2db0fe078325e). The local and remote `codex/task12-asset-plan-triggers` branches are retained.
 
 [PR #23](https://github.com/hw46hz2ddd-gif/TPM/pull/23) merged Task 12 phase ten into `main` at [`912657c`](https://github.com/hw46hz2ddd-gif/TPM/commit/912657ca27b21402b53eae103a25de5c909fbf67) on 2026-12-18 (New York). The merged tree matches the 11 commits through [`7f61905`](https://github.com/hw46hz2ddd-gif/TPM/commit/7f6190599f48ce029d458ea20fae3ed330faadcf). The merge left draft evidence separate from operational approval and dispatch.
@@ -20,6 +24,8 @@
 Last updated: 2026-12-20
 
 ## Current baseline
+
+- Task 12 phase thirteen is implemented locally on `codex/task12-phase-thirteen` from `main@2f4f826`. [Operator inspection drafts](apps/maintenance/asset_plan_inspections.py) use the shared review and an independent configuration number. The [report](apps/maintenance/asset_plan_readiness.py) now separates inspection decisions, missing inspection parameters and maintenance completeness. Existing applicable inspections with no configuration will require entry. [Migration 0010](apps/maintenance/migrations/0010_operator_inspections.py) creates three empty tables. Reversing it drops inspection records, so assess and back up any existing data before rollback.
 
 - Phase eleven implements the [approved trigger draft design](docs/superpowers/specs/2026-12-18-asset-plan-triggers-design.md) in [PR #24](https://github.com/hw46hz2ddd-gif/TPM/pull/24). The [internal service](apps/maintenance/asset_plan_triggers.py) saves known maintenance parameters under a shared draft configuration number. [History](apps/maintenance/trigger_history.py) checks batch membership and item evidence separately. Migration `maintenance.0009` adds three empty tables. Rollback drops them, so assess and back up any existing records first.
 
@@ -95,7 +101,7 @@ The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness
 
 ## Next task
 
-The user approved phase twelve’s design and implementation plan on 2026-12-20. All six tasks merged in [PR #25](https://github.com/hw46hz2ddd-gif/TPM/pull/25) at [`ba3b92a`](https://github.com/hw46hz2ddd-gif/TPM/commit/ba3b92a4a9546636155b900cef0d4bf31d948028). Next, define the scope of Task 12 phase thirteen. Formal plan approval and activation, scheduling, dispatch, calendar data and MES mapping remain separate work.
+On 2026-12-20 the user approved the [phase thirteen design](docs/superpowers/specs/2026-12-20-operator-inspection-drafts-design.md) and [seven-task plan](docs/superpowers/plans/2026-12-20-operator-inspection-drafts.md). All seven tasks and the follow-up corrections are local. Independent review through `8e6e26e` identified two issues in inspection history. Untrusted batches now hide their details and a damaged selection can no longer appear as verified empty history. After five new regression tests and both fixes, SQLite passed 812 of 883 tests with 71 PostgreSQL-only skips. Isolated PostgreSQL 16.15 passed 882 of 883 with one SQLite-only skip, including all 32 focused concurrency and consistency checks. Both system and migration checks passed. The next decision is whether to publish the reviewed branch. Remote integration requires separate authorization. Formal plan approval and activation, scheduling, dispatch, calendar data and MES mapping remain separate work.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
