@@ -1,5 +1,7 @@
 # Project Status
 
+[PR #24](https://github.com/hw46hz2ddd-gif/TPM/pull/24) merged Task 12 phase eleven into `main` at [`05f8076`](https://github.com/hw46hz2ddd-gif/TPM/commit/05f80768ee39483bb7707fe22cd4390e22130807) on 2026-12-18 (New York). The merged tree matches all 10 commits through [`ebeb67b`](https://github.com/hw46hz2ddd-gif/TPM/commit/ebeb67be88f5a49b434ea56087d2db0fe078325e). The local and remote `codex/task12-asset-plan-triggers` branches are retained.
+
 [PR #23](https://github.com/hw46hz2ddd-gif/TPM/pull/23) merged Task 12 phase ten into `main` at [`912657c`](https://github.com/hw46hz2ddd-gif/TPM/commit/912657ca27b21402b53eae103a25de5c909fbf67) on 2026-12-18 (New York). The merged tree matches the 11 commits through [`7f61905`](https://github.com/hw46hz2ddd-gif/TPM/commit/7f6190599f48ce029d458ea20fae3ed330faadcf). The merge left draft evidence separate from operational approval and dispatch.
 
 [PR #22](https://github.com/hw46hz2ddd-gif/TPM/pull/22) merged Task 12 phase nine into `main` at [`dd39226`](https://github.com/hw46hz2ddd-gif/TPM/commit/dd392269b1e41494dee21c94e646421f9ba5406b) on 2026-12-18 (New York). The merge tree matches the 12 reviewed commits through [`f705f2d`](https://github.com/hw46hz2ddd-gif/TPM/commit/f705f2d971f2301386a620a59da48ca13f7ec0a8). The service cross-checks review headers against the full set of selected items. A misplaced header cannot restore an older decision. Conflicting ownership hides the actor and reason. At the same review number, the service checks the local header and items first.
@@ -15,11 +17,11 @@
 [PR #17](https://github.com/hw46hz2ddd-gif/TPM/pull/17) merged on 2026-12-17 at [`e6df036`](https://github.com/hw46hz2ddd-gif/TPM/commit/e6df03687c5d459b68a49eed7f722d4079486697). The eight commits add engineering adjudication and approval checks across catalog history. Confirmed ID reuse or renumbering requires a corrected version and human review. The merge tree matches reviewed head `4046693`.
 
 [PR #16](https://github.com/hw46hz2ddd-gif/TPM/pull/16) merged read-only catalog comparison at [`f375469`](https://github.com/hw46hz2ddd-gif/TPM/commit/f375469de726176e22aa042249e3df9b9ea4744b). [PR #15](https://github.com/hw46hz2ddd-gif/TPM/pull/15) merged Task 12 catalog version and review history at [`6569108`](https://github.com/hw46hz2ddd-gif/TPM/commit/6569108a7a609dc8aef7449aa547634c22886142). PR #14 merged the Task 12 read-only template check into `main@ff63eb6` after PR #9 delivered the Task 11 risk-scoring core at `2d51931`. The Task 12 design was approved on 2026-12-17. The 279-item candidate list still needs engineering review and business approval before use. None of the 70 reviewed assets has been imported. Task 5 inputs remain deferred.
-Last updated: 2026-12-18
+Last updated: 2026-12-20
 
 ## Current baseline
 
-- Phase eleven implements the [approved trigger draft design](docs/superpowers/specs/2026-12-18-asset-plan-triggers-design.md) in a local branch. The [internal service](apps/maintenance/asset_plan_triggers.py) saves known maintenance parameters under a shared draft configuration number. [History](apps/maintenance/trigger_history.py) checks batch membership and item evidence separately. Migration `maintenance.0009` adds three empty tables. Rollback drops them, so assess and back up any existing records first.
+- Phase eleven implements the [approved trigger draft design](docs/superpowers/specs/2026-12-18-asset-plan-triggers-design.md) in [PR #24](https://github.com/hw46hz2ddd-gif/TPM/pull/24). The [internal service](apps/maintenance/asset_plan_triggers.py) saves known maintenance parameters under a shared draft configuration number. [History](apps/maintenance/trigger_history.py) checks batch membership and item evidence separately. Migration `maintenance.0009` adds three empty tables. Rollback drops them, so assess and back up any existing records first.
 
 - Task 12 phase ten merged in [PR #23](https://github.com/hw46hz2ddd-gif/TPM/pull/23). The user approved the [design](docs/superpowers/specs/2026-12-18-asset-maintenance-exemption-design.md) on 2026-12-18. The [plan](docs/superpowers/plans/2026-12-18-asset-maintenance-exemption.md) covers E01–E16. The [internal service](apps/maintenance/asset_maintenance_exemption.py) records draft reasons with evidence references, corrections, reconfirmations and withdrawals. [History checks](apps/maintenance/exemption_history.py) keep the sequence separate from the evidence each record uses. Migration `maintenance.0008` adds two empty tables. Reversing it drops both tables, so assess and back up any existing records first. Independent audit and backup remain necessary if both history and counter are altered together.
 
@@ -89,7 +91,7 @@ Last updated: 2026-12-18
 
 ## Next task
 
-Phase eleven on `codex/task12-asset-plan-triggers` follows the [implementation plan](docs/superpowers/plans/2026-12-18-asset-plan-triggers.md). Keep the branch local pending integration authorization. A separate design is needed for formal plan approval and activation, including the maintenance exemption check. No schedule, dispatch, production calendar or MES mapping is enabled.
+Phase twelve is in design on `codex/task12-asset-plan-readiness` from `main@05f8076`. The user authorized the merge of PR #24 and continued design only. A separate design is needed for formal plan approval and activation, including the maintenance exemption check. No schedule, dispatch, production calendar or MES mapping is enabled.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -104,6 +106,10 @@ Task 19A and the P2 period-endpoint type guard are complete and merged into `mai
 Do not resume Symphony Issue #2 from prior authorization. A future attempt requires fresh explicit authorization for that exact issue, a fresh-clone check of the published one-hour workflow, a recorded absolute workflow path, immediate claim-then-disarm handling, a run-scoped log boundary, and proof of exactly one dispatch. A second or indeterminate dispatch remains blocked.
 
 In parallel, business and IT still need to provide per-asset plans/checklist applicability, the official factory calendar, and production identity/deployment/security/backup parameters. The 70-candidate asset fields, duplicate-row resolutions, named owners, criticality, and production line/process values are now approved in the reviewed workbook but have not been imported. MES interface and mapping details remain explicitly deferred.
+
+## Quality fixes awaiting integration
+
+The local [Q01–Q06 handoff](docs/handoffs/2026-12-20-quality-integration.md) records the five fixes on `codex/tpm-quality-integration` based on PR #24. At `5c8d2d1`, SQLite passed 690 tests with 56 skips and PostgreSQL 16.15 passed 745 with one skip. Independent re-review found no remaining blockers. Remote integration and verification of the actual merge tree are pending. Real data gates are unchanged.
 
 ## Blockers
 
@@ -139,6 +145,8 @@ In parallel, business and IT still need to provide per-asset plans/checklist app
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- GitHub reported no checks, commit statuses, workflow runs or formal reviews for PR #24. After merge, the isolated checkout at `05f8076` passed `./scripts/codex-check` and the SQLite suite with 658 passes and 55 PostgreSQL-only skips. The separate phase eleven SQLite run passed 47 of 57 with 10 PostgreSQL-only skips. The merge tree has no changes from the tested branch head.
 
 - Phase eleven added 57 tests. SQLite passed 658 of 713 with 55 PostgreSQL-only skips. Isolated PostgreSQL 16.15 passed 712 of 713 with one SQLite-only skip and passed all 57 phase eleven tests. The temporary PostgreSQL instance was stopped. Both Django checks passed with no migration drift. Removing the account lock and adding a query per change in a disposable test process made both corresponding tests fail as expected.
 
