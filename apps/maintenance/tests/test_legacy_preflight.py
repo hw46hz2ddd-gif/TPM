@@ -7,8 +7,7 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
 from apps.maintenance import asset_plan_readiness
-from apps.maintenance.legacy_preflight import read_batch
-from apps.maintenance.legacy_rows import prepare_rows
+from apps.maintenance.legacy_preflight import LegacyPlanReport, LegacyPlanRow, preflight_legacy_plans
 from apps.maintenance.tests import test_asset_plan_selection as selection
 from apps.maintenance.tests.test_legacy_drafts import LegacyFixture, OPERATOR
 from apps.maintenance.tests.test_legacy_rows import ROW
@@ -21,7 +20,12 @@ FULL = replace(ROW, parameters=dict(TIME, rule="calendar"))
 class ReportTests(LegacyFixture, TestCase):
     def report(self, *raw, key=None):
         key = key or self.catalog_a.pk
-        return read_batch(key, prepare_rows(key, raw)).report
+        result = preflight_legacy_plans(catalog_id=key, rows=raw)
+        self.assertIsInstance(result, LegacyPlanReport)
+        return result
+
+    def test_public_row(self):
+        self.assertEqual(self.report(LegacyPlanRow()).unassigned[0].row.position, 1)
 
     def filled(self):
         self.applicable(self.m)

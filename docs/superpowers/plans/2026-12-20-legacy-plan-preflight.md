@@ -215,7 +215,7 @@ def test_unknown_error(self): self.assertRaises(DatabaseError, read_batch, self.
 
 **Interfaces** `legacy_preflight.preflight_legacy_plans(*, catalog_id: UUID, rows: tuple[LegacyPlanRow, ...]) -> LegacyPlanReport` 从 `legacy_rows` 重新导出 `LegacyPlanRow`，先调用 `prepare_rows` 一次，再以 `read_batch` 为回调。`legacy_consistency.consistent_batch(catalog_id: UUID, rows: tuple[PreparedRow, ...], read: Callable[[UUID, tuple[PreparedRow, ...]], BatchRead]) -> LegacyPlanReport`。`checked_batch` 与 `consistent_batch` 同签名，负责可在两库单测的重读逻辑。`coordinates(catalog_id: UUID, rows: tuple[PreparedRow, ...]) -> BatchCoordinates` 和 `BatchCoordinates.matches(self, batch: BatchRead) -> bool` 负责外层事务。通过类型检查专用导入避免循环引用。
 
-- [ ] 1. 让任务 7 的集成断言也覆盖公开入口。在外层事务核对函数中用 `Mock` 插入未命中转命中、改号、目录状态变化、单侧诊断、同编号不同末批主键、前后相同但中间报告旧点检号。另测重复变化和输入参数在重试间被改写。
+- [x] 1. 让任务 7 的集成断言也覆盖公开入口。在外层事务核对函数中用 `Mock` 插入未命中转命中、改号、目录状态变化、单侧诊断、同编号不同末批主键、前后相同但中间报告旧点检号。另测重复变化和输入参数在重试间被改写。
 
 ```python
 def test_stale_middle(self): self.assertEqual((read.call_count, result), (2, fresh))
@@ -224,7 +224,7 @@ def test_never_stable(self): self.assertEqual((exc.code, read.call_count), ("pre
 def test_connection(self): self.assertEqual((autocommit_after, isolation_after), (autocommit_before, isolation_before))
 ```
 
-- [ ] 2. 用 `TransactionTestCase` 和两个连接。参照 `tests.test_readiness_races.interleave` 以事件暂停指定 SELECT 后的读取，用第二连接提交设备改号、补建原未知号、目录驳回后重送或业务批准、首次建稿、复核、两类配置追加、豁免和模板正式替代。用 10 秒事件超时、20 秒线程超时，线程退出关闭连接。禁止依赖固定睡眠。独立读和外层事务分别断言整份结果，不能只检查第一台设备。涉及目录重送时另建处于驳回状态的目录，禁止给已批准目录重开轮次。若重送前后目录都不可用，外层事务用读取次数验证重试，不强求两次报告的文案不同。
+- [x] 2. 用 `TransactionTestCase` 和两个连接。参照 `tests.test_readiness_races.interleave` 以事件暂停指定 SELECT 后的读取，用第二连接提交设备改号、补建原未知号、目录驳回后重送或业务批准、首次建稿、复核、两类配置追加、豁免和模板正式替代。用 10 秒事件超时、20 秒线程超时，线程退出关闭连接。禁止依赖固定睡眠。独立读和外层事务分别断言整份结果，不能只检查第一台设备。涉及目录重送时另建处于驳回状态的目录，禁止给已批准目录重开轮次。若重送前后目录都不可用，外层事务用读取次数验证重试，不强求两次报告的文案不同。
 
 ```python
 def test_snapshot(self): self.assertEqual((during, during == fresh), (before, False))
@@ -233,13 +233,13 @@ def test_resubmission(self): self.assertEqual((read.call_count, during.approved)
 def test_new_code(self): self.assertEqual((len(before.unassigned), len(fresh.unassigned)), (1, 0))
 ```
 
-- [ ] 3. 运行 `run_legacy_tests "$MT.test_legacy_consistency" "$MT.test_legacy_preflight"`，按下节第 2、3 条启动并核对临时 PostgreSQL，运行本项第 7 步命令。两库均预期缺少公开入口或一致性核对。
-- [ ] 4. 独立 PostgreSQL 事务第一条业务查询前执行 `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`。SQLite 共用一次读事务，已有事务则复用。PostgreSQL 外层事务或手动关闭自动提交时，保留原隔离级别和事务归属，不加锁、不另行提交。
-- [ ] 5. 外层事务在读取前后采集请求键的命中和未命中、当前 UUID 与显示信息、指定目录内容及最新轮次和决定、各可信设备的 `readiness_consistency._coordinates`。比对前后坐标和 `BatchRead` 中间映射、目录及 `ReadCoordinates.matches`，包括无稿、豁免、配置尾批、换版和损坏诊断。设备在两次读取之间消失只按已证实的变化重试。首次变化丢弃整批，再次变化抛 `ValidationError(code="preflight_changed")`，其他数据库或未知错误原样抛出。
-- [ ] 6. 运行 `run_legacy_tests "$MT.test_legacy_consistency" "$MT.test_legacy_preflight" "$MT.test_readiness_consistency"`，不依赖 PostgreSQL 的测试全部通过。
-- [ ] 7. 在第 3 步核实的临时 PostgreSQL 上重跑 `"$PY" manage.py test "$MT.test_legacy_races" "$MT.test_legacy_consistency" "$MT.test_legacy_preflight" "$MT.test_readiness_races"`。所有 PostgreSQL 交错测试必须实际执行并通过，发现遗漏行为先保留红灯再修正。
-- [ ] 8. 执行下节双库全量检查，记录发现数、通过数、跳过原因和剩余风险。明确预检未导入数据、未启用设备计划。
-- [ ] 9. 提交 `Read legacy plan preflight from one verified batch view`。
+- [x] 3. 运行 `run_legacy_tests "$MT.test_legacy_consistency" "$MT.test_legacy_preflight"`，按下节第 2、3 条启动并核对临时 PostgreSQL，运行本项第 7 步命令。两库均预期缺少公开入口或一致性核对。
+- [x] 4. 独立 PostgreSQL 事务第一条业务查询前执行 `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`。SQLite 共用一次读事务，已有事务则复用。PostgreSQL 外层事务或手动关闭自动提交时，保留原隔离级别和事务归属，不加锁、不另行提交。
+- [x] 5. 外层事务在读取前后采集请求键的命中和未命中、当前 UUID 与显示信息、指定目录内容及最新轮次和决定、各可信设备的 `readiness_consistency._coordinates`。比对前后坐标和 `BatchRead` 中间映射、目录及 `ReadCoordinates.matches`，包括无稿、豁免、配置尾批、换版和损坏诊断。设备在两次读取之间消失只按已证实的变化重试。首次变化丢弃整批，再次变化抛 `ValidationError(code="preflight_changed")`，其他数据库或未知错误原样抛出。
+- [x] 6. 运行 `run_legacy_tests "$MT.test_legacy_consistency" "$MT.test_legacy_preflight" "$MT.test_readiness_consistency"`，不依赖 PostgreSQL 的测试全部通过。
+- [x] 7. 在第 3 步核实的临时 PostgreSQL 上重跑 `"$PY" manage.py test "$MT.test_legacy_races" "$MT.test_legacy_consistency" "$MT.test_legacy_preflight" "$MT.test_readiness_races"`。所有 PostgreSQL 交错测试必须实际执行并通过，发现遗漏行为先保留红灯再修正。
+- [x] 8. 执行下节双库全量检查，记录发现数、通过数、跳过原因和剩余风险。明确预检未导入数据、未启用设备计划。
+- [x] 9. 提交 `Read legacy plan preflight from one verified batch view`。
 
 ## 最终验收与交接
 
