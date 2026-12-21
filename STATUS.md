@@ -1,5 +1,9 @@
 # Project Status
 
+[PR #26](https://github.com/hw46hz2ddd-gif/TPM/pull/26) merged Q01–Q05 into [`main@2f4f826`](https://github.com/hw46hz2ddd-gif/TPM/commit/2f4f8261c421a1b499d00ff19980906edcbf0ede) on 2026-12-20 (New York). Q06 verified identical trees for the tested branch, GitHub test merge and final merge. Both local and remote `codex/tpm-quality-integration` remain at `1875f27`. The merge had no GitHub automated checks or formal PR reviews. Both database suites passed locally before and after the merge.
+
+[PR #25](https://github.com/hw46hz2ddd-gif/TPM/pull/25) merged all six tasks of Task 12 phase twelve at [`ba3b92a`](https://github.com/hw46hz2ddd-gif/TPM/commit/ba3b92a4a9546636155b900cef0d4bf31d948028). The user approved the design and implementation plan on 2026-12-20. The [read-only readiness report](apps/maintenance/asset_plan_readiness.py) checks maintenance parameters, exemption evidence and inspection applicability. The phase twelve branch remains at `6f25cfd`.
+
 [PR #24](https://github.com/hw46hz2ddd-gif/TPM/pull/24) merged Task 12 phase eleven into `main` at [`05f8076`](https://github.com/hw46hz2ddd-gif/TPM/commit/05f80768ee39483bb7707fe22cd4390e22130807) on 2026-12-18 (New York). The merged tree matches all 10 commits through [`ebeb67b`](https://github.com/hw46hz2ddd-gif/TPM/commit/ebeb67be88f5a49b434ea56087d2db0fe078325e). The local and remote `codex/task12-asset-plan-triggers` branches are retained.
 
 [PR #23](https://github.com/hw46hz2ddd-gif/TPM/pull/23) merged Task 12 phase ten into `main` at [`912657c`](https://github.com/hw46hz2ddd-gif/TPM/commit/912657ca27b21402b53eae103a25de5c909fbf67) on 2026-12-18 (New York). The merged tree matches the 11 commits through [`7f61905`](https://github.com/hw46hz2ddd-gif/TPM/commit/7f6190599f48ce029d458ea20fae3ed330faadcf). The merge left draft evidence separate from operational approval and dispatch.
@@ -95,7 +99,7 @@ The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness
 
 ## Next task
 
-The user approved phase twelve’s design and implementation plan on 2026-12-20. All six tasks merged in [PR #25](https://github.com/hw46hz2ddd-gif/TPM/pull/25) at [`ba3b92a`](https://github.com/hw46hz2ddd-gif/TPM/commit/ba3b92a4a9546636155b900cef0d4bf31d948028). Next, define the scope of Task 12 phase thirteen. Formal plan approval and activation, scheduling, dispatch, calendar data and MES mapping remain separate work.
+The user selected option B for [Task 12 phase thirteen](docs/superpowers/specs/2026-12-20-operator-inspection-drafts-design.md). Review the proposed per-device operator inspection drafts and the effect of their gaps on the current readiness report. The full design awaits approval before planning or implementation. Formal plan approval and activation, scheduling, dispatch, calendar data and MES mapping remain separate work.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
