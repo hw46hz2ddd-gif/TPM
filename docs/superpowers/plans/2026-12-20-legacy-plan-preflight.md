@@ -264,3 +264,18 @@ export DB_PORT=55594 DB_USER="$(id -un)" DB_NAME=tpm_p14 DB_PASSWORD="" ALLOWED_
 4. 运行任务 8 第 7 步、`"$PY" manage.py check`、`"$PY" manage.py makemigrations --check --dry-run`、`"$PY" manage.py test`。要求两库发现总数一致、零失败、零系统问题、无迁移漂移，PostgreSQL 只允许 SQLite 专用测试跳过。
 5. 不论测试成败，单独运行 `"$PG_BIN/pg_ctl" -D "$DB_HOST/data" -m fast -w stop`，用 `test ! -f "$DB_HOST/data/postmaster.pid" && test ! -S "$DB_HOST/.s.PGSQL.$DB_PORT"` 确认已退出。
 6. 提交前运行 `./scripts/codex-check` 和 `git diff --check`。提交后运行 `git diff --check 6e52cb1 HEAD`、`git status --short --branch`。独立审查完整分支和 L01–L14、F1–F5，发现问题先补失败测试，逐项修复并重跑受影响检查和双库全量。报告提交、验收证据与未解决事项。保留分支，等待另行授权发布。
+
+## 独立审查与回归
+
+2026-12-20（纽约）按 L01–L14 和 F1–F5 审查 `6e52cb1..0c26659` 全部分支。无严重问题。以下四项重要问题各自先复现失败，再修复、回归并独立提交。
+
+| 提交 | 覆盖情况 |
+| --- | --- |
+| `5c70e42` | F1 同坐标前两行只写当前号，末行写相反 UUID 时，三行全部撤销归属，不读设备稿 |
+| `f65ef56` | L09、L10 未选规则仍检查启动次数整数约束，缺分组仍报告点检误用运行量及非法参数 |
+| `740e663` | L14 手动关闭自动提交的 SQLite 连接在同一事务内读完整批次，调用方能回滚自己的改动 |
+| `f507a3e` | F5 核对中间结果的原始计数、末批标识与目录批准轮次。持续损坏保留诊断，过期诊断整批重读 |
+
+修复后新增回归 7 项。SQLite 全量 978 项中 886 通过，92 项 PostgreSQL 专用测试跳过。隔离 PostgreSQL 16.15 全量 978 项中 977 通过，仅跳过 SQLite 后端保护用例。两库均零失败，Django 系统检查零问题，迁移检查无漂移。PostgreSQL 专项复跑 93 项全部通过。已核实临时服务停止。只用合成数据，未导入、启用、排程或发布。
+
+保留一项低优先级优化。重复组内逐对比较参数，超大同号组的 CPU 开销随行数平方增长。后续可按可比字段和单位建索引。数据库查询次数已验证不随同一设备旧行数量增加。

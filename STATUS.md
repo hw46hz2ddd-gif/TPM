@@ -107,7 +107,7 @@ The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness
 
 ## Next task
 
-The eight phase fourteen tasks are implemented locally against `main@6e52cb1`. Keep the branch for independent review and separate publication authorization. A possible next design is mutual exclusion between an effective maintenance exemption and an active plan during formal approval. Approval, activation, scheduling, dispatch, calendar data and MES mapping remain separate work.
+The eight phase fourteen tasks are implemented locally against `main@6e52cb1`. An independent review covered the whole branch through `0c26659`. Four important findings were fixed in separate commits through `f507a3e` and verified on both backends. Keep the local branch pending separate publication authorization. A possible next design is mutual exclusion between an effective maintenance exemption and an active plan during formal approval. Approval, activation, scheduling, dispatch, calendar data and MES mapping remain separate work.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -161,6 +161,8 @@ The [Q01–Q06 handoff](docs/handoffs/2026-12-20-quality-integration.md) records
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- After the phase fourteen branch review, seven added regressions cover conflicting UUIDs on repeated coordinates, incomplete rule constraints, manual SQLite transactions and stale hidden evidence. The [review record](docs/superpowers/plans/2026-12-20-legacy-plan-preflight.md#独立审查与回归) lists the fixes. At `f507a3e` both full suites found 978 tests. SQLite passed 886 and skipped 92 PostgreSQL-only cases. PostgreSQL 16.15 passed 977 and skipped one SQLite-only guard. All 95 new cases ran on PostgreSQL. Both system checks were clean with no migration drift. The isolated server was stopped and its PID and socket were absent. Very large duplicate groups still use pairwise comparisons in memory.
 
 - Phase fourteen L01–L14 and F1–F5 used synthetic records. Full SQLite found 971 tests with 879 passed and 92 PostgreSQL-only skips. Isolated PostgreSQL 16.15 found 971 with 970 passed and one SQLite-only skip. Both had zero failures, zero Django check issues and no migration drift. The PostgreSQL focused run passed 53/53, including 21 new concurrency and transaction tests. The temporary server used a private Unix socket and was stopped and checked for PID and socket removal.
 
