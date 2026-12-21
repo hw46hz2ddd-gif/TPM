@@ -95,10 +95,12 @@ def checked_batch(catalog_id: UUID, rows: tuple[PreparedRow, ...], read: Reader)
 
 def consistent_batch(catalog_id: UUID, rows: tuple[PreparedRow, ...], read: Reader) -> LegacyPlanReport:
     postgres = connection.vendor == "postgresql"
-    if connection.in_atomic_block or not connection.get_autocommit():
-        if postgres:
-            return checked_batch(catalog_id, rows, read)
+    if postgres and (connection.in_atomic_block or not connection.get_autocommit()):
+        return checked_batch(catalog_id, rows, read)
+    if connection.in_atomic_block:
         return read(catalog_id, rows).report
+    # SQLite does not open a transaction on SELECT just because autocommit
+    # was disabled manually. Django's atomic block also preserves caller writes.
     with transaction.atomic():
         if postgres:
             with connection.cursor() as cursor:

@@ -1,10 +1,9 @@
 from dataclasses import replace
 from unittest.mock import Mock, patch
-from uuid import uuid4
 
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 
 from apps.maintenance import legacy_preflight as service
 from apps.maintenance.legacy_consistency import checked_batch, coordinates
@@ -141,3 +140,32 @@ class ConsistencyTests(LegacyFixture, TestCase):
             transaction.set_rollback(True)
         self.asset.refresh_from_db()
         self.assertEqual(self.asset.name, original)
+
+
+class ManualTransactionTests(LegacyFixture, TransactionTestCase):
+    def test_single_snapshot_with_manual_autocommit(self):
+        in_transaction = []
+
+        def observe(execute, sql, params, many, context):
+            if sql.strip().upper().startswith("SELECT "):
+                if connection.vendor == "sqlite":
+                    in_transaction.append(connection.connection.in_transaction)
+            return execute(sql, params, many, context)
+
+        connection.set_autocommit(False)
+        try:
+            with connection.execute_wrapper(observe):
+                result = service.preflight_legacy_plans(catalog_id=self.catalog_a.pk, rows=(ROW,))
+            self.assertEqual(result.groups[0].header.draft_number, 1)
+            if connection.vendor == "sqlite":
+                self.assertTrue(in_transaction and all(in_transaction))
+            self.assertFalse(connection.get_autocommit())
+            self.asset.name = "未提交"
+            self.asset.save()
+            current = service.preflight_legacy_plans(catalog_id=self.catalog_a.pk, rows=(ROW,))
+            self.assertEqual(current.groups[0].asset.name, "未提交")
+        finally:
+            connection.rollback()
+            connection.set_autocommit(True)
+        self.asset.refresh_from_db()
+        self.assertNotEqual(self.asset.name, "未提交")
