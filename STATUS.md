@@ -17,7 +17,7 @@
 [PR #17](https://github.com/hw46hz2ddd-gif/TPM/pull/17) merged on 2026-12-17 at [`e6df036`](https://github.com/hw46hz2ddd-gif/TPM/commit/e6df03687c5d459b68a49eed7f722d4079486697). The eight commits add engineering adjudication and approval checks across catalog history. Confirmed ID reuse or renumbering requires a corrected version and human review. The merge tree matches reviewed head `4046693`.
 
 [PR #16](https://github.com/hw46hz2ddd-gif/TPM/pull/16) merged read-only catalog comparison at [`f375469`](https://github.com/hw46hz2ddd-gif/TPM/commit/f375469de726176e22aa042249e3df9b9ea4744b). [PR #15](https://github.com/hw46hz2ddd-gif/TPM/pull/15) merged Task 12 catalog version and review history at [`6569108`](https://github.com/hw46hz2ddd-gif/TPM/commit/6569108a7a609dc8aef7449aa547634c22886142). PR #14 merged the Task 12 read-only template check into `main@ff63eb6` after PR #9 delivered the Task 11 risk-scoring core at `2d51931`. The Task 12 design was approved on 2026-12-17. The 279-item candidate list still needs engineering review and business approval before use. None of the 70 reviewed assets has been imported. Task 5 inputs remain deferred.
-Last updated: 2026-12-18
+Last updated: 2026-12-20
 
 ## Current baseline
 
@@ -88,6 +88,10 @@ Last updated: 2026-12-18
 - [Task 5 平台与运维输入确认表](docs/handoffs/2026-12-04-task-5-platform-operations-input-request.md)已准备并按用户决定标记为暂定/延后。It covers production runtime support, dependency sourcing, upload/attachment security, deployment/network/TLS, capacity/performance, monitoring/support, retention/backup/recovery, and acceptance evidence without selecting production values; 实际填写与批准仍是生产部署和运维验收的前置。
 - [早期工单核心交接](docs/handoffs/2026-12-03-work-order-core-continuation-handoff.md)汇总当时的分支、PR、验证和阻塞。当前任务见下节。
 - Symphony v0.0.3 的首次 Issue #2 试跑暴露出 `max_turns: 1` 只限制单次 run：issue 保持可派发时，正常结束会在约一秒后触发 continuation retry。已发布的防护把常规轮询改为一小时，并要求首次 claim 后先移除并确认 `codex-ready` 缺失，再添加 `codex-running`。P2 产品修复已通过 PR #3 合并到 `main`；Symphony 当前已停止，Issue #2 保持 open 且仅有 `blocked`，端到端试跑仍未完成。
+
+## Phase twelve scope
+
+The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness-design.md) awaits full approval. The user chose a read-only check of the latest draft. Pending operator decisions keep the whole draft incomplete even when the maintenance side is complete. A verifiable exemption that became obsolete after a maintenance item was marked applicable is historical only. No withdrawal is required. Prepare the implementation plan only after approval.
 
 ## Next task
 
