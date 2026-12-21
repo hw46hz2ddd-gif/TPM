@@ -481,3 +481,62 @@ class InspectionEntry(_History):
             models.CheckConstraint(condition=models.Q(action__in=["save", "reconfirm", "clear"]),
                                    name="inspection_valid_action"),
         ]
+
+
+class _SimulationHistory(_History):
+    class Meta(_History.Meta):
+        abstract = True
+
+    def save_base(self, *args, **kwargs):
+        raise ValidationError("模拟送审记录仅允许通过服务写入。")
+
+
+class PlanReviewCounter(_SimulationHistory):
+    """Independent high-water mark across all selections of an asset."""
+    plan = models.OneToOneField(AssetPlan, on_delete=models.PROTECT, related_name="simulation_counter")
+    asset_uuid = models.UUIDField(unique=True)
+    number = models.PositiveIntegerField()
+
+    class Meta(_History.Meta):
+        constraints = [models.CheckConstraint(condition=models.Q(number__gt=0), name="simulation_positive_counter")]
+
+
+class PlanReviewRound(_SimulationHistory):
+    """The submission is immutable. Only the guarded pending-to-terminal transition changes state."""
+    plan = models.ForeignKey(AssetPlan, on_delete=models.PROTECT, related_name="simulations")
+    version = models.ForeignKey(AssetPlanVersion, on_delete=models.PROTECT, related_name="+")
+    asset_uuid = models.UUIDField(db_index=True)
+    draft_number = models.PositiveIntegerField()
+    number = models.PositiveIntegerField()
+    state = models.CharField(max_length=8)
+    submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    payload = models.JSONField()
+    digest = models.CharField(max_length=64)
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["plan", "number"], name="simulation_round_number"),
+            models.UniqueConstraint(fields=["plan"], condition=models.Q(state="pending"),
+                                    name="simulation_one_pending"),
+            models.CheckConstraint(condition=models.Q(number__gt=0, draft_number__gt=0,
+                                                       state__in=["pending", "returned", "checked"]),
+                                   name="simulation_valid_round"),
+        ]
+
+
+class PlanReviewDecision(_SimulationHistory):
+    round = models.OneToOneField(PlanReviewRound, on_delete=models.PROTECT, related_name="decision")
+    asset_uuid = models.UUIDField(db_index=True)
+    number = models.PositiveIntegerField()
+    action = models.CharField(max_length=8)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    decided_at = models.DateTimeField(auto_now_add=True)
+    note = models.TextField(blank=True)
+
+    class Meta(_History.Meta):
+        constraints = [
+            models.CheckConstraint(condition=models.Q(number__gt=0) & (
+                models.Q(action="checked") | (models.Q(action="returned") & ~models.Q(note=""))
+            ), name="simulation_valid_decision"),
+        ]

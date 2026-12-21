@@ -11,12 +11,13 @@ from .applicability_results import ReviewedItem, Status, summarize
 from .asset_plan_history import _require_asset, _require_version, _restore_with_items
 from .checklist_catalog import ChecklistResponsible
 from .models import ApplicabilityItem, AssetPlanVersion, TriggerBatch, TriggerEntry
+from .read_evidence import record_sequence
 from .trigger_results import Batch, Change, TriggerHistory
 from .trigger_rules import assess, decode, encode
 
 
 def capture(version):
-    return _capture(version, "trigger_counter__number", "trigger_batches__pk")
+    return _capture(version, "trigger_counter", "trigger_batches")
 
 
 def _capture(version, counter, batches):
@@ -24,10 +25,11 @@ def _capture(version, counter, batches):
     reviews = _reviews(version)
     rows = list(AssetPlanVersion.objects.filter(pk=version.pk).annotate(
         latest=Subquery(reviews.values("pk")[:1]),
-    ).values_list(counter, batches, "latest"))
-    head, _, review_id = rows[0]
+    ).values_list(f"{counter}__number", f"{batches}__pk", f"{counter}__pk", f"{batches}__number", "latest"))
+    record_sequence(version.pk, counter, rows)
+    head, _, _, _, review_id = rows[0]
     review = reviews.get(pk=review_id) if review_id else None
-    return review, head or 0, [pk for _, pk, _ in rows if pk is not None]
+    return review, head or 0, [pk for _, pk, *_ in rows if pk is not None]
 
 
 def _decisions(version, rows, needed):

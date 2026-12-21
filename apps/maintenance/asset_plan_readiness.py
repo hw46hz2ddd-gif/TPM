@@ -4,7 +4,7 @@ from uuid import UUID
 
 from django.core.exceptions import ValidationError
 
-from . import asset_maintenance_exemption, asset_plan_inspections, asset_plan_triggers, inspection_history
+from . import asset_maintenance_exemption, asset_plan_inspections, asset_plan_triggers, inspection_history, read_evidence
 from .asset_plan_history import AssetRef, _require_asset, _versions
 from .exemption_history import load_chain
 from .readiness_consistency import consistent_read
@@ -23,6 +23,9 @@ def _unverified(asset: AssetRef, draft_number: int, code: str) -> ReadinessRepor
 def _read_once(asset_id: UUID) -> ReadinessReport:
     asset = _require_asset(asset_id)
     version = _versions(asset.id).first()
+    if (evidence := read_evidence.current.get()) is not None:
+        identity = (version.pk, version.number, version.catalog_id, version.review_id) if version else (None,) * 4
+        evidence.drafts.append((asset, *identity))
     if version is None:
         return ReadinessReport(asset, state="draft_required")
 

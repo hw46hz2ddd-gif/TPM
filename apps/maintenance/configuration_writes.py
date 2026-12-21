@@ -10,11 +10,12 @@ from .applicability_results import Status
 from .asset_plan_drafts import _lock_asset, _lock_sources
 from .asset_plan_history import AssetRef, _require_version
 from .catalog_versions import _check_actor
+from .simulation_chain import assert_editable
 from .models import AssetPlan
 from .trigger_rules import TriggerChange, encode, invalid
 
 
-def lock_configuration(asset_id, draft_number, expected_review_number, expected_number, actor, change_reason):
+def lock_configuration(asset_id, draft_number, expected_review_number, expected_number, actor, change_reason, expected_round):
     for field, value, minimum in (("draft_number", draft_number, 1),
                                   ("expected_review_number", expected_review_number, 0),
                                   ("expected_number", expected_number, 0)):
@@ -27,6 +28,7 @@ def lock_configuration(asset_id, draft_number, expected_review_number, expected_
     ref = AssetRef(asset.id, asset.asset_code, asset.name)
     if not AssetPlan.objects.select_for_update().filter(asset=asset).exists():
         raise ValidationError("请先建勾选稿。", code="plan_not_found")
+    assert_editable(asset_id, expected_round)
     version = _require_version(ref, None)
     _lock_sources((), version)
     users = get_user_model().objects.select_for_update(no_key=True)

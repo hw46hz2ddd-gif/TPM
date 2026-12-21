@@ -11,6 +11,7 @@ from .applicability_results import ApplicabilityResult, Judgment, Status, result
 from .asset_plan_drafts import _lock_asset, _lock_sources
 from .asset_plan_history import AssetRef, _require_asset, _require_version, _restore_with_items
 from .catalog_versions import _check_actor
+from .simulation_chain import assert_editable
 from .models import ApplicabilityItem, ApplicabilityReview, AssetPlan
 from .template_reviews import _lock_actor, _text
 
@@ -87,6 +88,7 @@ def _append(version, number, actor, reason, rows, judgments, previous):
 def save_applicability(
     asset_id: UUID, *, draft_number: int, expected_number: int, changes: tuple[Judgment, ...],
     actor: AbstractBaseUser, reason: str,
+    expected_round: int = 0,
 ) -> ApplicabilityResult:
     if type(draft_number) is not int or not 0 < draft_number < 2**31:
         raise ValidationError("勾选稿号无效。", code="invalid_number", params={"path": "draft_number"})
@@ -101,6 +103,7 @@ def save_applicability(
     ref = AssetRef(asset.id, asset.asset_code, asset.name)
     if not AssetPlan.objects.select_for_update().filter(asset=asset).exists():
         raise ValidationError("找不到勾选稿。", code="plan_not_found")
+    assert_editable(asset_id, expected_round)
     version = _require_version(ref, None)
     _lock_sources((), version)
     _lock_actor(actor)
