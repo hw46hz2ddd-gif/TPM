@@ -1,6 +1,6 @@
 # Task 12 第十四阶段 · 旧计划逐设备只读迁移预检
 
-2026-12-20 · 用户已选方案 A，整稿待批准。基线为 [PR #27](https://github.com/hw46hz2ddd-gif/TPM/pull/27) 合并后的 `main@6e52cb1`。
+2026-12-20 · 用户已批准方案 A 整稿。见[第十四阶段实施计划](../plans/2026-12-20-legacy-plan-preflight.md)。基线为 [PR #27](https://github.com/hw46hz2ddd-gif/TPM/pull/27) 合并后的 `main@6e52cb1`。
 
 ## 1. 工程师要找出哪些差异
 
