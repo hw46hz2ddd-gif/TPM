@@ -8,7 +8,7 @@
 
 **Tech Stack:** 现有 Python 3.12、Django 5.2、`datetime`、`zoneinfo`、Django 测试框架、内存 SQLite 和隔离 PostgreSQL 16，无新依赖。
 
-**Spec:** Task 12 [已审定设计](../specs/2026-12-21-candidate-factory-calendar-preflight-design.md)（`73d3ee1`，批准记录 `a6b71f3`）。先通读设计和本计划。**计划待用户确认，尚未实施。**
+**Spec:** Task 12 [已审定设计](../specs/2026-12-21-candidate-factory-calendar-preflight-design.md)（`73d3ee1`，批准记录 `a6b71f3`）。先通读设计和本计划。**用户已批准计划。七项实施、整分支独立审查及双库验收已完成。** [实施与验收记录](#实施与验收记录)
 
 ## Global Constraints
 
@@ -152,7 +152,7 @@ test ! -f "$P17_DIR/data/postmaster.pid" && test ! -S "$P17_DIR/.s.PGSQL.55597"
 - Consumes: 本模块定义 `Candidate(ref, version, source, zone, start, end, rows)` 和 `DayRow(day, work, adjusted, evidence=None, sheet=None, number=None)`。表头前四项为文本，起止与日为纯 `date`，工作与调休为严格布尔值。行容器限 list 或 tuple，重复行必须保留。
 - Produces: `prepare(candidate: Candidate) -> Prepared`。返回 `header`、`rows`、`issues`。表头含可呈现原值、同名清洗字段、`valid` 和 `range_valid`。行含 `position`、原值副本、同名可用字段和问题。不可用标量留空。问题为 `Issue(position, field, code, reason, advice)`，表头位置为 None。
 
-- [ ] **Step 1** 在夹具定义 `sample() -> Candidate`，照设计 §1 抄入五行、原行号 8–12、来源“样例通知甲”、版本文本“3”，调休两行用“通知甲第 1 条”。定义 `jan(n: int) -> date` 表示 2027 年 1 月。用 `dataclasses.replace` 分别替换字段。
+- [x] **Step 1** 在夹具定义 `sample() -> Candidate`，照设计 §1 抄入五行、原行号 8–12、来源“样例通知甲”、版本文本“3”，调休两行用“通知甲第 1 条”。定义 `jan(n: int) -> date` 表示 2027 年 1 月。用 `dataclasses.replace` 分别替换字段。
 
 ```python
 def test_preserve_positions_and_source(self):
@@ -174,10 +174,10 @@ def test_adjustment_requires_evidence(self):
     assert ordinary_rest.issues == () and ordinary_weekend_work.issues == ()
 ```
 
-- [ ] **Step 2** 运行 `calendar_tests calendar_input`，确认因缺 `prepare` 或对应字段诊断而红灯。
-- [ ] **Step 3** 实现 `calendar_input.py` 的上述接口。按设计 §3 去首尾空白、拒绝空字符，不解析公式、路径或链接。版本不转数字，时区用 `ZoneInfo` 核验。错误候选或容器抛 TypeError，坏行保留位置、拒绝不安全对象引用且继续。原行号可缺，提供时须正整数。原行号重复不合并，文本“=1+1”原样留存，单日范围有效。
-- [ ] **Step 4** 运行 `calendar_tests calendar_input`，全部通过，`SimpleTestCase` 不允许数据库访问。
-- [ ] **Step 5** 独立提交。
+- [x] **Step 2** 运行 `calendar_tests calendar_input`，确认因缺 `prepare` 或对应字段诊断而红灯。
+- [x] **Step 3** 实现 `calendar_input.py` 的上述接口。按设计 §3 去首尾空白、拒绝空字符，不解析公式、路径或链接。版本不转数字，时区用 `ZoneInfo` 核验。错误候选或容器抛 TypeError，坏行保留位置、拒绝不安全对象引用且继续。原行号可缺，提供时须正整数。原行号重复不合并，文本“=1+1”原样留存，单日范围有效。
+- [x] **Step 4** 运行 `calendar_tests calendar_input`，全部通过，`SimpleTestCase` 不允许数据库访问。
+- [x] **Step 5** 独立提交。
 
 ```sh
 calendar_commit "Validate and freeze candidate calendar evidence" calendar_input.py tests/calendar_fixtures.py tests/test_calendar_input.py
@@ -191,7 +191,7 @@ calendar_commit "Validate and freeze candidate calendar evidence" calendar_input
 - Consumes: `prepare(candidate: Candidate) -> Prepared`、`sample()`、`jan(n)`。
 - Produces: `summarize(data: Prepared) -> Coverage`，含 `data, status, days, missing, counts, issues`。日期组 `Day(day, state, positions, work)`，仅可用时 work 有值。缺日段 `Span(start, end, count)`。计数依次为应有、可用、缺日、冲突、资料不足、重复待核。提供 `Coverage.at(day: date) -> Day`，缺日、越界、范围未知分别返回 missing、outside、unknown。
 
-- [ ] **Step 1** 在 `tests/test_calendar_coverage.py` 写日期组测试，覆盖输入逆序、三行重复后冲突、相同状态不同依据、范围外和无法定日的行。
+- [x] **Step 1** 在 `tests/test_calendar_coverage.py` 写日期组测试，覆盖输入逆序、三行重复后冲突、相同状态不同依据、范围外和无法定日的行。
 
 ```python
 def test_five_days(self):
@@ -214,10 +214,10 @@ def test_bad_rows_do_not_fill_holes(self):
     assert single.counts == (1, 0, 1, 0, 0, 0)  # 另用单日表，唯一应有日没有记录
 ```
 
-- [ ] **Step 2** 运行 `calendar_tests calendar_coverage`，确认缺 `summarize`，再逐项看到分类或计数断言失败。
-- [ ] **Step 3** 在 `calendar_coverage.py` 实现接口。每组先比所有可读的工作、调休和非空调休依据，再看缺陷、重复、唯一可用。附注和出处不作冲突键。日期有效但有行问题按资料不足处理，已知矛盾优先。日期组用 usable、conflict、insufficient、duplicate 区分，保存全组输入位置，关联行问题须有原因和补正办法。按日期和输入位置排序，无法定日的另列。以日期序号差压缩首尾和中间缺段，二分查找，范围无效仍列同日冲突。无效表头、越界或坏行均不能报齐全。
-- [ ] **Step 4** 运行 `calendar_tests calendar_input calendar_coverage`，全部通过。每个有效范围断言 `sum(counts[1:]) == counts[0]`。
-- [ ] **Step 5** 独立提交。
+- [x] **Step 2** 运行 `calendar_tests calendar_coverage`，确认缺 `summarize`，再逐项看到分类或计数断言失败。
+- [x] **Step 3** 在 `calendar_coverage.py` 实现接口。每组先比所有可读的工作、调休和非空调休依据，再看缺陷、重复、唯一可用。附注和出处不作冲突键。日期有效但有行问题按资料不足处理，已知矛盾优先。日期组用 usable、conflict、insufficient、duplicate 区分，保存全组输入位置，关联行问题须有原因和补正办法。按日期和输入位置排序，无法定日的另列。以日期序号差压缩首尾和中间缺段，二分查找，范围无效仍列同日冲突。无效表头、越界或坏行均不能报齐全。
+- [x] **Step 4** 运行 `calendar_tests calendar_input calendar_coverage`，全部通过。每个有效范围断言 `sum(counts[1:]) == counts[0]`。
+- [x] **Step 5** 独立提交。
 
 ```sh
 calendar_commit "Report complete daily coverage, conflicts and missing spans" calendar_coverage.py tests/test_calendar_coverage.py
@@ -231,7 +231,7 @@ calendar_commit "Report complete daily coverage, conflicts and missing spans" ca
 - Consumes: `summarize(data: Prepared) -> Coverage`、`Coverage.at(day: date) -> Day`。测试沿用 `summarize(prepare(sample()))`。
 - Produces: `locate(coverage: Coverage, first_due: datetime | None) -> FirstDay`，返回 `original, local, day, day_delta, reason`。前两者为保留偏移的时点，day 为 Day 或 None，day_delta 为当地日期减原日期的天数或 None。
 
-- [ ] **Step 1** 写跨日与边界断言。正向用 1 月 8 日 18:00 UTC，反向用 9 日 02:00 +08:00 对 UTC。回拨用 2026-11-01 05:30 和 06:30 UTC 转 `America/New_York`，令覆盖包含该日。
+- [x] **Step 1** 写跨日与边界断言。正向用 1 月 8 日 18:00 UTC，反向用 9 日 02:00 +08:00 对 UTC。回拨用 2026-11-01 05:30 和 06:30 UTC 转 `America/New_York`，令覆盖包含该日。
 
 ```python
 def test_both_directions_and_midnight(self):
@@ -246,10 +246,10 @@ def test_no_invented_date(self):
     assert all(p.local is None and p.day is None and p.reason for p in stopped)
 ```
 
-- [ ] **Step 2** 运行 `calendar_tests calendar_dates`，确认缺 `locate` 或偏移、日期断言红灯。
-- [ ] **Step 3** 在 `calendar_dates.py` 实现 `locate`。对缺失、无时区、无效表头和 `datetime.max` 带 UTC 偏移转东八区溢出分别测试 stopped。仅对可靠瞬间调用 `astimezone(ZoneInfo(...))`，比较两个 date，保留原时区名及偏移。缺行和超覆盖返回不同 day.state。
-- [ ] **Step 4** 运行 `calendar_tests calendar_dates calendar_coverage`，全部通过。
-- [ ] **Step 5** 独立提交。
+- [x] **Step 2** 运行 `calendar_tests calendar_dates`，确认缺 `locate` 或偏移、日期断言红灯。
+- [x] **Step 3** 在 `calendar_dates.py` 实现 `locate`。对缺失、无时区、无效表头和 `datetime.max` 带 UTC 偏移转东八区溢出分别测试 stopped。仅对可靠瞬间调用 `astimezone(ZoneInfo(...))`，比较两个 date，保留原时区名及偏移。缺行和超覆盖返回不同 day.state。
+- [x] **Step 4** 运行 `calendar_tests calendar_dates calendar_coverage`，全部通过。
+- [x] **Step 5** 独立提交。
 
 ```sh
 calendar_commit "Resolve first due instants in the supplied calendar zone" calendar_dates.py tests/test_calendar_dates.py
@@ -263,7 +263,7 @@ calendar_commit "Resolve first due instants in the supplied calendar zone" calen
 - Consumes: `locate(coverage: Coverage, first_due: datetime | None) -> FirstDay`、`Coverage.at(day: date) -> Day`。
 - Produces: `next_workday(coverage: Coverage, first: FirstDay) -> WorkdayHint | None`，提示含 `target: Day | None`、`rest: tuple[Day, ...]`、`blocked: Day | None` 和 `reason: str`。仅用于符合条件的维护项。
 
-- [ ] **Step 1** 在原测试模块新增用例。用 §1 示例和独立变体，障碍之后故意安排一天工作。
+- [x] **Step 1** 在原测试模块新增用例。用 §1 示例和独立变体，障碍之后故意安排一天工作。
 
 ```python
 def test_first_workday_only(self):
@@ -277,10 +277,10 @@ def test_end_of_coverage(self):
     assert all(h.target is None and h.reason == "请补充后续覆盖" for h in (outside, maximum))
 ```
 
-- [ ] **Step 2** 运行 `calendar_tests calendar_dates`，确认因缺 `next_workday` 失败。
-- [ ] **Step 3** 在 `calendar_dates.py` 增加上述函数。从首期可用休息日开始记录路径，先比较末日再向次日推进。首个工作日或不确定日立即停止。末日后的越界工作行与仅有 `date.max` 休息日两例，均不得外推。
-- [ ] **Step 4** 运行 `calendar_tests calendar_dates calendar_coverage`，旧时区测试和新路径全部通过。
-- [ ] **Step 5** 独立提交。
+- [x] **Step 2** 运行 `calendar_tests calendar_dates`，确认因缺 `next_workday` 失败。
+- [x] **Step 3** 在 `calendar_dates.py` 增加上述函数。从首期可用休息日开始记录路径，先比较末日再向次日推进。首个工作日或不确定日立即停止。末日后的越界工作行与仅有 `date.max` 休息日两例，均不得外推。
+- [x] **Step 4** 运行 `calendar_tests calendar_dates calendar_coverage`，旧时区测试和新路径全部通过。
+- [x] **Step 5** 独立提交。
 
 ```sh
 calendar_commit "Stop maintenance calendar hints at the first uncertain day" calendar_dates.py tests/test_calendar_dates.py
@@ -294,7 +294,7 @@ calendar_commit "Stop maintenance calendar hints at the first uncertain day" cal
 - Consumes: `read_plan_activation_gaps(asset_id: UUID) -> GapReport` 的 `current: Current`，以及 `prepare(candidate: Candidate) -> Prepared`。
 - Produces: `select_items(current: Current, data: Prepared) -> tuple[TrialItem, ...]`。每项含 `gap: Gap`（原明细和职责）、`ref: str | None`、`first_due: datetime | None`、`blockers: tuple[str, ...]`、`maintenance_calendar: bool` 和 `notice: str`。
 
-- [ ] **Step 1** 使用 `tests/simulation_fixtures.py` 的 `SimulationFixture.ready()`，以当前报告为底稿，用 `replace` 分别改变依赖值做纯函数表测。用真实复核、更换模板和计数损坏验证选取范围，参照 `tests/test_activation_current.py`。
+- [x] **Step 1** 使用 `tests/simulation_fixtures.py` 的 `SimulationFixture.ready()`，以当前报告为底稿，用 `replace` 分别改变依赖值做纯函数表测。用真实复核、更换模板和计数损坏验证选取范围，参照 `tests/test_activation_current.py`。
 
 ```python
 def test_reference_identity(self):
@@ -311,10 +311,10 @@ def test_stale_or_partial(self):
     assert damaged_both == ()
 ```
 
-- [ ] **Step 2** 运行 `calendar_tests calendar_items`，确认缺 `select_items` 或错误选取断言失败。
-- [ ] **Step 3** 在 `calendar_items.py` 实现接口。仅取 current.gaps 中 kind 为 external、code 为 calendar 的明细，按 item_id 保持原顺序，不读 reference。用同明细 reconfirm 和 `dict(gap.values)` 中 calendar、first_due、rule、underlying 判定。trim 后区分大小写和前导零，缺引用、错引用、缺时点、重确认、坏表头各有原因。厂家文件版本不参与。分支矩阵按 `tests/test_activation_items.py` 用真实规则输出，未受损侧仍可核对。损坏共用复核用 `ApplicabilityItem._writer.filter(plan_item_id=self.m).update(note="")`，依据 `tests/test_activation_comparison.py` 再查一次。
-- [ ] **Step 4** 运行 `calendar_tests calendar_items activation_items activation_current`，全部通过，选取本身用 `assertNumQueries(0)`。
-- [ ] **Step 5** 独立提交。
+- [x] **Step 2** 运行 `calendar_tests calendar_items`，确认缺 `select_items` 或错误选取断言失败。
+- [x] **Step 3** 在 `calendar_items.py` 实现接口。仅取 current.gaps 中 kind 为 external、code 为 calendar 的明细，按 item_id 保持原顺序，不读 reference。用同明细 reconfirm 和 `dict(gap.values)` 中 calendar、first_due、rule、underlying 判定。trim 后区分大小写和前导零，缺引用、错引用、缺时点、重确认、坏表头各有原因。厂家文件版本不参与。分支矩阵按 `tests/test_activation_items.py` 用真实规则输出，未受损侧仍可核对。损坏共用复核用 `ApplicabilityItem._writer.filter(plan_item_id=self.m).update(note="")`，依据 `tests/test_activation_comparison.py` 再查一次。
+- [x] **Step 4** 运行 `calendar_tests calendar_items activation_items activation_current`，全部通过，选取本身用 `assertNumQueries(0)`。
+- [x] **Step 5** 独立提交。
 
 ```sh
 calendar_commit "Match current calendar dependencies without restoring stale rows" calendar_items.py tests/test_calendar_items.py
@@ -328,7 +328,7 @@ calendar_commit "Match current calendar dependencies without restoring stale row
 - Consumes: `summarize(data: Prepared) -> Coverage`、`select_items(current: Current, data: Prepared) -> tuple[TrialItem, ...]`、`locate(coverage: Coverage, first_due: datetime | None) -> FirstDay` 和 `next_workday(coverage: Coverage, first: FirstDay) -> WorkdayHint | None`。
 - Produces: `build_calendar_report(data: Prepared, gaps: GapReport) -> CalendarReport`。返回 `coverage, current, formal, scope, lines`，中间三项取自 gaps。每个 `TrialLine(item, first, hint, message, advice)` 含 TrialItem 与可空的 FirstDay、WorkdayHint。测试夹具 `CalendarFixture(P100Fixture).calendar_p100(self) -> None`。
 
-- [ ] **Step 1** 调用 `checked_p100()` 后，使用 `TriggerChange(id, "save", values)` 传完整参数，保留依据和班次。`maintain` 对 self.m 用 `dict(TIME, basis="维护1", first_due=t1)`、number=2，`inspect_save` 对 self.o 用 `dict(SHIFT, basis="点检3", shift_basis="班末", first_due=t2)`、number=5。均传 review=5、expected_round=2。t1、t2 分别取 2027-01-08 08:00 +08:00 和 01-09 18:00 UTC。TIME 来自 `tests/test_trigger_rules.py`，SHIFT 和 P100Fixture 来自 `tests/simulation_fixtures.py`。先读 gaps，组装放在零查询断言内。
+- [x] **Step 1** 调用 `checked_p100()` 后，使用 `TriggerChange(id, "save", values)` 传完整参数，保留依据和班次。`maintain` 对 self.m 用 `dict(TIME, basis="维护1", first_due=t1)`、number=2，`inspect_save` 对 self.o 用 `dict(SHIFT, basis="点检3", shift_basis="班末", first_due=t2)`、number=5。均传 review=5、expected_round=2。t1、t2 分别取 2027-01-08 08:00 +08:00 和 01-09 18:00 UTC。TIME 来自 `tests/test_trigger_rules.py`，SHIFT 和 P100Fixture 来自 `tests/simulation_fixtures.py`。先读 gaps，组装放在零查询断言内。
 
 ```python
 def test_p100(self):
@@ -350,10 +350,10 @@ def test_partial_and_history(self):
     assert damaged_history.lines == before.lines and reselect.lines == ()
 ```
 
-- [ ] **Step 2** 运行 `calendar_tests calendar_report`，确认缺组装函数或误将清单整体异常当作全项目阻断。
-- [ ] **Step 3** 在 `calendar_report.py` 实现接口。每次汇总一次。缺项目仍返回日历，保留无稿、重选、无法核实等 current 原义。按任务 5 阻断原因给补正提示，正常项按设计 §5.2 命名，显示换日方向、关联行和停止原因。仅合格维护项计算 hint。分别以 `SimulationFixture.ready()` 配合改坏 `InspectionCounter`、仅改坏 `seed_round("checked")` 的 `PlanReviewRound.payload`、`replace_template()` 触发重选。只在测试库用 `_writer` 制造损坏。补测日历有记录但缺其他依据仍保留内部待办，两类计数不相加。
-- [ ] **Step 4** 运行 `calendar_tests calendar_report calendar_items activation_comparison`，全部通过，报告组装和遍历零查询。
-- [ ] **Step 5** 独立提交。
+- [x] **Step 2** 运行 `calendar_tests calendar_report`，确认缺组装函数或误将清单整体异常当作全项目阻断。
+- [x] **Step 3** 在 `calendar_report.py` 实现接口。每次汇总一次。缺项目仍返回日历，保留无稿、重选、无法核实等 current 原义。按任务 5 阻断原因给补正提示，正常项按设计 §5.2 命名，显示换日方向、关联行和停止原因。仅合格维护项计算 hint。分别以 `SimulationFixture.ready()` 配合改坏 `InspectionCounter`、仅改坏 `seed_round("checked")` 的 `PlanReviewRound.payload`、`replace_template()` 触发重选。只在测试库用 `_writer` 制造损坏。补测日历有记录但缺其他依据仍保留内部待办，两类计数不相加。
+- [x] **Step 4** 运行 `calendar_tests calendar_report calendar_items activation_comparison`，全部通过，报告组装和遍历零查询。
+- [x] **Step 5** 独立提交。
 
 ```sh
 calendar_commit "Explain candidate calendar evidence alongside unchanged formal gaps" calendar_report.py tests/calendar_fixtures.py tests/test_calendar_report.py
@@ -367,7 +367,7 @@ calendar_commit "Explain candidate calendar evidence alongside unchanged formal 
 - Consumes: `prepare(candidate: Candidate) -> Prepared`、`read_plan_activation_gaps(asset_id: UUID) -> GapReport`、`build_calendar_report(data: Prepared, gaps: GapReport) -> CalendarReport`、测试夹具 `CalendarFixture.calendar_p100()`。
 - Produces: `preflight_plan_calendar(asset_id: UUID, *, candidate: Candidate) -> CalendarReport`。同模块导出 Candidate、DayRow、CalendarReport 和入口，无可写或可授权参数。
 
-- [ ] **Step 1** 以 `sample()` 和只把 9 日改为休息的第 2 版，按 2、3、2、同名但改了 9 日安排的第 3 版顺序查询。保留第 3 版结果后改原列表。复用 `tests/test_activation_service.py` 的 ReadOnly.counts、assert_frozen 和 SQL 检查方式，不调用写死旧入口的 check_read。
+- [x] **Step 1** 以 `sample()` 和只把 9 日改为休息的第 2 版，按 2、3、2、同名但改了 9 日安排的第 3 版顺序查询。保留第 3 版结果后改原列表。复用 `tests/test_activation_service.py` 的 ReadOnly.counts、assert_frozen 和 SQL 检查方式，不调用写死旧入口的 check_read。
 
 ```python
 def test_explicit_versions_and_no_alias(self):
@@ -394,18 +394,18 @@ def test_transaction_views(self):
     assert mode_before == mode_after and isolation_before == isolation_after  # 回滚恢复前对比
 ```
 
-- [ ] **Step 2** 运行 `calendar_tests asset_plan_calendar`，确认新入口缺失。按上文启动隔离库，运行 `calendar_pg test apps.maintenance.tests.test_calendar_races -v 2`，确认并发测试指向同一缺失入口。
-- [ ] **Step 3** 在 `asset_plan_calendar.py` 实现签名，先固定输入，再调用原入口一次，最后纯组装。禁止后续补查或自行重试。沿用 `tests/test_activation_consistency.py` 的持续变动例验证原错误 `activation_gaps_changed` 原样传出。拒绝传入 snapshot、verified、draft_number 或替代报告。
-- [ ] **Step 4** 用独立夹具覆盖未送审、待审、退回和模拟核对完成，前后对比缺口、模拟决定及待审编辑保护。按 ReadOnly 的正则排除四种 FOR 锁，业务 SQL 转大写后只许 SELECT，读取结果零 SQL。固定同一模板和证据结构，分别增加清单行、试核项，比较每次入口调用 SQL 数。用 `wraps` 观察公开缺口查询次数，保留真实数据库访问。
-- [ ] **Step 5** 在 `tests/test_calendar_races.py` 用 `tests/test_simulation_read_races.py` 的 `interleave(read, write, needle)`。改稿和点检修订照 `tests/test_activation_races.py` 的 test_draft 和 test_edit，暂停点分别是 `maintenance_assetplanversion`、`maintenance_inspectioncounter`。换版用 `self.ready()` 后在 `maintenance_templatereview` 暂停，执行 `self.replace_template()` 替换当前仍在用的模板，重查须见“须重选”。每种写入分别在独立读取、外层 atomic、手动事务中验证上方断言，比较完整报告。手动事务在 finally 回滚并恢复。只在非 PostgreSQL 跳过真实并发。
-- [ ] **Step 6** 运行以下命令，SQLite 只跳过 PostgreSQL 专项，隔离库须实际通过全部新增用例，含三类写入 × 三种事务。按上文单独停机。
+- [x] **Step 2** 运行 `calendar_tests asset_plan_calendar`，确认新入口缺失。按上文启动隔离库，运行 `calendar_pg test apps.maintenance.tests.test_calendar_races -v 2`，确认并发测试指向同一缺失入口。
+- [x] **Step 3** 在 `asset_plan_calendar.py` 实现签名，先固定输入，再调用原入口一次，最后纯组装。禁止后续补查或自行重试。沿用 `tests/test_activation_consistency.py` 的持续变动例验证原错误 `activation_gaps_changed` 原样传出。拒绝传入 snapshot、verified、draft_number 或替代报告。
+- [x] **Step 4** 用独立夹具覆盖未送审、待审、退回和模拟核对完成，前后对比缺口、模拟决定及待审编辑保护。按 ReadOnly 的正则排除四种 FOR 锁，业务 SQL 转大写后只许 SELECT，读取结果零 SQL。固定同一模板和证据结构，分别增加清单行、试核项，比较每次入口调用 SQL 数。用 `wraps` 观察公开缺口查询次数，保留真实数据库访问。
+- [x] **Step 5** 在 `tests/test_calendar_races.py` 用 `tests/test_simulation_read_races.py` 的 `interleave(read, write, needle)`。改稿和点检修订照 `tests/test_activation_races.py` 的 test_draft 和 test_edit，暂停点分别是 `maintenance_assetplanversion`、`maintenance_inspectioncounter`。换版用 `self.ready()` 后在 `maintenance_templatereview` 暂停，执行 `self.replace_template()` 替换当前仍在用的模板，重查须见“须重选”。每种写入分别在独立读取、外层 atomic、手动事务中验证上方断言，比较完整报告。手动事务在 finally 回滚并恢复。只在非 PostgreSQL 跳过真实并发。
+- [x] **Step 6** 运行以下命令，SQLite 只跳过 PostgreSQL 专项，隔离库须实际通过全部新增用例，含三类写入 × 三种事务。按上文单独停机。
 
 ```sh
 calendar_tests calendar_input calendar_coverage calendar_dates calendar_items calendar_report asset_plan_calendar calendar_races &&
 calendar_pg test apps.maintenance.tests.test_{calendar_input,calendar_coverage,calendar_dates,calendar_items,calendar_report,asset_plan_calendar,calendar_races} -v 2
 ```
 
-- [ ] **Step 7** 独立提交。
+- [x] **Step 7** 独立提交。
 
 ```sh
 calendar_commit "Expose a read-only calendar preflight at one consistent plan revision" asset_plan_calendar.py tests/test_asset_plan_calendar.py tests/test_calendar_races.py
@@ -417,3 +417,48 @@ calendar_commit "Expose a read-only calendar preflight at one consistent plan re
 2. 逐项复核发现，确认的缺陷各自先写失败回归、再最小修复、独立提交。复核修复范围。未解决问题显式列出，不能将未完成的验证记为通过。
 3. 在修复后的同一提交新建私有 PostgreSQL 16，依次执行上文启动、核验、最终全量及停机。两库均须覆盖现有模拟送审、编辑、缺口、历史、预检和工单。记录检查结果、用例总数、通过数、跳过名与原因、失败数及停机证据。
 4. 在本计划、`STATUS.md` 及 [Task 12 待办](2026-11-30-equipment-maintenance-backlog.md) 记录提交、验收和风险，复跑 `./scripts/codex-check` 与 `git diff --check`，按路径另交文档。保留本地分支，等待用户决定集成方式。
+
+## 实施与验收记录
+
+2026-12-21 用户批准 `c0fca08` 计划并选择当前会话逐项 TDD。实现位于本地 `codex/task12-phase-seventeen`。本节记录实际执行情况，前文保留任务说明。
+
+| 任务 | 独立提交 | 红灯与回归证据 |
+| --- | --- | --- |
+| 1 | `926889c` | 保留原行、位置和版本。类型混淆、调休缺依据、坏行逐一定位。6 项通过 |
+| 2 | `30997e5` | 同日第三行冲突、闰日缺口、倒置范围、越界和无效日期。输入及覆盖 12 项通过 |
+| 3 | `1e6d9df` | 双向跨日、午夜、回拨与无效日期换算。时区及覆盖 9 项通过 |
+| 4 | `82cc370` | 遇重复、冲突、缺日或资料不足停止。末日及日期上界不溢出。12 项通过 |
+| 5 | `ce58d5a` | 引用匹配、各规则分支、待重确认、重选及单侧损坏。21 项通过 |
+| 6 | `709f84c` | P-100 五日样例、跨日、各状态和历史隔离。组装不发查询。18 项通过 |
+| 7 | `bca3967` | 单次读取、版本复查、四种模拟状态和三种写入 × 三种事务。新增 43 项，SQLite 34 通过、9 跳过，PostgreSQL 全部通过 |
+
+[内部入口](../../../apps/maintenance/asset_plan_calendar.py)为 `preflight_plan_calendar(asset_id, *, candidate)`。合成样例见[夹具](../../../apps/maintenance/tests/calendar_fixtures.py)和[报告断言](../../../apps/maintenance/tests/test_calendar_report.py)。M01 首期 1 月 8 日休息，参考工作日为 9 日。O01 跨到 10 日，清单缺行。11 日有冲突。应有 5 天，可用 3 天、缺失 1 天、冲突 1 天。原查询仍为内部待办 0、外部待核 4、涉及 2 项。
+
+### 整分支独立审查与整改
+
+独立审查覆盖 `78f999f..bca3967` 的 11 个提交、18 个文件及相关既有服务。无严重问题，有两项重要问题、两项次要问题。实现者复现后，将受阻时互相矛盾的两条提示按影响工程师判断的问题处理。以下三项均先看见回归失败，再分别修复、专项复跑并提交。
+
+| 提交 | 问题和处理 | 专项 |
+| --- | --- | --- |
+| `a329232` | 主机可加载的 `posixrules` 和未指定地点的 `Factory` 不能据以核对首期。仅接受系统列出的有效时区名，排除占位及系统键，仍保留日历自身诊断 | 21 通过 |
+| `46ddc70` | 来源及目标同为纽约时区时，回拨的两个 01:30 曾被判断相等。首期证据增加含原偏移的 ISO 值，比较和集合去重均能区分 | 15 通过 |
+| `8b3d2ed` | 缺首期或待重确认时，项目只说明候选版本和停止原因，不再同时声称已试核 | 18 通过 |
+
+**保留的一项测试改进。** C12 的自动化场景把共用复核损坏放在模板已换版之后。为排除换版的影响，另用内存 SQLite 在模板未换版时只损坏共用复核，确认两项试核变为空、诊断为 `review_inconsistent`、总量未知且日历诊断不变。这个单独场景未加入本期自动化套件。已有[第十六阶段测试](../../../apps/maintenance/tests/test_activation_current.py)覆盖底层核验。审查后的修复由实现者复核和验收，未另作第二轮独立审查。
+
+### 双库全量验收
+
+仅在独立工作树用合成数据运行。两轮均使用内存 SQLite 和新建的私有 PostgreSQL 16.15，核验清单逐一比对完整测试名。
+
+| 提交 | 后端 | 发现 | 通过 | 跳过 | 失败 | 耗时 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `bca3967` | SQLite | 1,196 | 1,047 | 149 | 0 | 71.813 秒 |
+| `bca3967` | PostgreSQL | 1,196 | 1,195 | 1 | 0 | 141.427 秒 |
+| `8b3d2ed` | SQLite | 1,200 | 1,051 | 149 | 0 | 77.313 秒 |
+| `8b3d2ed` | PostgreSQL | 1,200 | 1,199 | 1 | 0 | 147.463 秒 |
+
+- 最终新增 47 项含审查后补入的 4 项。SQLite 通过 38 项，另 9 项真实并发在 PostgreSQL 上均执行。PostgreSQL 通过全部 47 项。两库测试名一致，无共同跳过。
+- SQLite 仅跳过 PostgreSQL 专项，含原有并发覆盖 3、并发 14、并发提交 61、约束标识 1、行锁 56、快照设置 1、事务覆盖 4 和新增并发 9。PostgreSQL 仅跳过 `test_apply_rejects_sqlite_without_bypassing_vendor_guard`。
+- 两库 `manage.py check` 零问题，`makemigrations --check --dry-run` 无变化。所有自建 PostgreSQL 实例均已正常停止，PID 文件和套接字已消失。项目检查和全分支空白检查通过。
+
+未触碰业务数据库，未新增表或迁移。候选清单的真实性、实际工厂时区、班次和跨夜归属仍须另行核实。查询不授予审批、生效或派工资格。尚未推送或合并。
