@@ -41,14 +41,19 @@ _DAY_MESSAGES = {
 
 def _evidence(calendar, day):
     result = calendar.at(day)
-    rows = tuple(calendar.data.rows[p - 1] for p in result.positions)
+    positions = result.positions
+    if result.state == "outside":
+        # Outside entries are indexed by the calendar issues, not its usable range.
+        positions = next((p.positions for p in calendar.issues
+                          if p.code == "outside" and p.start == day), ())
+    rows = tuple(calendar.data.rows[p - 1] for p in positions)
     if result.state != "usable":
         reason, advice = _DAY_MESSAGES[result.state]
-        return DayEvidence(day, result.state, result.positions, rows, None, None, None, reason, advice)
+        return DayEvidence(day, result.state, positions, rows, None, None, None, reason, advice)
     row, = rows
     reason = ("调休" if row.adjusted else "") + ("上班" if row.work else "休息")
     advice = "仅供参考，正式日历仍待核" if row.work else "当日休息，请核对班表与日历"
-    return DayEvidence(day, result.state, result.positions, rows, row.work, row.adjusted, row.evidence, reason, advice)
+    return DayEvidence(day, result.state, positions, rows, row.work, row.adjusted, row.evidence, reason, advice)
 
 
 def compare_days(item: ShiftItem, zone: str | None, attributed: date | None,

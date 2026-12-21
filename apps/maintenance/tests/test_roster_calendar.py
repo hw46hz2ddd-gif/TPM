@@ -67,3 +67,15 @@ class DayTests(CalendarFixture, TestCase):
         self.assertTrue(all(v in zone_error.advice for v in ("Asia/Shanghai", "Asia/Singapore")))
         self.assertTrue(all(v in ref_error.advice for v in ("C1", "C2")))
         self.assertEqual(len(self.compare(zone="Asia/Singapore", ref="C2", version="").reasons), 3)
+
+    def test_outside_retains_all_and_only_the_relevant_day_sources(self):
+        extra = DayRow(jan(9), False, False, number=91)
+        c = self.compare(start=jan(10), rows=sample().rows + (extra,))
+        d = c.attributed
+        self.assertEqual((d.state, d.positions), ("outside", (2, 6)))
+        self.assertEqual([(r.number, r.work) for r in d.rows], [(9, True), (91, False)])
+        self.assertEqual((d.work, d.adjusted, d.evidence), (None, None, None))
+        self.assertEqual(c.natural.state, "missing")
+        other = self.compare(end=jan(9), rows=sample().rows + (replace(extra, day=jan(10)),))
+        self.assertEqual((other.natural.state, other.natural.positions), ("outside", (6,)))
+        self.assertEqual(other.attributed.state, "usable")
