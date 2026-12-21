@@ -7,7 +7,7 @@ from .activation_items import Gap, item_gaps
 from .applicability_results import Status
 from .asset_plan_history import AssetRef
 from .asset_plan_readiness import DraftFacts
-from .readiness_results import ExemptionView, Problem, ReadinessRow, TemplateRef
+from .readiness_results import ExemptionView, Problem, ReadinessRow, TemplateRef, template_refs
 
 
 @dataclass(frozen=True)
@@ -109,14 +109,21 @@ def assess_current(facts: DraftFacts) -> Current:
     if facts.exemption and facts.exemption.current and facts.exemption.applicable:
         problems.append(Problem("exemption", "maintenance_conflict", r.exemption_number))
     issues = tuple(map(_diagnose, problems))
-    if not r.rows:
-        return Current(header, "无法核实", (), None, (), (None, None, None), "无法核实", issues)
-
+    selection = facts.selection
+    if not r.rows and selection:
+        header = replace(header, catalog_id=selection.summary.catalog_id, round_no=selection.summary.round_no,
+                         templates=template_refs(selection))
+    positions = {}
+    if selection:
+        for pos, source in enumerate(selection.items, 1):
+            positions.setdefault((source.template_id, source.number), []).append(pos)
     replacements = tuple(
-        Reselection(t, tuple(row.position for row in r.rows
-                             if (row.item.source.template_id, row.item.source.number) == (t.template_id, t.number)))
-        for t in dict.fromkeys(r.templates) if t.number != t.current_number
+        Reselection(t, tuple(positions.get((t.template_id, t.number), ())))
+        for t in dict.fromkeys(header.templates) if t.number != t.current_number
     )
+    if not r.rows:
+        return Current(header, "无法核实", (), None, (), (None, None, None), "无法核实", issues, replacements)
+
     actions = {c.plan_item_id: c.action for c in facts.last}
     unique = {}
     device = _device_gap(facts)

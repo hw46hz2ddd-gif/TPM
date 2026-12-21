@@ -6,7 +6,7 @@ from uuid import UUID
 from django.core.exceptions import ValidationError
 
 from . import asset_maintenance_exemption, asset_plan_inspections, asset_plan_triggers, inspection_history, read_evidence
-from .asset_plan_history import AssetRef, _require_asset, _versions
+from .asset_plan_history import AssetRef, PlanDraft, _require_asset, _restore, _versions
 from .exemption_history import load_chain
 from .exemption_results import ExemptionResult
 from .readiness_consistency import consistent_read
@@ -30,6 +30,7 @@ class DraftFacts:
     version_id: int | None = None
     last: tuple[Change, ...] = ()
     exemption: ExemptionResult | None = None
+    selection: PlanDraft | None = None
 
 
 def _read_facts(asset_id: UUID) -> DraftFacts:
@@ -60,11 +61,20 @@ def _read_facts(asset_id: UUID) -> DraftFacts:
         report = summarize_plan(triggers, exemption, order, inspections=inspections)
         changes = {r.item.plan_item_id: r.last for r in (*triggers.items, *inspections.items) if r.last}
         last = tuple(changes[pk] for pk in order if pk in changes)
-        return DraftFacts(report, version.plan_id, version.pk, last, exemption)
+        return DraftFacts(report, version.plan_id, version.pk, last, exemption, triggers.draft)
     except ValidationError as exc:
         if getattr(exc, "code", None) not in ("plan_inconsistent", "review_inconsistent"):
             raise
-        return DraftFacts(_unverified(asset, version.number, exc.code), version.plan_id, version.pk)
+        # A failed applicability review says nothing about the independently pinned selection.
+        selection = None
+        if exc.code == "review_inconsistent":
+            try:
+                selection = _restore(asset, version)
+            except ValidationError as error:
+                if error.code != "plan_inconsistent":
+                    raise
+        return DraftFacts(_unverified(asset, version.number, exc.code), version.plan_id, version.pk,
+                          selection=selection)
 
 
 def _read_once(asset_id: UUID) -> ReadinessReport:

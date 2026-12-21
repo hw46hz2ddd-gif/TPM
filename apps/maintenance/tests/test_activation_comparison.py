@@ -7,9 +7,9 @@ from django.test import TestCase
 from apps.maintenance.activation_baseline import read_baseline
 from apps.maintenance.activation_comparison import build_report
 from apps.maintenance.asset_plan_applicability import Judgment
-from apps.maintenance.asset_plan_readiness import _read_facts
+from apps.maintenance.asset_plan_readiness import _read_facts, read_plan_readiness
 from apps.maintenance.asset_plan_triggers import TriggerChange as C
-from apps.maintenance.models import ApplicabilityItem, AssetPlanVersion, InspectionBatch, PlanReviewRound
+from apps.maintenance.models import ApplicabilityItem, AssetPlanVersion, InspectionBatch, PlanReviewRound, TemplateDecision
 from apps.maintenance.tests.simulation_fixtures import SHIFT, SimulationFixture
 from apps.maintenance.tests.test_trigger_rules import FIRST, TIME
 
@@ -126,3 +126,25 @@ class ComparisonTests(SimulationFixture, TestCase):
         self.assertEqual(result.comparison.provenance, ())
         self.assertIsNone(result.simulation.number)
         self.assertNotIn("请修订", repr(result))
+
+    def test_shared_review_damage_preserves_verified_replacement(self):
+        self.ready()
+        self.seed_round()
+        self.replace_template()
+        intact = self.report()
+        ApplicabilityItem._writer.filter(plan_item_id=self.m).update(note="")
+        result = self.report()
+        r = result.current
+        self.assertEqual((r.state, r.rows, r.gaps, r.counts), ("无法核实", (), (), (None, None, None)))
+        self.assertEqual(r.problems[0].code, "review_inconsistent")
+        self.assertIsNone(r.header.review_number)
+        self.assertEqual((r.header.catalog_id, r.header.round_no, r.header.templates),
+                         (intact.current.header.catalog_id, intact.current.header.round_no, intact.current.header.templates))
+        replaced, = r.replacements
+        self.assertEqual((replaced.template.number, replaced.template.current_number, replaced.positions),
+                         (1, 2, (1, 2)))
+        self.assertIn("有理由退回", result.simulation.notice)
+        self.assertEqual(read_plan_readiness(self.asset.pk).templates, ())
+        TemplateDecision._writer.update(reference="")
+        invalid = self.report().current
+        self.assertEqual((invalid.header.templates, invalid.replacements), ((), ()))
