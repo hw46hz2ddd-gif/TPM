@@ -5,6 +5,7 @@ from django.test import TestCase
 from apps.maintenance.activation_items import item_gaps
 from apps.maintenance.asset_plan_activation_gaps import read_plan_activation_gaps
 from apps.maintenance.asset_plan_applicability import Judgment
+from apps.maintenance.asset_plan_triggers import TriggerChange
 from apps.maintenance.calendar_input import prepare
 from apps.maintenance.calendar_items import select_items
 from apps.maintenance.inspection_rules import assess_inspection
@@ -90,3 +91,17 @@ class CalendarItemTests(SimulationFixture, TestCase):
         self.assertEqual(self.selected(stale), ())
         ApplicabilityItem._writer.filter(plan_item_id=self.m).update(note="")
         self.assertEqual(self.selected(self.current()), ())
+
+    def test_blocked_items_identify_candidate_without_claiming_trial(self):
+        self.applicable(self.m)
+        self.maintain(TriggerChange(self.m, "save", {"calendar": "C1", "basis": "手册"}))
+        missing, = self.selected(self.current())
+        self.maintain(number=1)
+        self.review(Judgment(self.m, "applicable", "新依据"), expected_number=1)
+        outdated, = self.selected(self.current())
+        for item, reason in ((missing, "missing_due"), (outdated, "reconfirm")):
+            with self.subTest(reason=reason):
+                self.assertIn(reason, item.blockers)
+                self.assertIn("C1 第 3 版", item.notice)
+                self.assertIn("计划未指定版本", item.notice)
+                self.assertNotIn("试核", item.notice)

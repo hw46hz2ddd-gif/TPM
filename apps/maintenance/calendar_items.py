@@ -41,7 +41,8 @@ def select_items(current: Current, data: Prepared) -> tuple[TrialItem, ...]:
             blockers.append("missing_due")
         notice = ""
         if header.valid and ref and ref.strip() == header.ref:
-            notice = f"按 {header.ref} 第 {header.version} 版试核，计划未指定版本"
+            version = f"{header.ref} 第 {header.version} 版"
+            notice = f"候选 {version}，计划未指定版本" if blockers else f"按 {version}试核，计划未指定版本"
         rule = values.get("underlying") if gap.rule == "manufacturer" else gap.rule
         maintenance = gap.role == "maintenance" and rule in ("calendar", "dual")
         items.append(TrialItem(gap, ref, due, tuple(blockers), maintenance, notice))
