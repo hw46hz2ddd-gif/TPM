@@ -2,13 +2,15 @@ import io
 import hashlib
 
 from apps.assets.services.imports import CHINESE_HEADERS, InvalidWorkbook
+from apps.assets.services.preview_format import (
+    FULL_APPROVAL_SHEET,
+    IMPORT_PREVIEW_SHEET,
+    PREFLIGHT_ISSUES_SHEET,
+    PREFLIGHT_SUMMARY_SHEET,
+    PREVIEW_IDENTIFIER,
+)
 from apps.assets.services.reviewed_asset_preflight import ReviewedAssetPreflight
 from apps.assets.services.source_remediation import _safe_value
-
-IMPORT_PREVIEW_SHEET = "导入预览"
-FULL_APPROVAL_SHEET = "完整批准资产"
-PREFLIGHT_SUMMARY_SHEET = "预检摘要"
-PREFLIGHT_ISSUES_SHEET = "预检问题"
 
 FULL_APPROVAL_HEADERS = (
     "规范化 ID",
@@ -90,8 +92,8 @@ def _summary_rows(result: ReviewedAssetPreflight):
         ("阻断问题数", len(result.issues)),
         ("接受例外数", len(result.accepted_exceptions)),
         (
-            "当前模型不支持字段",
-            "关键度、序列号、描述、型号标记、父资产层级、审核备注及来源证明不会由当前 Asset 模型存储。",
+            "导入限制",
+            "本文件仅供核对。九列预览不含关键度、序列号、父资产等完整资料。请使用原始整改表和审核表走受控导入流程。",
         ),
         ("数据库导入", "未执行数据库导入"),
     )
@@ -114,6 +116,7 @@ def build_reviewed_asset_import_preview(result: ReviewedAssetPreflight) -> bytes
     from openpyxl import Workbook
 
     workbook = Workbook()
+    workbook.properties.identifier = PREVIEW_IDENTIFIER
     blocked = not result.ready_for_import_preview
     try:
         preview = workbook.active

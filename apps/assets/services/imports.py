@@ -14,6 +14,7 @@ from apps.assets.models import (
     AssetImportIssue,
     normalize_asset_code,
 )
+from apps.assets.services.preview_format import is_review_preview
 from apps.common.workbooks import WorkbookReadError, open_xlsx_workbook
 
 logger = logging.getLogger(__name__)
@@ -327,6 +328,12 @@ def preflight_source_asset_workbook(
 def _parse_sheet(workbook) -> tuple[list[dict], list[ImportIssue]]:
     if not workbook.worksheets:
         return [], [_issue(None, "file", "", "工作簿中没有工作表。")]
+
+    if is_review_preview(workbook):
+        return [], [_issue(
+            None, "file", workbook.worksheets[0].title,
+            "审核预览仅供核对。请使用原始整改表和审核表走受控导入流程。",
+        )]
 
     sheet = workbook.worksheets[0]
     sheet.reset_dimensions()
