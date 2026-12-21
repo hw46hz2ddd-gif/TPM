@@ -190,7 +190,7 @@ def test_damage(self): self.assertEqual((bad.values, bad.differences, healthy.co
 
 **Interfaces** `read_batch(catalog_id: UUID, rows: tuple[PreparedRow, ...]) -> BatchRead` 仅供一致性边界内部使用。`BatchRead(report, owners, catalog, drafts)` 保留核对所需的中间对象，`drafts` 为 UUID 到 `ReadinessReport` 的映射。对外只交付冻结的 `LegacyPlanReport(catalog_id, approved, catalog_problem, groups, unassigned, duplicates, counts, external, issues)`。`AssetGroup(asset, header, rows)` 的 `header` 给出整稿结论、目录及模板版次、稿号、复核号、两配置号和豁免号。`LegacyLine(row, task, old, draft, related, issues, outcome)` 按位置保留原始信息。`counts` 包含 `total, outcomes, risks, duplicate_groups`。
 
-- [ ] 1. 构造 A、B、A、旧号、A 五行。第 1、5 行是已填 `TIME` 的同一周维护，第 3 行同号但描述冲突。B 无稿。再单独构造四类主要结果各一行、非法行与合法行并存、坏目录、全候选、空配置及双方完整一致（维护侧旧行显式 `rule="calendar"`）。检查 `related`、问题路径、外部待核与总数。修改原输入，遍历结果须零 SQL。
+- [x] 1. 构造 A、B、A、旧号、A 五行。第 1、5 行是已填 `TIME` 的同一周维护，第 3 行同号但描述冲突。B 无稿。再单独构造四类主要结果各一行、非法行与合法行并存、坏目录、全候选、空配置及双方完整一致（维护侧旧行显式 `rule="calendar"`）。检查 `related`、问题路径、外部待核与总数。修改原输入，遍历结果须零 SQL。
 
 ```python
 def test_partition(self): self.assertEqual([[x.row.position for x in g.rows] for g in r.groups], [[1, 3, 5], [2]])
@@ -202,12 +202,12 @@ def test_read_only(self): self.assertEqual((after, writes, locks, q40), (before,
 def test_unknown_error(self): self.assertRaises(DatabaseError, read_batch, self.catalog_a.pk, prepared)
 ```
 
-- [ ] 2. 用 `CaptureQueriesContext` 比同一已配置设备的 1 与 40 条源行，保持同一目标与非空分支。核对无写 SQL、无行锁，预检前后台账、目录、草稿、计数器、历史和工单不变。禁止工作簿读取与外部调用，注入数据库及未知程序错误均向上抛出。
-- [ ] 3. 运行 `run_legacy_tests "$MT.test_legacy_preflight"`，预期缺少 `read_batch`。
-- [ ] 4. 按任务 1–5 的接口组合。只有可信设备且存在可关联任务才调用 `asset_plan_readiness._read_once(asset_id)`，每台每次尝试一次。将任务 6 的结果投影到原行。无稿时稿号按设计约定显示 0，不适用和不可核实的编号留空。无可关联项时 `header=None`。跨版本时并列可信标识。
-- [ ] 5. 按设计第 6 节依次归入“来源无法核实”“需人工核对”“仍需补录”“本次可比字段一致”。输出按位置、问题类别去重的风险数与重复组数。保留独立提示，按 `(asset_id, plan_item_id, category)` 去重外部待核。不得新增允许迁移或执行的标志。
-- [ ] 6. 运行 `run_legacy_tests "$MT.test_legacy_preflight" "$MT.test_legacy_drafts" "$MT.test_legacy_duplicates"`，全部通过。
-- [ ] 7. 提交 `Report every legacy row with reconciled per-asset counts and bounded reads`。
+- [x] 2. 用 `CaptureQueriesContext` 比同一已配置设备的 1 与 40 条源行，保持同一目标与非空分支。核对无写 SQL、无行锁，预检前后台账、目录、草稿、计数器、历史和工单不变。禁止工作簿读取与外部调用，注入数据库及未知程序错误均向上抛出。
+- [x] 3. 运行 `run_legacy_tests "$MT.test_legacy_preflight"`，预期缺少 `read_batch`。
+- [x] 4. 按任务 1–5 的接口组合。只有可信设备且存在可关联任务才调用 `asset_plan_readiness._read_once(asset_id)`，每台每次尝试一次。将任务 6 的结果投影到原行。无稿时稿号按设计约定显示 0，不适用和不可核实的编号留空。无可关联项时 `header=None`。跨版本时并列可信标识。
+- [x] 5. 按设计第 6 节依次归入“来源无法核实”“需人工核对”“仍需补录”“本次可比字段一致”。输出按位置、问题类别去重的风险数与重复组数。保留独立提示，按 `(asset_id, plan_item_id, category)` 去重外部待核。不得新增允许迁移或执行的标志。
+- [x] 6. 运行 `run_legacy_tests "$MT.test_legacy_preflight" "$MT.test_legacy_drafts" "$MT.test_legacy_duplicates"`，全部通过。
+- [x] 7. 提交 `Report every legacy row with reconciled per-asset counts and bounded reads`。
 
 ### Task 8: 提供整批一致的只读入口并完成双库验收（L13、L14、F5）
 
