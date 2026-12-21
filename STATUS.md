@@ -1,5 +1,7 @@
 # Project Status
 
+[PR #29](https://github.com/hw46hz2ddd-gif/TPM/pull/29) merged Task 12 phase fifteen into [`main@8def70d`](https://github.com/hw46hz2ddd-gif/TPM/commit/8def70d961e971d6420f916f94ddcc5e66fa76b6) on 2026-12-21 (New York). The source branch, GitHub test merge and final merge have the same tree. Both copies of `codex/task12-phase-fifteen` remain at `35f3092`. GitHub reported no check runs, commit statuses or formal PR reviews. The six findings from independent local review were fixed and regression-tested before publication.
+
 [PR #28](https://github.com/hw46hz2ddd-gif/TPM/pull/28) merged Task 12 phase fourteen into [`main@15f4d85`](https://github.com/hw46hz2ddd-gif/TPM/commit/15f4d853943619e156f53d3fd0fd527873e5139d) on 2026-12-20 (New York). The source head, GitHub test merge and final merge have the same tree. Local and remote `codex/task12-phase-fourteen` remain at `358abdb`. GitHub reported no automated checks or formal PR reviews. The full branch received an independent local review and four fixes before merge.
 
 [PR #27](https://github.com/hw46hz2ddd-gif/TPM/pull/27) merged Task 12 phase thirteen into [`main@6e52cb1`](https://github.com/hw46hz2ddd-gif/TPM/commit/6e52cb177a15ee0e434026574499bb49043352d4) on 2026-12-20 (New York). The tested head, GitHub test merge and final merge have identical trees. Local and remote `codex/task12-phase-thirteen` remain at `49f6409`. GitHub reported no automated checks or formal PR reviews. Both local database suites passed before and after the merge.
@@ -111,7 +113,7 @@ The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness
 
 ## Next task
 
-Task 12 phase fifteen is implemented locally on `codex/task12-phase-fifteen` against `main@15f4d85`. All nine tasks, independent branch review, six fixes and dual-database verification are complete. Await the user's integration choice before publishing or merging. Production identity, permissions, audit, formal approval and activation are separate work. Keep the existing worktrees and branches.
+Task 12 phase sixteen is in design discussion on `codex/task12-phase-sixteen`, starting at `main@8def70d`. Confirm the equipment engineer’s next need before choosing an approach. The previous round of simulated review can finish with external checks still open. A simulated check does not approve, activate or dispatch a plan. Production identity, permissions, audit, formal approval and activation remain separate. Keep the existing worktrees and branches.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -165,6 +167,8 @@ The [Q01–Q06 handoff](docs/handoffs/2026-12-20-quality-integration.md) records
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- Before and after merging PR #29, both full suites discovered 1,085 tests with zero failures. In-memory SQLite passed 961 with 124 PostgreSQL-only skips. Isolated PostgreSQL 16.15 passed 1,084 with one SQLite-only skip, including all 107 new tests. The post-merge run used a verified clean export of `8def70d`. Both system and migration checks passed. Both temporary servers were stopped and their PID files and sockets were absent. No business data was used.
 
 - Phase fifteen on 2026-12-21. Independent review through `ff0d261` found six important issues. The [review record](docs/superpowers/plans/2026-12-20-asset-plan-simulated-review.md#独立审查与回归) maps each fix to its regression coverage. After 13 additional tests, both full suites at `af123bf` discovered 1,085 tests with zero failures. SQLite passed 961 with 124 PostgreSQL-only skips. Isolated PostgreSQL 16.15 passed 1,084 with one SQLite-only skip, including all 107 new tests. Both system and migration checks passed. The private server was stopped and its PID file and socket were absent. Editors still load the full simulation history for one asset, which may increase lock duration and memory usage over time.
 
