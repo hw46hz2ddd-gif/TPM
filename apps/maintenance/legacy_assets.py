@@ -25,7 +25,7 @@ def lookup_assets(rows):
     return assets
 
 
-def _conflicts(rows):
+def _conflicts(rows, assets):
     by_location = defaultdict(list)
     for row in rows:
         if row.location:
@@ -37,6 +37,12 @@ def _conflicts(rows):
         codes = {r.asset_key for r in group if r.asset_key}
         tasks = {r.task_key for r in group if r.task_key}
         ids = {r.raw.asset_id for r in group if type(r.raw.asset_id) is UUID}
+        # A current-code-only row also identifies an asset. A later UUID
+        # can contradict that assignment even if no earlier UUID was supplied.
+        for row in group:
+            current = assets.get(row.asset_key)
+            if current and row.raw.former_code is False and normalize_asset_code(current.asset_code) == row.asset_key:
+                ids.add(current.id)
         if max(len(codes), len(tasks), len(ids)) > 1:
             result[location] = Issue("source_conflict", "location", "同一来源的设备或任务互相矛盾",
                                      tuple(r.position for r in group))
@@ -67,7 +73,7 @@ def _resolve(row, asset, conflict):
 
 
 def assign_assets(rows, assets):
-    conflicts = _conflicts(rows)
+    conflicts = _conflicts(rows, assets)
     return tuple(_resolve(row, assets.get(row.asset_key), conflicts.get(row.location)) for row in rows)
 
 

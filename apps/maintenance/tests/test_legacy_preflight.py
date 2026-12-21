@@ -132,3 +132,15 @@ class ReportTests(LegacyFixture, TestCase):
             with patch.object(asset_plan_readiness, "_read_once", side_effect=error):
                 with self.assertRaises(error):
                     self.report(ROW)
+
+    def test_late_uuid_conflict_revokes_current_code_only_rows(self):
+        other = self.make_asset("B")
+        self.filled()
+        with patch.object(asset_plan_readiness, "_read_once", wraps=asset_plan_readiness._read_once) as read:
+            report = self.report(FULL, FULL, replace(FULL, asset_id=other.pk))
+        self.assertEqual([line.row.position for line in report.unassigned], [1, 2, 3])
+        self.assertFalse(report.groups or report.external or report.duplicates)
+        self.assertEqual(read.call_count, 0)
+        for line in report.unassigned:
+            self.assertIsNone(line.draft)
+            self.assertIn("source_conflict", [issue.code for issue in line.issues])
