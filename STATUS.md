@@ -1,5 +1,7 @@
 # Project Status
 
+[PR #28](https://github.com/hw46hz2ddd-gif/TPM/pull/28) merged Task 12 phase fourteen into [`main@15f4d85`](https://github.com/hw46hz2ddd-gif/TPM/commit/15f4d853943619e156f53d3fd0fd527873e5139d) on 2026-12-20 (New York). The source head, GitHub test merge and final merge have the same tree. Local and remote `codex/task12-phase-fourteen` remain at `358abdb`. GitHub reported no automated checks or formal PR reviews. The full branch received an independent local review and four fixes before merge.
+
 [PR #27](https://github.com/hw46hz2ddd-gif/TPM/pull/27) merged Task 12 phase thirteen into [`main@6e52cb1`](https://github.com/hw46hz2ddd-gif/TPM/commit/6e52cb177a15ee0e434026574499bb49043352d4) on 2026-12-20 (New York). The tested head, GitHub test merge and final merge have identical trees. Local and remote `codex/task12-phase-thirteen` remain at `49f6409`. GitHub reported no automated checks or formal PR reviews. Both local database suites passed before and after the merge.
 
 [PR #26](https://github.com/hw46hz2ddd-gif/TPM/pull/26) merged Q01–Q05 into [`main@2f4f826`](https://github.com/hw46hz2ddd-gif/TPM/commit/2f4f8261c421a1b499d00ff19980906edcbf0ede) on 2026-12-20 (New York). Q06 verified identical trees for the tested branch, GitHub test merge and final merge. Both local and remote `codex/tpm-quality-integration` remain at `1875f27`. The merge had no GitHub automated checks or formal PR reviews. Both database suites passed locally before and after the merge.
@@ -107,7 +109,7 @@ The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness
 
 ## Next task
 
-The eight phase fourteen tasks are implemented locally against `main@6e52cb1`. An independent review covered the whole branch through `0c26659`. Four important findings were fixed in separate commits through `f507a3e` and verified on both backends. Keep the local branch pending separate publication authorization. A possible next design is mutual exclusion between an effective maintenance exemption and an active plan during formal approval. Approval, activation, scheduling, dispatch, calendar data and MES mapping remain separate work.
+Review the [Task 12 phase fifteen design draft](docs/superpowers/specs/2026-12-20-asset-plan-simulated-review-design.md) before implementation planning. The user chose a simulated review of a whole asset plan. Each round freezes the submitted evidence, flags external checks and locks edits for that asset. A reasoned return or a completed simulation releases the lock. Replacement of a referenced template while pending requires a return and a new selection. No decision activates a plan or authorizes work. The design is pending approval. No phase fifteen implementation or publication has been requested.
 
 The controlled conversion/import implementation is ready, but real data execution remains gated. Stage B requires explicit authorization to run only `plan_reviewed_asset_import` against the named real workbook pair and target database; it is read-only with respect to business tables and must produce a private plan outside Git. If and only if that plan is executable and independently reviewed, Stage C requires a second explicit approval naming the exact plan digest, authenticated artifact tag, target environment/database, authorization reference and backup reference before `apply_reviewed_asset_import` may write anything. A continuation request alone is not either approval.
 
@@ -161,6 +163,8 @@ The [Q01–Q06 handoff](docs/handoffs/2026-12-20-quality-integration.md) records
 - The workbook includes maintenance task/frequency catalogs but no confirmed per-asset plans or approved grace/notification/work-order rules. Its condition/process sheet has no operating-hour readings or MES mapping. Per user direction, leave MES interface/mapping blank until later input.
 
 ## Verification
+
+- After PR #28 merged, a clean export of `15f4d85` passed the project check and both full suites. SQLite passed 886 of 978 with 92 PostgreSQL-only skips. Isolated PostgreSQL 16.15 passed 977 of 978 with one SQLite-only skip. All 95 new tests ran on PostgreSQL, including 21 concurrency and transaction checks. Both backends reported no system issues and no migration drift. The isolated instance was stopped and its PID file and socket were gone.
 
 - After the phase fourteen branch review, seven added regressions cover conflicting UUIDs on repeated coordinates, incomplete rule constraints, manual SQLite transactions and stale hidden evidence. The [review record](docs/superpowers/plans/2026-12-20-legacy-plan-preflight.md#独立审查与回归) lists the fixes. At `f507a3e` both full suites found 978 tests. SQLite passed 886 and skipped 92 PostgreSQL-only cases. PostgreSQL 16.15 passed 977 and skipped one SQLite-only guard. All 95 new cases ran on PostgreSQL. Both system checks were clean with no migration drift. The isolated server was stopped and its PID and socket were absent. Very large duplicate groups still use pairwise comparisons in memory.
 
