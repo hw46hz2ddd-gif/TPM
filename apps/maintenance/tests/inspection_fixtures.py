@@ -12,3 +12,10 @@ class InspectionFixture(TriggerFixture):
         self.save(self.both, self.extra, expected_number=1)
         self.version = AssetPlanVersion.objects.get(number=2)
         self.m, self.o, self.other_o = self.version.items.order_by("position").values_list("pk", flat=True)
+
+    def inspect_save(self, *changes, number=0, review=1, **kwargs):
+        from apps.maintenance.asset_plan_inspections import save_inspections
+
+        options = dict(draft_number=self.version.number, expected_review_number=review, expected_number=number,
+                       changes=changes, actor=self.peer, change_reason=" 核对 ")
+        return save_inspections(self.asset.pk, **(options | kwargs))
