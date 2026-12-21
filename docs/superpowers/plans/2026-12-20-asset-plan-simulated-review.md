@@ -200,8 +200,8 @@ def test_disable_first(self): self.assertEqual(exc.code, "invalid_actor")
 
 **Interfaces:** `decide_plan_review(asset_id: UUID, *, key: RoundKey, action: str, actor: AbstractBaseUser, note: str = "") -> RoundReceipt`，`action` 只收 `returned` 或 `checked`。若快照损坏但可明确退回，回执的 `external_count` 为 `None`，不伪造零项。
 
-- [ ] 1. 覆盖同人分步与不同人操作，空白/含 NUL 理由、未知动作、无效账号、同号跨设备、重放、上一轮决定延迟。原稿仅订正班次依据后重送，核对完成后原样重送应拒绝。再换模板、重选建第 3 稿，确认无旧判断，补齐后送第 3 轮。验证已生效替代、来源损坏、快照损坏只能退回，仅有模板草稿或设备展示值变化仍可核对完成，链损坏两者都拒绝。插入决定后模拟状态更新失败。检查解锁前后五个入口和原计数不变的旧请求。
-- [ ] 2. 增加 PostgreSQL 退回与核对竞争、模板替代与核对、停用与两个决定的双向等待。先核对后换版保留原决定，先换版只能退回。停用先提交不留决定，决定先提交保留历史。
+- [x] 1. 覆盖同人分步与不同人操作，空白/含 NUL 理由、未知动作、无效账号、同号跨设备、重放、上一轮决定延迟。原稿仅订正班次依据后重送，核对完成后原样重送应拒绝。再换模板、重选建第 3 稿，确认无旧判断，补齐后送第 3 轮。验证已生效替代、来源损坏、快照损坏只能退回，仅有模板草稿或设备展示值变化仍可核对完成，链损坏两者都拒绝。插入决定后模拟状态更新失败。检查解锁前后五个入口和原计数不变的旧请求。
+- [x] 2. 增加 PostgreSQL 退回与核对竞争、模板替代与核对、停用与两个决定的双向等待。先核对后换版保留原决定，先换版只能退回。停用先提交不留决定，决定先提交保留历史。
 
 ```python
 def test_return_reason(self): self.assertEqual(saved.note, "请订正 O01 的班次依据")
@@ -213,11 +213,11 @@ def test_rollback(self): self.assertEqual((row.state, decisions), ("pending", 0)
 def test_decision_race(self): self.assertEqual((wins, decisions, pending), (1, 1, 0))
 ```
 
-- [ ] 3. 运行 `sim_tests decisions` 和 `pg_sim_tests write_races`，预期缺少决定服务。
-- [ ] 4. 复用任务 6 锁序，按 UUID 一起锁定当前稿和待审原稿所涉模板，比较设备、轮号、主键和唯一待审头。退回理由去首尾空白后非空，核对说明可空，非法输入不写。退回不依赖成功还原当前稿或快照。核对完成必须复验 `checked_snapshot` 与当前 `capture_candidate` 的全部证据和批号，在去除展示值后按编码值严格比较（含时区标识），比较时仅忽略设备号、名称，保留设备 UUID。不能套用“待审不可再送”来禁止核对。
-- [ ] 5. 同事务内新增决定并以 `pk` 与 `state="pending"` 条件更新一行，失败回滚。禁止改写快照、改原稿、清除待核或创建工单。复查终态后修订重送、原稿其他行不变、换版必须改选及任务 3 的末轮终结。
-- [ ] 6. 运行 `sim_tests decisions submit edits preparation` 及 `pg_sim_tests decisions write_races`，核对所有并发分支和最终行数。
-- [ ] 7. 提交 `Return or complete a simulation without activating the plan`。
+- [x] 3. 运行 `sim_tests decisions` 和 `pg_sim_tests write_races`，预期缺少决定服务。
+- [x] 4. 复用任务 6 锁序，按 UUID 一起锁定当前稿和待审原稿所涉模板，比较设备、轮号、主键和唯一待审头。退回理由去首尾空白后非空，核对说明可空，非法输入不写。退回不依赖成功还原当前稿或快照。核对完成必须复验 `checked_snapshot` 与当前 `capture_candidate` 的全部证据和批号，在去除展示值后按编码值严格比较（含时区标识），比较时仅忽略设备号、名称，保留设备 UUID。不能套用“待审不可再送”来禁止核对。
+- [x] 5. 同事务内新增决定并以 `pk` 与 `state="pending"` 条件更新一行，失败回滚。禁止改写快照、改原稿、清除待核或创建工单。复查终态后修订重送、原稿其他行不变、换版必须改选及任务 3 的末轮终结。
+- [x] 6. 运行 `sim_tests decisions submit edits preparation` 及 `pg_sim_tests decisions write_races`，核对所有并发分支和最终行数。
+- [x] 7. 提交 `Return or complete a simulation without activating the plan`。
 
 ### Task 8: 按设备回看历史，区分当时内容和当前变化（S04、S05、S08–S10、F2、F5）
 

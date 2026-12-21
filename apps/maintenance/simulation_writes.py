@@ -1,6 +1,6 @@
 """Serialize a simulation with all editors, without holding locks between requests."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from django.contrib.auth import get_user_model
@@ -11,10 +11,12 @@ from django.db import transaction
 from .asset_plan_drafts import _lock_asset, _lock_sources
 from .asset_plan_selection import AssetRef
 from .catalog_versions import _check_actor
-from .models import AssetPlan, PlanReviewCounter, PlanReviewRound
+from .models import AssetPlan, MaintenanceTemplate, PlanItem, PlanReviewCounter, PlanReviewDecision, PlanReviewRound
 from .readiness_consistency import ReadCoordinates
 from .readiness_results import TemplateRef
-from .simulation_chain import SCOPE, RoundKey, conflict, key_for, next_number, read_chain, require_unlocked
+from .simulation_chain import (
+    SCOPE, RoundKey, checked_snapshot, conflict, key_for, next_number, read_chain, require_unlocked,
+)
 from .simulation_preparation import SubmissionVersion, evaluate
 from .simulation_snapshot import capture_candidate, pack
 
@@ -106,3 +108,47 @@ def submit_plan_review(asset_id: UUID, *, expected: SubmissionVersion, actor: Ab
     elif PlanReviewCounter._writer.filter(plan=plan, number=chain.head).update(number=number) != 1:
         raise conflict()
     return RoundReceipt(key_for(row), row.state, len(prepared.external))
+
+
+def _finish(row, action):
+    if PlanReviewRound._writer.filter(pk=row.pk, state="pending").update(state=action) != 1:
+        raise conflict()
+
+
+def _unchanged(asset_id, original):
+    live = capture_candidate(asset_id).snapshot
+    if live is None or live.header.asset.id != original.header.asset.id:
+        return False
+    # Renaming the same asset is display-only. Compare encoded datetimes, including their zone.
+    header = replace(live.header, asset=original.header.asset)
+    return pack(replace(live, header=header))[1] == pack(original)[1]
+
+
+@transaction.atomic
+def decide_plan_review(
+    asset_id: UUID, *, key: RoundKey, action: str, actor: AbstractBaseUser, note: str = "",
+) -> RoundReceipt:
+    if not _valid_key(key) or key.asset_id != asset_id:
+        raise conflict()
+    if (type(action) is not str or action not in ("returned", "checked")
+            or type(note) is not str or "\x00" in note or (action == "returned" and not note.strip())):
+        raise ValidationError("请选择模拟核对完成或填写理由后退回。", code="invalid_simulation_decision")
+    _, chain, current = _lock_plan(asset_id)
+    row = chain.pending
+    if not row or key_for(row) != key:
+        raise conflict()
+    sources = PlanItem.objects.filter(version_id__in=(current.pk, row.version_id)).values(
+        "template_item__version__template_id")
+    list(MaintenanceTemplate.objects.select_for_update().filter(pk__in=sources).order_by("pk").values_list("pk"))
+    lock_actor(actor)
+    try:
+        snapshot = checked_snapshot(row)
+    except ValidationError:
+        snapshot = None
+    if action == "checked" and (snapshot is None or not _unchanged(asset_id, snapshot)):
+        raise ValidationError("送审依据变化或损坏，请说明理由后退回。", code="simulation_return_only")
+    PlanReviewDecision._writer.bulk_create([PlanReviewDecision(
+        round=row, asset_uuid=asset_id, number=row.number, actor=actor, action=action, note=note.strip(),
+    )])
+    _finish(row, action)
+    return RoundReceipt(key, action, len(snapshot.external) if snapshot else None)
