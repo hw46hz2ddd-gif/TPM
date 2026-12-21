@@ -8,7 +8,7 @@
 
 **Tech Stack:** 现有 Python 3.12、Django 5.2、PostgreSQL 16 和内存 SQLite。沿用项目依赖。
 
-**Spec:** [已批准设计 L01–L14](../specs/2026-12-20-legacy-plan-preflight-design.md)，2026-12-20 批准稿 `5349cbd`，合并基线 `main@6e52cb1`。本计划待用户确认执行方式。
+**Spec:** [已批准设计 L01–L14](../specs/2026-12-20-legacy-plan-preflight-design.md)，2026-12-20 批准稿 `5349cbd`，合并基线 `main@6e52cb1`。用户已确认在当前会话逐项 TDD、独立提交及整分支审查。
 
 ## Global Constraints
 
@@ -57,7 +57,7 @@ git add -- "${files[@]}" && git diff --cached --check && git commit -m "$message
 
 **Interfaces** 输入 `LegacyPlanRow` 采用设计第 2 节的字段顺序 `source_ref, sheet, row_number, asset_code, asset_id, former_code, task_id, description_cn, responsible, cadence, period_text, parameters, reference`，按关键字传入，`former_code=False`，其余缺省 `None`。导出 `prepare_rows(catalog_id: UUID, rows: tuple[LegacyPlanRow, ...]) -> tuple[PreparedRow, ...]`、`Issue(code, path, advice, related=())`。`PreparedRow` 包含 `position, raw, location, asset_key, task_key, description, responsible, cadence, values, issues`。`raw` 为安全标量快照，`location` 为有效来源三元组或 `None`，`values` 为不可变参数键值对，`issues` 为元组。
 
-- [ ] 1. 测空批、非 UUID、非元组、第二位为非行对象。另传 `" A "`、`" STRASSE "`、`"001"`、数值 1、NUL、空描述、布尔行号和未知对象。两行同坐标，首行参数在返回后修改。输入期望保留 `" 每季度 "` 和文件引用原样。
+- [x] 1. 测空批、非 UUID、非元组、第二位为非行对象。另传 `" A "`、`" STRASSE "`、`"001"`、数值 1、NUL、空描述、布尔行号和未知对象。两行同坐标，首行参数在返回后修改。输入期望保留 `" 每季度 "` 和文件引用原样。
 
 ```python
 def test_call_error(self): self.assertEqual((exc.code, exc.params["position"]), ("invalid_preflight", 2))
@@ -67,10 +67,10 @@ def test_original(self): self.assertEqual((r.raw.period_text, dict(r.values)["fr
 def test_repeated_location(self): self.assertEqual(duplicate.related, (1, 2))
 ```
 
-- [ ] 2. 运行 `run_legacy_tests "$MT.test_legacy_rows"`，预期缺少 `prepare_rows`。
-- [ ] 3. 实现以上接口。调用错误抛 `ValidationError(code="invalid_preflight")`，只有单行对象类型错误才带批内序号。行内资料错误累计到该行。用 `normalize_asset_code`、`task_key` 和现有两种枚举，规范化前先查类型。冻结嵌套值，未知对象只诊断，不求值或转字符串。对完整坐标建位置索引，标 `source_duplicate`。
-- [ ] 4. 重跑第 2 步，全部通过，准备阶段零 SQL。
-- [ ] 5. 提交 `Preserve each prepared legacy row and its source diagnostics`。
+- [x] 2. 运行 `run_legacy_tests "$MT.test_legacy_rows"`，预期缺少 `prepare_rows`。
+- [x] 3. 实现以上接口。调用错误抛 `ValidationError(code="invalid_preflight")`，只有单行对象类型错误才带批内序号。行内资料错误累计到该行。用 `normalize_asset_code`、`task_key` 和现有两种枚举，规范化前先查类型。冻结嵌套值，未知对象只诊断，不求值或转字符串。对完整坐标建位置索引，标 `source_duplicate`。
+- [x] 4. 重跑第 2 步，全部通过，准备阶段零 SQL。
+- [x] 5. 提交 `Preserve each prepared legacy row and its source diagnostics`。
 
 ### Task 2: 按当前设备号划分设备和未归属行（L02、L06、F1）
 
