@@ -48,6 +48,14 @@ class ExampleTests(CalendarFixture, TestCase):
         self.assertIn("覆盖", o.advice)
         self.assertIn("仅供参考", m.advice)
 
+    def test_system_zone_is_not_factory_evidence(self):
+        for key in ("Factory", "posixrules"):
+            with self.subTest(zone=key):
+                report = self.trial(zone=key)
+                self.assertEqual(report.coverage.counts, (5, 3, 1, 1, 0, 0))
+                self.assertTrue(all("invalid_header" in line.item.blockers for line in report.lines))
+                self.assertTrue(all(line.first is None and line.hint is None for line in report.lines))
+
     def test_blocked_and_mismatched(self):
         for change in ({"zone": ""}, {"version": None}, {"ref": "C2"}):
             lines = self.trial(**change).lines

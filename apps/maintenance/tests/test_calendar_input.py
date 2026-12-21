@@ -64,3 +64,12 @@ class InputTests(SimpleTestCase):
         row, = prepare(replace(sample(), rows=[record])).rows
         self.assertEqual({i.field for i in row.issues}, {"work", "adjusted", "evidence", "sheet", "number"})
         self.assertIsNone(row.raw.evidence)
+
+    def test_placeholder_and_system_zones_cannot_establish_a_factory_day(self):
+        for key in ("Factory", "posixrules", "localtime", "right/UTC", "posix/UTC"):
+            with self.subTest(key=key):
+                report = prepare(replace(sample(), zone=key))
+                self.assertFalse(report.header.valid)
+                self.assertEqual([(i.field, i.code) for i in report.issues], [("zone", "invalid_zone")])
+        for key in ("UTC", "Asia/Shanghai", "America/New_York"):
+            self.assertTrue(prepare(replace(sample(), zone=key)).header.valid)

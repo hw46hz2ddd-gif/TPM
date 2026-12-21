@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass, fields
 from datetime import date
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from functools import cache
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,12 @@ def _safe(value):
     return value if type(value) in (str, date, bool, int) else None
 
 
+@cache
+def _named_zones():
+    # Some hosts also load system files such as posixrules. Factory denotes unspecified local time.
+    return available_timezones().difference({"Factory", "localtime", "posixrules"})
+
+
 def _header(candidate, issues):
     raw = HeaderValues(*(_safe(getattr(candidate, f.name)) for f in fields(HeaderValues)))
     ref, version, source, zone = map(_text, (raw.ref, raw.version, raw.source, raw.zone))
@@ -86,7 +93,7 @@ def _header(candidate, issues):
         if value is None:
             issues.append(Issue(None, field, "invalid_text", f"{label}缺失或无效", f"请填写{label}文本"))
     try:
-        if not zone:
+        if not zone or zone not in _named_zones():
             raise ValueError
         ZoneInfo(zone)
     except (ZoneInfoNotFoundError, ValueError, OSError):
