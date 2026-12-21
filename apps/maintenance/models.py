@@ -483,7 +483,15 @@ class InspectionEntry(_History):
         ]
 
 
-class PlanReviewCounter(_History):
+class _SimulationHistory(_History):
+    class Meta(_History.Meta):
+        abstract = True
+
+    def save_base(self, *args, **kwargs):
+        raise ValidationError("模拟送审记录仅允许通过服务写入。")
+
+
+class PlanReviewCounter(_SimulationHistory):
     """Independent high-water mark across all selections of an asset."""
     plan = models.OneToOneField(AssetPlan, on_delete=models.PROTECT, related_name="simulation_counter")
     asset_uuid = models.UUIDField(unique=True)
@@ -493,7 +501,7 @@ class PlanReviewCounter(_History):
         constraints = [models.CheckConstraint(condition=models.Q(number__gt=0), name="simulation_positive_counter")]
 
 
-class PlanReviewRound(_History):
+class PlanReviewRound(_SimulationHistory):
     """The submission is immutable. Only the guarded pending-to-terminal transition changes state."""
     plan = models.ForeignKey(AssetPlan, on_delete=models.PROTECT, related_name="simulations")
     version = models.ForeignKey(AssetPlanVersion, on_delete=models.PROTECT, related_name="+")
@@ -517,7 +525,7 @@ class PlanReviewRound(_History):
         ]
 
 
-class PlanReviewDecision(_History):
+class PlanReviewDecision(_SimulationHistory):
     round = models.OneToOneField(PlanReviewRound, on_delete=models.PROTECT, related_name="decision")
     asset_uuid = models.UUIDField(db_index=True)
     number = models.PositiveIntegerField()

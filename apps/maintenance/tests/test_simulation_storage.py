@@ -51,6 +51,25 @@ class StorageTests(InspectionFixture, TestCase):
                 with self.assertRaises(ValidationError):
                     action()
 
+    def test_save_base_cannot_create_or_rewrite_history(self):
+        for model, fields in ((models.PlanReviewCounter, self.head), (models.PlanReviewDecision, self.decision),
+                              (models.PlanReviewRound, dict(self.fields, number=2, state="returned"))):
+            with self.subTest(model=model), transaction.atomic():
+                with self.assertRaises(ValidationError):
+                    model(**fields).save_base(force_insert=True)
+                row, = model._writer.bulk_create([model(**fields)])
+                row.number = 3
+                with self.assertRaises(ValidationError):
+                    row.save_base(update_fields=["number"])
+                row.refresh_from_db()
+                self.assertEqual(row.number, fields["number"])
+                transaction.set_rollback(True)
+        self.row.payload = {"replaced": True}
+        with self.assertRaises(ValidationError):
+            self.row.save_base(update_fields=["payload"])
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.payload, {})
+
     def test_protected(self):
         with self.assertRaises(ProtectedError):
             self.peer.delete()
