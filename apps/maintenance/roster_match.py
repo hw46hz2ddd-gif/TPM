@@ -35,9 +35,13 @@ def _facts(coverage, instant):
             yield Fact(position, x.row.ref, relation)
 
 
-def _unmatched(rows, facts):
+def _unmatched(rows, facts, instant):
+    crossing = tuple(x for x in rows if x.state == "outside" and x.start <= instant <= x.end)
     if not rows:
         state, advice = "no_ref", "清单没有该班次引用，请核对计划引用与班表"
+    elif crossing:
+        rows = crossing
+        state, advice = "no_period", "首期涉及的班次超出范围，请扩大覆盖期"
     elif any(x.state == "inside" for x in rows):
         state, advice = "no_period", "该引用在首期无对应时段，请补首期班次记录"
     elif any(x.state == "outside" for x in rows):
@@ -64,7 +68,7 @@ def match_shift(coverage: RosterCoverage, ref: str, instant: datetime) -> Match:
     rows = coverage.for_ref(ref)
     hits = {f.position for f in facts if f.ref == ref}
     if not hits:
-        return _unmatched(rows, facts)
+        return _unmatched(rows, facts, instant)
 
     related = set(hits)
     reasons = {}

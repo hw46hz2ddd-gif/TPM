@@ -77,3 +77,14 @@ class MatchTests(SimpleTestCase):
         missing = trial(replace(a, evidence=None), self.b)
         self.assertEqual((missing.day, len(missing.facts)), (None, 2))
         self.assertIn("请补 A 班本次跨夜归属依据", missing.advice)
+
+    def test_later_shift_does_not_hide_an_outside_record_touching_due(self):
+        outside = replace(self.a, start=at(7, 18))
+        later = ShiftRow("A", at(11, 18), at(12, 2), jan(11), "样例")
+        for rows, position in (((outside, later), 1), ((later, outside), 2)):
+            r = trial(*rows)
+            self.assertEqual((r.state, r.day, r.facts), ("no_period", None, ()))
+            self.assertEqual(r.related, (position,))
+            self.assertIn("扩大覆盖期", r.advice)
+            self.assertNotIn("补首期", r.advice)
+            self.assertIn("补首期", trial(*rows, due=outside.end + EPS).advice)
