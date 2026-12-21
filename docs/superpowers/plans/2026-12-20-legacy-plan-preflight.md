@@ -166,7 +166,7 @@ def test_unmatched(self): self.assertEqual([g.task_key for g in groups], ["unkno
 
 **Interfaces** `index_draft(catalog: ApprovedCatalog, report: ReadinessReport) -> DraftIndex`，内部按目录明细 ID 检索。`compare_draft(index: DraftIndex, task: TaskMatch, old: LegacyParameters) -> DraftLine | None`。冻结结果 `DraftLine` 提供 `state, plan_item_id, position, origin_number, config_state, last_number, values, missing, differences, external, issues`，保留可信的行级事实，不回传整份 `ReadinessReport`。
 
-- [ ] 1. 用 `read_plan_readiness` 取得真实合成稿。依次测试无稿 B、A 未选 M02、已选待判断、明确排除并记录豁免、点检单独适用、`expanded()` 后配置 M02 月度、重判、换版。用 `dataclasses.replace` 隔离验证跨目录、轮次矛盾和行来源错误。参照 `test_inspection_readiness` 构造共同与单侧损坏，验证不回退、不泄露。新稿里只有的项目不生成旧行。
+- [x] 1. 用 `read_plan_readiness` 取得真实合成稿。依次测试无稿 B、A 未选 M02、已选待判断、明确排除并记录豁免、点检单独适用、`expanded()` 后配置 M02 月度、重判、换版。用 `dataclasses.replace` 隔离验证跨目录、轮次矛盾和行来源错误。参照 `test_inspection_readiness` 构造共同与单侧损坏，验证不回退、不泄露。新稿里只有的项目不生成旧行。
 
 ```python
 def test_draft_states(self): self.assertEqual(states, ["尚未建稿", "本稿未勾选", "待判断", "已排除", "适用"])
@@ -178,11 +178,11 @@ def test_reconfirm(self): self.assertEqual((line.config_state, line.differences)
 def test_damage(self): self.assertEqual((bad.values, bad.differences, healthy.config_state), ((), (), "filled"))
 ```
 
-- [ ] 2. 运行 `run_legacy_tests "$MT.test_legacy_drafts"`，预期缺少 `index_draft`。
-- [ ] 3. 先检查 `draft_required`、共同损坏、目录 UUID 和轮次、正式替代及适用的单侧问题。交叉核验 `row.item.source.source` 的目录身份、明细 ID 与任务键，来源不一致不能报漏选。只比较已选行，不引入模板比对项。版本不符、换版、坏证据按设计第 4 节返回相应状态，优先保护受损字段。
-- [ ] 4. 对 `allow_draft=False` 返回 `None`。关联可信项时用 `item.status`、`item.origin`、`last_number` 和 `empty, partial, reconfirm_required, filled` 区分状态。仅可比较的适用项调用任务 4。分列本稿缺口、外部类别和旧缺口。只有当前有效的 `recorded` 豁免触发旧维护记录提示，不用过期历史或受损豁免。
-- [ ] 5. 运行 `run_legacy_tests "$MT.test_legacy_drafts" "$MT.test_asset_plan_readiness" "$MT.test_inspection_readiness" "$MT.test_readiness_integrity"`，全部通过。
-- [ ] 6. 提交 `Distinguish legacy omissions from exclusions and unverifiable draft evidence`。
+- [x] 2. 运行 `run_legacy_tests "$MT.test_legacy_drafts"`，预期缺少 `index_draft`。
+- [x] 3. 先检查 `draft_required`、共同损坏、目录 UUID 和轮次、正式替代及适用的单侧问题。交叉核验 `row.item.source.source` 的目录身份、明细 ID 与任务键，来源不一致不能报漏选。只比较已选行，不引入模板比对项。版本不符、换版、坏证据按设计第 4 节返回相应状态，优先保护受损字段。
+- [x] 4. 对 `allow_draft=False` 返回 `None`。关联可信项时用 `item.status`、`item.origin`、`last_number` 和 `empty, partial, reconfirm_required, filled` 区分状态。仅可比较的适用项调用任务 4。分列本稿缺口、外部类别和旧缺口。只有当前有效的 `recorded` 豁免触发旧维护记录提示，不用过期历史或受损豁免。
+- [x] 5. 运行 `run_legacy_tests "$MT.test_legacy_drafts" "$MT.test_asset_plan_readiness" "$MT.test_inspection_readiness" "$MT.test_readiness_integrity"`，全部通过。
+- [x] 6. 提交 `Distinguish legacy omissions from exclusions and unverifiable draft evidence`。
 
 ### Task 7: 汇总逐设备报告并证明查询只读（L01–L08、L11–L13、F2）
 
