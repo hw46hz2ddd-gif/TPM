@@ -194,6 +194,37 @@ class AssetWorkbookImportTests(TestCase):
                 self.assertIn("受控导入", batch.issues.get().reason)
                 self.assertFalse(Asset.objects.exists())
 
+    def test_legacy_preview_with_renamed_tabs_still_requires_controlled_import(self):
+        from apps.assets.services.reviewed_asset_preview import build_reviewed_asset_import_preview
+        from apps.assets.tests.test_reviewed_asset_preview import approved_result
+
+        content = build_reviewed_asset_import_preview(approved_result())
+        workbook = load_workbook(io.BytesIO(content))
+        workbook.properties.identifier = None
+        for index, sheet in enumerate(workbook):
+            sheet.title = f"Old{index}"
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        workbook.close()
+
+        batch = import_asset_workbook(buffer, filename="equipment.xlsx")
+        self.assertEqual(batch.status, AssetImportBatch.Status.FAILED)
+        self.assertIn("受控导入", batch.issues.get().reason)
+        self.assertFalse(Asset.objects.exists())
+
+    def test_approval_headers_alone_do_not_block_an_ordinary_multisheet_import(self):
+        from apps.assets.tests.test_reviewed_asset_preview import FULL_APPROVAL_HEADERS
+
+        workbook = load_workbook(io.BytesIO(xlsx_bytes()))
+        workbook.create_sheet("对照").append(FULL_APPROVAL_HEADERS)
+        workbook.create_sheet("说明").append(("预检状态", "已核实"))
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        workbook.close()
+
+        batch = import_asset_workbook(buffer, filename="equipment.xlsx")
+        self.assertEqual(batch.imported_count, 1)
+
     def test_ordinary_first_sheet_with_unrelated_tabs_still_imports(self):
         workbook = load_workbook(io.BytesIO(xlsx_bytes()))
         workbook.create_sheet("说明")

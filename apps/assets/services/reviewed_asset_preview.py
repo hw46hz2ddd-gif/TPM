@@ -3,36 +3,17 @@ import hashlib
 
 from apps.assets.services.imports import CHINESE_HEADERS, InvalidWorkbook
 from apps.assets.services.preview_format import (
+    FULL_APPROVAL_HEADERS,
     FULL_APPROVAL_SHEET,
     IMPORT_PREVIEW_SHEET,
     PREFLIGHT_ISSUES_SHEET,
     PREFLIGHT_SUMMARY_SHEET,
     PREVIEW_IDENTIFIER,
+    SUMMARY_KEYS,
 )
 from apps.assets.services.reviewed_asset_preflight import ReviewedAssetPreflight
 from apps.assets.services.source_remediation import _append_row, _safe_value
 
-FULL_APPROVAL_HEADERS = (
-    "规范化 ID",
-    "源行号",
-    "是否重复",
-    "批准_Asset ID",
-    "批准_父资产 ID",
-    "批准_设备名称",
-    "批准_型号",
-    "批准_制造商",
-    "批准_序列号",
-    "批准_投用日期",
-    "规范化投用年份",
-    "批准_关键度",
-    "批准_个人责任人",
-    "批准_位置",
-    "批准_描述",
-    "批准_型号标记",
-    "批准_生产线",
-    "批准_工序",
-    "审核备注",
-)
 ISSUE_HEADERS = ("类型", "源行", "Asset ID", "字段", "原值", "原因")
 
 
@@ -75,11 +56,12 @@ def _approval_values(approval) -> tuple[object, ...]:
 
 
 def _summary_rows(result: ReviewedAssetPreflight):
+    status, pristine, reviewed = SUMMARY_KEYS
     criticality = dict(result.criticality_counts)
     return (
-        ("预检状态", "可生成导入预览" if result.ready_for_import_preview else "阻止导入预览"),
-        ("原始整改表 SHA-256", result.pristine_sha256),
-        ("审核表 SHA-256", result.reviewed_sha256),
+        (status, "可生成导入预览" if result.ready_for_import_preview else "阻止导入预览"),
+        (pristine, result.pristine_sha256),
+        (reviewed, result.reviewed_sha256),
         ("批准资产数", len(result.approvals)),
         ("源确认行数", result.source_row_count),
         ("重复 ID 组", result.duplicate_group_count),
