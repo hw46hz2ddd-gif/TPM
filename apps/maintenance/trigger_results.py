@@ -22,7 +22,7 @@ class Change:
 
 @dataclass(frozen=True)
 class Batch:
-    number: int
+    number: int | None
     review_number: int | None = None
     actor_id: int | None = None
     created_at: datetime | None = None

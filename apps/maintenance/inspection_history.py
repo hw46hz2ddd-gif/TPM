@@ -10,7 +10,7 @@ from .checklist_catalog import ChecklistResponsible
 from .inspection_rules import assess_inspection
 from .models import ApplicabilityReview, AssetPlanVersion, InspectionBatch, InspectionEntry, PlanItem
 from .trigger_history import _capture, _verify
-from .trigger_results import TriggerHistory
+from .trigger_results import Batch, TriggerHistory
 
 Captured = tuple[ApplicabilityReview | None, int, list[int]]
 
@@ -24,7 +24,22 @@ def verify(
 ) -> TriggerHistory:
     history = _verify(asset, version, captured, draft, rows, InspectionBatch, InspectionEntry,
                       ChecklistResponsible.OPERATOR, assess_inspection)
-    return replace(history, number=None) if history.problem else history
+    if not history.problem:
+        return history
+
+    # Only a continuous, unambiguous prefix within the independent counter is evidence.
+    # Entry-level problems stay local: a later full save can stand on its own.
+    review, head, _ = captured
+    limit = head
+    for start, _end in history.missing_ranges:
+        limit = min(limit, start - 1)
+    for batch in history.batches:
+        if batch.problem or not review or batch.review_number > review.number:
+            limit = min(limit, batch.number - 1)
+    safe = tuple(b if b.number <= limit else Batch(None, problem=b.problem or history.problem)
+                 for b in history.batches)
+    missing = tuple((start, min(end, head)) for start, end in history.missing_ranges if start <= head)
+    return replace(history, number=None, batches=safe, missing_ranges=missing)
 
 
 def inspection_history(asset_id: UUID, *, draft_number: int | None = None) -> TriggerHistory:
@@ -36,5 +51,5 @@ def inspection_history(asset_id: UUID, *, draft_number: int | None = None) -> Tr
     except ValidationError as exc:
         if getattr(exc, "code", None) != "plan_inconsistent":
             raise
-        draft, rows = None, []
+        return TriggerHistory(version.number, None, (), (), "plan_inconsistent")
     return verify(asset, version, captured, draft, rows)

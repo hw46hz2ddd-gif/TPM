@@ -42,13 +42,13 @@ def _read(asset, version, captured, *, latest=True, number=None):
     else:
         if type(number) is not int or not 0 < number < 2**31:
             raise _not_found()
-        batches = tuple(b for b in batches if b.number <= number)
+        batches = tuple(b for b in batches if b.number is not None and b.number <= number)
         if not batches or batches[0].number != number:
+            if history.problem:
+                raise ValidationError("指定点检批次无法核实。", code="inspection_inconsistent")
             raise _not_found()
         batch = batches[0]
-        # Later damage must not invalidate an independently verifiable prefix.
-        if (len(batches) != number or any(b.problem for b in batches)
-                or any(c.problem for c in batch.changes) or number > captured[1]):
+        if any(c.problem for c in batch.changes):
             raise ValidationError("指定点检批次无法核实。", code="inspection_inconsistent")
         review = review_for(version, batch.review_number)
         reviewed = tuple(historical_items(version, draft, rows, review))

@@ -120,3 +120,47 @@ class InspectionHistoryTests(InspectionFixture, TestCase):
         ApplicabilityItem._writer.filter(plan_item_id=self.o, review__number=1).update(note="")
         row, = self.current().items
         self.assertEqual((row.state, row.values), ("unverified", ()))
+
+    def test_counter_rollback_hides_untrusted_tail(self):
+        self.seed(2)
+        InspectionBatch._writer.filter(number=2).update(change_reason="越界理由")
+        InspectionCounter._writer.update(number=1)
+        log = self.log()
+        bad, good = log.batches
+        self.assertTrue(bad.problem)
+        self.assertEqual((bad.number, bad.actor_id, bad.changes, bad.change_reason), (None, None, (), ""))
+        self.assertNotIn("越界理由", repr(log))
+        self.assertNotIn("依据2", repr(log))
+        self.assertEqual((good.number, good.actor_id), (1, self.peer.pk))
+        self.assertEqual(dict(good.changes[0].values)["basis"], "依据1")
+        InspectionCounter._writer.all().delete()
+        self.assertTrue(all(b.problem and b.actor_id is None and not b.changes for b in self.log().batches))
+
+    def test_misnumbered_batch_cannot_invent_missing_ranges(self):
+        self.seed(2)
+        InspectionBatch._writer.filter(number=2).update(number=9)
+        log = self.log()
+        self.assertEqual(log.missing_ranges, ((2, 2),))
+        self.assertIsNone(log.batches[0].number)
+        self.assertNotIn("依据2", repr(log))
+
+    def test_structure_break_hides_later_details(self):
+        self.seed(3)
+        InspectionBatch._writer.filter(number=2).update(item_count=2)
+        latest, broken, first = self.log().batches
+        self.assertEqual(first.number, 1)
+        self.assertTrue(broken.problem)
+        self.assertTrue(latest.problem)
+        self.assertEqual((latest.actor_id, latest.changes, latest.change_reason), (None, (), ""))
+
+    def test_invalid_selection_cannot_certify_empty_history(self):
+        AssetPlanVersion._writer.filter(pk=self.version.pk).update(item_count=9)
+        log = self.log()
+        self.assertEqual((log.number, log.problem, log.batches), (None, "plan_inconsistent", ()))
+
+    def test_invalid_selection_hides_existing_history(self):
+        self.seed()
+        AssetPlanVersion._writer.filter(pk=self.version.pk).update(item_count=9)
+        log = self.log()
+        self.assertEqual((log.number, log.problem), (None, "plan_inconsistent"))
+        self.assertNotIn("依据1", repr(log))
