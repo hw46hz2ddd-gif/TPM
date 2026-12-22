@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12、Django 5.2、Django TestCase / TransactionTestCase、内存 SQLite、隔离 PostgreSQL 16、现有 openpyxl 合成目录、zsh。
 
-**Spec:** [正式设计](../specs/2026-12-22-joint-plan-candidate-preflight-design.md) `f54f12a` 全文及第 12 节五项补充细则已批准，见 `03e2413`。执行前通读两份文档和 [AGENTS.md](../../../AGENTS.md)、[CONTEXT.md](../../../CONTEXT.md)、[STATUS.md](../../../STATUS.md)。2026-12-22（纽约）本计划待审，所有勾选框和命令均留给获准实施后使用。
+**Spec:** [正式设计](../specs/2026-12-22-joint-plan-candidate-preflight-design.md) `f54f12a` 全文及第 12 节五项补充细则已批准，见 `03e2413`。执行前通读两份文档和 [AGENTS.md](../../../AGENTS.md)、[CONTEXT.md](../../../CONTEXT.md)、[STATUS.md](../../../STATUS.md)。2026-12-22（纽约）用户已批准 `bb9664d` 并选择方案 A，逐项实施和独立审查，暂不推送或合并。
 
 ## Global Constraints
 

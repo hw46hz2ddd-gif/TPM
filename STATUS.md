@@ -1,6 +1,6 @@
 # Project Status
 
-The user accepted the phase twenty post-merge results at `8035eaa`. The [phase twenty-one joint preflight design](docs/superpowers/specs/2026-12-22-joint-plan-candidate-preflight-design.md) brings together optional calendar, shift roster, manufacturer document and equipment signal checks for one asset's latest draft. The user chose architecture A and agreed on six clarifications and 100 acceptance groups. Two independent readers reviewed the design and rechecked five clarifications. The user approved the complete design at `f54f12a`, including all five review clarifications. The [12-task TDD plan](docs/superpowers/plans/2026-12-22-joint-plan-candidate-preflight.md) is ready for review. No implementation has started.
+The user accepted the phase twenty post-merge results at `8035eaa`. The [phase twenty-one joint preflight design](docs/superpowers/specs/2026-12-22-joint-plan-candidate-preflight-design.md) brings together optional calendar, shift roster, manufacturer document and equipment signal checks for one asset's latest draft. The user chose architecture A and agreed on six clarifications and 100 acceptance groups. Two independent readers reviewed the design and rechecked five clarifications. The user approved the complete design at `f54f12a`, including all five review clarifications. The user approved the [12-task TDD plan](docs/superpowers/plans/2026-12-22-joint-plan-candidate-preflight.md) at `bb9664d` and selected per-task implementation and independent review, followed by whole-branch review and dual-database acceptance.
 
 [PR #34](https://github.com/hw46hz2ddd-gif/TPM/pull/34) merged Task 12 phase twenty into [`main@5155d72`](https://github.com/hw46hz2ddd-gif/TPM/commit/5155d72b8ff43b3b95b7cf1fb177f110c9477dfd) on 2026-12-22 (New York) after the user approved the pre-merge results at `504acb7`. Local `main` fast-forwarded to match `origin/main`. The local and remote `codex/task12-phase-twenty` branches remain at `504acb7`. The source tip, GitHub test merge `b907f54` and actual merge `5155d72` have identical trees. Both merge commits have parents `ac06b29` and `504acb7`, in that order. GitHub reported a clean merge with no required checks, check runs, commit statuses or formal PR reviews. We reran both full suites on the source tip before merging.
 
@@ -135,7 +135,7 @@ The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness
 
 ## Next task
 
-Review the [phase twenty-one TDD plan](docs/superpowers/plans/2026-12-22-joint-plan-candidate-preflight.md) and choose an execution method. Wait for explicit approval before changing product code or adding tests.
+Implement and review the twelve phase twenty-one tasks in order, then verify both full suites on one clean commit. Keep changes local pending pre-merge approval.
 
 The plant still needs to verify equipment signal sources, trigger and reset wording, original manufacturer documents, equipment nameplates and supplier or component relationships. Candidate results cannot approve or activate a plan, schedule work or dispatch a work order.
 
