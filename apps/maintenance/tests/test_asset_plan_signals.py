@@ -7,7 +7,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from django.db import connection, transaction
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext
 
 from .. import activation_consistency
@@ -25,8 +25,22 @@ from .calendar_fixtures import sample
 from .document_fixtures import doc01
 from .roster_fixtures import r1
 from .signal_fixtures import sig01
-from .signal_plan_fixtures import SignalPlanFixture
+from .signal_plan_fixtures import SignalPlanFixture, legacy_signal_payload
 from .test_activation_service import ReadOnly
+
+
+class LegacySignalSnapshotTests(SimpleTestCase):
+    def test_archived_v1_round_trip(self):
+        payload = legacy_signal_payload()
+        digest = "f2b7162e3428a6163cfb4b58d7d44530dde3600e58308b09ae92cff489cb454f"
+        snapshot = unpack(payload, digest)
+        row, = snapshot.rows
+        self.assertEqual(row.task_key, "m02")
+        self.assertEqual(dict(row.config.values), {
+            "rule": "condition", "signal": "轴承温度", "source": "T1",
+            "condition": "高温报警", "reset": "人工复位",
+        })
+        self.assertEqual(pack(snapshot), (payload, digest))
 
 
 class SignalServiceTests(ReadOnly, SignalPlanFixture, TestCase):
