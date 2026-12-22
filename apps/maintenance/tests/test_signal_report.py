@@ -64,7 +64,10 @@ class SignalReportTests(SignalPlanFixture, TestCase):
         self.assertEqual((reordered.rank, reordered.counts, reordered.affected), (7, first.counts, (1, 0, 0)))
         self.assertEqual(reordered.issues[0].positions, (2, 3))
         self.assertEqual([r.number for r in reordered.items[-1].matches.direct], [23, 22])
-        self.assertEqual(self.report(gaps, self.rows[1:]).counts, first.counts)
+        without_19 = self.report(gaps, self.rows[:1] + self.rows[2:])
+        self.assertEqual(without_19.counts, first.counts)
+        self.assertEqual(without_19.items[0].item.gap.task_id, "M02")
+        self.assertEqual([row.number for row in without_19.items[0].matches.direct], [18])
         m03 = first.items[-1]
         self.assertEqual((m03.item.gap.task_id, m03.rank), ("M03", 2))
         self.assertEqual([(r.position, r.number, r.condition, r.reset) for r in m03.matches.direct],
