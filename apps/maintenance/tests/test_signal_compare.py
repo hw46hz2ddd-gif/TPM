@@ -54,7 +54,12 @@ class SignalCompareTests(SignalPlanFixture, TestCase):
         c = catalog(self.free, self.free)
         self.assertEqual(self.ranks(catalog(self.free), c), (12, 12))
         self.assertEqual((len(c.duplicates), c.ambiguous), (1, ()))
-        self.assertEqual(self.compare(c).conclusion, "规则相符，任务归属未明确")
+        result = self.compare(c)
+        self.assertEqual(result.conclusion, "规则相符，任务归属未明确")
+        self.assertEqual(result.findings, ())
+        self.assertIn("核实", getattr(result, "ownership_advice", ""))
+        self.assertIn("M02", result.ownership_advice)
+        self.assertIsNone(self.compare(catalog(self.base, self.free)).ownership_advice)
 
     def test_reuse_without_consumption(self):
         c = catalog(self.free)

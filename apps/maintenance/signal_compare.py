@@ -35,6 +35,12 @@ class SignalResult:
     rank: int
     conclusion: str
 
+    @property
+    def ownership_advice(self) -> str | None:
+        if self.rank == 12:
+            return f"请核实未注明任务编号的规则是否适用于任务 {self.item.gap.task_id}"
+        return None
+
 
 _CONCLUSIONS = {
     1: "未具备试核条件",
