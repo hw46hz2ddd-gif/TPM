@@ -89,6 +89,32 @@ def _row_source(row):
     return source
 
 
+def _sources(catalog, positions):
+    return "、".join(_row_source(catalog.data.rows[p - 1]) for p in positions)
+
+
+def _group_text(catalog, location, side):
+    affected = set(side.affected)
+    possible = {}
+    for p in location.possible:
+        maker = catalog.data.rows[p - 1].manufacturer
+        if maker and p in affected:
+            possible.setdefault(maker, []).append(p)
+    for group, claim in zip(location.page.groups, side.groups, strict=True):
+        pending = sorted(affected.intersection(group.positions).union(possible.get(group.manufacturer, ())))
+        title = group.manufacturer or "未署名"
+        if pending:
+            text = f"{title}：型号“{side.model}”暂缓判断，需核实{_sources(catalog, pending)}"
+            if claim.state == "conflict":
+                text += "。可信声明仍有冲突"
+        else:
+            text = f"{title}：{_SIDE[claim.state]}"
+        for label, positions in (("支持声明", claim.yes), ("排除声明", claim.no), ("未表态", claim.silent)):
+            if positions:
+                text += f"。{label}见{_sources(catalog, positions)}"
+        yield text
+
+
 def _line_text(line, ledger, catalog):
     gap = line.item.gap
     original = dict(gap.values)
@@ -99,8 +125,7 @@ def _line_text(line, ledger, catalog):
     for title, side in (("计划与资料", line.plan_side), ("台账与资料", line.ledger_side)):
         yield f"{title}　" + (f"型号“{side.model}”{_SIDE[side.state]}" if side else "未能核对")
         if side and line.location.page and line.location.page.ambiguous:
-            for group, claim in zip(line.location.page.groups, side.groups, strict=True):
-                yield f"{group.manufacturer or '未署名'}：{_SIDE[claim.state]}"
+            yield from _group_text(catalog, line.location, side)
     location = line.location
     if location:
         if location.missing:
@@ -118,10 +143,15 @@ def _line_text(line, ledger, catalog):
             else:
                 use = "其他版本或页，仅供追溯"
             evidence = row.raw.evidence if row.evidence else "待补"
+            members = ""
+            if row.models and not row.members_valid:
+                members = "，机型列表 " + "、".join(
+                    model or f"第 {index} 个成员无效" for index, model in enumerate(row.models, 1)
+                )
             yield (f"{use}，{_row_source(row)}，{row.document or '文件待核'} / {row.revision or '版本待核'} / "
-                   f"{row.page or '页码待核'}，制造商 {row.manufacturer or '待核'}，依据“{evidence}”")
+                   f"{row.page or '页码待核'}，制造商 {row.manufacturer or '待核'}{members}，依据“{evidence}”")
     for finding in line.findings:
-        sources = "、".join(_row_source(catalog.data.rows[p - 1]) for p in finding.positions)
+        sources = _sources(catalog, finding.positions)
         yield f"{finding.reason}。{finding.advice}" + (f"（{sources}）" if sources else "")
 
 

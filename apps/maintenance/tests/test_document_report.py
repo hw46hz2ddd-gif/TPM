@@ -208,3 +208,22 @@ class DocumentReportTests(MixedRosterFixture, TestCase):
                        "文件名 1 个，文件版本组合 1 个，页面引用组合 1 个",
                        "甲公司：支持", "乙公司：不适用", "“  正文  ”"):
             self.assertIn(phrase, report.notice)
+
+    def test_ambiguous_sources_trace_claims_and_suspend_only_affected_group(self):
+        self.mixed()
+        gaps = read_plan_activation_gaps(self.asset.pk)
+        first = replace(doc01().rows[0], kind="exclude", evidence="排除 X", models=("X",))
+        partial = replace(first, kind="partial", evidence="", number=22)
+        other = replace(doc01().rows[0], manufacturer="乙公司", number=23)
+        broken = replace(first, kind="complete", models=("X", " ", "Z"), number=24)
+        rows = (first, partial, other, broken)
+        sample = self.report(replace(doc01(), rows=rows), gaps=gaps, model="X")
+        self.assertNotIn("甲公司：不适用", sample.notice)
+        self.assertRegex(sample.notice, r"甲公司.*型号“X”.*暂缓.*输入位置 2.*输入位置 4")
+        self.assertRegex(sample.notice, r"排除声明.*输入位置 1，原行 21")
+        self.assertRegex(sample.notice, r"乙公司：支持.*输入位置 3，原行 23")
+        self.assertRegex(sample.notice, r"命中，输入位置 4.*X.*第 2 个成员无效.*Z")
+        rows = (replace(first, manufacturer=None), replace(other, manufacturer=None))
+        notice = self.report(replace(doc01(), rows=rows), gaps=gaps, model="X").notice
+        self.assertRegex(notice, r"未署名：不适用.*输入位置 1，原行 21")
+        self.assertRegex(notice, r"未署名：支持.*输入位置 2，原行 23")
