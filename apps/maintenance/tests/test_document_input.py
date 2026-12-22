@@ -129,3 +129,29 @@ class DocumentInputTests(SimpleTestCase):
         self.assertIs(type(marker.type_name), str)
         self.assertEqual(marker.type_name, "Bad")
         self.assertEqual(asdict(deepcopy(data))["rows"][0]["raw"]["summary"], {"type_name": "Bad"})
+
+    def test_untraversable_raw_sequences_keep_fields_and_member_positions(self):
+        from copy import deepcopy
+        from dataclasses import asdict
+        from ..document_input import Unavailable, prepare_documents
+        from .document_fixtures import doc01
+
+        deep = shared = ["文本"]
+        for _ in range(600):
+            deep = [deep]
+        for _ in range(30):
+            shared = [shared, shared]
+        candidate = doc01()
+        models = [str(i) for i in range(10000)] + [deep, shared, "X"]
+        bad = replace(candidate.rows[0], summary=deep, sheet=shared, models=models)
+        data = prepare_documents(replace(candidate, rows=[bad]))
+        row, = data.rows
+        self.assertIs(type(row.raw.summary), Unavailable)
+        self.assertIs(type(row.raw.sheet), Unavailable)
+        self.assertEqual(row.models, (*models[:10000], None, None, "X"))
+        self.assertEqual({(i.position, i.field, i.member) for i in row.issues},
+                         {(1, "summary", None), (1, "sheet", None), (1, "models", 10001), (1, "models", 10002)})
+        self.assertIs(type(row.raw.models[-3]), Unavailable)
+        self.assertIs(type(row.raw.models[-2]), Unavailable)
+        self.assertEqual(asdict(deepcopy(data))["rows"][0]["raw"]["models"][-3:],
+                         ({"type_name": "list"}, {"type_name": "list"}, "X"))

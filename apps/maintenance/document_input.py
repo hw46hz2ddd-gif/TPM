@@ -68,34 +68,61 @@ def _ordered(value):
     return type(value) is list or type(value) is tuple
 
 
-def _freeze(value):
-    """Snapshot nested ordered values, retaining type markers for cycles and unsafe values."""
-    result = []
+# Only malformed sequences need limits. asdict expands shared subtrees on each visit.
+_MAX_RAW_DEPTH = 32
+_MAX_RAW_NODES = 4096
+
+
+class _UnsafeShape(Exception):
+    pass
+
+
+def _unavailable(value):
+    name = type.__dict__["__name__"].__get__(type(value))
+    return Unavailable(str.__str__(name))
+
+
+def _freeze(value, *, members=False):
+    """Keep valid fields and every model slot outside the malformed sequence budget."""
     active = set()
     completed = {}
-    stack = [(iter((value,)), result, None)]
-    while stack:
-        items, target, container_id = stack[-1]
+    remaining = _MAX_RAW_NODES
+
+    def visit(current, depth):
+        nonlocal remaining
+        if current is None or any(type(current) is scalar for scalar in (str, int, bool, float, bytes)):
+            return current
+        if not _ordered(current) or id(current) in active:
+            return _unavailable(current)
+        key = id(current), depth
+        if key in completed:
+            frozen, size = completed[key]
+            if size > remaining:
+                raise _UnsafeShape
+            remaining -= size
+            return frozen
+        if depth >= _MAX_RAW_DEPTH or len(current) + 1 > remaining:
+            raise _UnsafeShape
+        before = remaining
+        remaining -= len(current) + 1
+        active.add(id(current))
         try:
-            current = next(items)
-        except StopIteration:
-            stack.pop()
-            if container_id is not None:
-                active.remove(container_id)
-                completed[container_id] = tuple(target)
-                stack[-1][1].append(completed[container_id])
-            continue
-        if id(current) in completed:
-            target.append(completed[id(current)])
-        elif _ordered(current) and id(current) not in active:
-            active.add(id(current))
-            stack.append((iter(current), [], id(current)))
-        elif current is None or any(type(current) is scalar for scalar in (str, int, bool, float, bytes)):
-            target.append(current)
-        else:
-            name = type.__dict__["__name__"].__get__(type(current))
-            target.append(Unavailable(str.__str__(name)))
-    return result[0]
+            frozen = tuple(visit(child, depth + 1) for child in current)
+        finally:
+            active.remove(id(current))
+        completed[key] = frozen, before - remaining
+        return frozen
+
+    def snapshot(item):
+        try:
+            return visit(item, 0)
+        except _UnsafeShape:
+            return _unavailable(item)
+
+    if members and _ordered(value):
+        active.add(id(value))
+        return tuple(snapshot(member) for member in value)
+    return snapshot(value)
 
 
 def clean(value: object) -> str | None:
@@ -152,7 +179,7 @@ def _row(position, item):
         return Row(position, _freeze(item), None, None, None, None, (), None, None, None, None, None,
                    None, False, False, False, tuple(issues))
 
-    raw = DocumentRow(*(_freeze(getattr(item, f.name)) for f in fields(DocumentRow)))
+    raw = DocumentRow(*(_freeze(getattr(item, f.name), members=f.name == "models") for f in fields(DocumentRow)))
     values = {}
     for field in ("document", "revision", "page", "evidence", "manufacturer", "summary", "source_ref", "sheet"):
         supplied = getattr(raw, field)
