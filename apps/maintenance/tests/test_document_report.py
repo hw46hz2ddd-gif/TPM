@@ -243,3 +243,14 @@ class DocumentReportTests(MixedRosterFixture, TestCase):
         self.assertEqual([f.code for f in line.findings], ["blocked", "incomplete"])
         self.assertEqual([(p, f.code) for p, f in report.index], [(5, "blocked"), (5, "incomplete")])
         self.assertEqual(dict(report.stats.counts), {"blocked": 1, "incomplete": 1})
+
+    def test_possible_location_does_not_claim_missing_page(self):
+        self.mixed()
+        candidate = doc01()
+        row = replace(candidate.rows[0], page="")
+        report = self.report(replace(candidate, rows=[row]), model="X")
+        line, = report.lines
+        self.assertEqual((line.primary, line.location.missing, line.location.possible), ("affected", "page", (1,)))
+        self.assertNotIn("有该版本但未见指定页", report.notice)
+        self.assertIn("尚无精确命中", report.notice)
+        self.assertIn("可能涉及，输入位置 1", report.notice)

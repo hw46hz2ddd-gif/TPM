@@ -128,7 +128,7 @@ def _line_text(line, ledger, catalog):
             yield from _group_text(catalog, line.location, side)
     location = line.location
     if location:
-        if location.missing:
+        if location.missing and not location.possible:
             yield _MISSING[location.missing]
         exact = set()
         if location.page:
