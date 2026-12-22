@@ -79,3 +79,25 @@ class DocumentInputTests(SimpleTestCase):
         self.assertEqual(row.raw.summary, (data.header.raw.source,))
         self.assertEqual(data.header.raw.source.type_name, "Unsafe")
         self.assertTrue(all(i.reason and i.advice for i in data.issues))
+
+    def test_shared_subtrees_are_frozen_once_and_cycles_are_bounded(self):
+        from dataclasses import asdict
+        from ..document_input import prepare_documents
+        from .document_fixtures import doc01
+
+        candidate = doc01()
+        leaf = ["文本"]
+        leaf.append(leaf)
+        subtree = leaf
+        for _ in range(7):
+            subtree = [subtree, subtree]
+        bad = replace(candidate.rows[0], summary=subtree)
+        row, = prepare_documents(replace(candidate, rows=[bad])).rows
+        frozen = row.raw.summary
+        for _ in range(7):
+            self.assertIs(frozen[0], frozen[1])
+            frozen = frozen[0]
+        leaf.clear()
+        self.assertEqual(frozen[0], "文本")
+        self.assertEqual(frozen[1].type_name, "list")
+        self.assertEqual(asdict(row)["issues"][0]["field"], "summary")

@@ -72,6 +72,7 @@ def _freeze(value):
     """Snapshot nested ordered values, retaining type markers for cycles and unsafe values."""
     result = []
     active = set()
+    completed = {}
     stack = [(iter((value,)), result, None)]
     while stack:
         items, target, container_id = stack[-1]
@@ -81,9 +82,12 @@ def _freeze(value):
             stack.pop()
             if container_id is not None:
                 active.remove(container_id)
-                stack[-1][1].append(tuple(target))
+                completed[container_id] = tuple(target)
+                stack[-1][1].append(completed[container_id])
             continue
-        if _ordered(current) and id(current) not in active:
+        if id(current) in completed:
+            target.append(completed[id(current)])
+        elif _ordered(current) and id(current) not in active:
             active.add(id(current))
             stack.append((iter(current), [], id(current)))
         elif current is None or any(type(current) is scalar for scalar in (str, int, bool, float, bytes)):
