@@ -1,0 +1,81 @@
+from dataclasses import replace
+from importlib.util import find_spec
+
+from django.test import SimpleTestCase
+
+
+class DocumentInputTests(SimpleTestCase):
+    def test_envelope_and_empty_rows(self):
+        self.assertIsNotNone(find_spec("apps.maintenance.document_input"))
+        from ..document_input import prepare_documents
+        from .document_fixtures import doc01
+
+        candidate = doc01()
+        for bad in (None, {}, replace(candidate, rows=None), replace(candidate, rows=iter(())),
+                    replace(candidate, rows=set())):
+            with self.assertRaises(TypeError):
+                prepare_documents(bad)
+        empty = prepare_documents(replace(candidate, rows=[]))
+        self.assertTrue(empty.header.valid)
+        self.assertEqual(empty.rows, ())
+        for field in ("ref", "version", "source"):
+            data = prepare_documents(replace(candidate, **{field: " "}))
+            self.assertFalse(data.header.valid)
+            self.assertEqual(len(data.rows), 2)
+            self.assertEqual([(i.position, i.field) for i in data.issues], [(None, field)])
+
+    def test_positions_and_all_bad_fields(self):
+        from ..document_input import prepare_documents
+        from .document_fixtures import doc01
+
+        candidate = doc01()
+        first = candidate.rows[0]
+        mixed = prepare_documents(replace(candidate, rows=[first, {}, first]))
+        self.assertEqual([(r.position, r.number) for r in mixed.rows], [(1, 21), (2, None), (3, 21)])
+        self.assertEqual(mixed.rows[1].issues[0].field, "row")
+        data = prepare_documents(replace(candidate, rows=[replace(first, kind=3, number=True,
+            manufacturer=" ", evidence="", models=[" X ", " ", "X"])]))
+        bad, = data.rows
+        self.assertEqual((bad.located, bad.valid, bad.members_valid), (True, False, False))
+        self.assertEqual({i.field for i in bad.issues}, {"kind", "number", "evidence", "manufacturer", "models"})
+        self.assertIsNone(bad.number)
+        self.assertEqual(bad.models, ("X", None, "X"))
+        self.assertEqual(bad.raw.models, (" X ", " ", "X"))
+        self.assertEqual({i.member for i in bad.issues if i.field == "models"}, {1, 2, 3})
+        for models in ("XYZ", [], [9], ["x\0"]):
+            self.assertFalse(prepare_documents(replace(candidate, rows=[replace(first, models=models)])).rows[0].valid)
+        row = prepare_documents(replace(candidate, rows=[replace(first, models=["X", " X "],
+                                number=-1, summary="", source_ref=7, sheet="\0")])).rows[0]
+        self.assertTrue(row.valid and row.members_valid)
+        self.assertEqual({i.field for i in row.issues}, {"models", "number", "summary", "source_ref", "sheet"})
+
+
+    def test_freeze_before_input_mutation(self):
+        from ..document_input import prepare_documents
+        from .document_fixtures import doc01
+
+        class Unsafe:
+            def __deepcopy__(self, memo):
+                raise AssertionError("unexpected deepcopy")
+
+            def __str__(self):
+                raise AssertionError("unexpected string conversion")
+
+        member = Unsafe()
+        nested = [member]
+        candidate = doc01()
+        models = [" X-01 ", "X/Y, Z"]
+        rows = [replace(candidate.rows[0], models=models, page=" 012 ", evidence="=原文",
+                        number=10**5000, summary=nested)]
+        data = prepare_documents(replace(candidate, rows=rows, source=member))
+        rows.clear()
+        nested.clear()
+        models.clear()
+        row, = data.rows
+        self.assertEqual((row.raw.page, row.page, row.models), (" 012 ", "012", ("X-01", "X/Y, Z")))
+        self.assertEqual(row.raw.models, (" X-01 ", "X/Y, Z"))
+        self.assertEqual(row.evidence, "=原文")
+        self.assertEqual(row.number, 10**5000)
+        self.assertEqual(row.raw.summary, (data.header.raw.source,))
+        self.assertEqual(data.header.raw.source.type_name, "Unsafe")
+        self.assertTrue(all(i.reason and i.advice for i in data.issues))
