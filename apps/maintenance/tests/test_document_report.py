@@ -254,3 +254,20 @@ class DocumentReportTests(MixedRosterFixture, TestCase):
         self.assertNotIn("有该版本但未见指定页", report.notice)
         self.assertIn("尚无精确命中", report.notice)
         self.assertIn("可能涉及，输入位置 1", report.notice)
+        self.assertNotIn("；", line.findings[0].reason + line.findings[0].advice)
+
+    def test_distinct_duplicate_groups_count_the_item_once(self):
+        self.mixed()
+        candidate = doc01()
+        first = replace(candidate.rows[0], models=("X",), evidence="只列 X")
+        other = replace(first, manufacturer="乙公司", models=("Y",), evidence="只列 Y", number=22)
+        rows = (first, other, replace(first, number=23), replace(other, number=24))
+        report = self.report(replace(candidate, rows=rows), model="X")
+        self.assertEqual(report.catalog.counts.duplicates, 2)
+        self.assertEqual(dict(report.stats.counts)["duplicate"], 1)
+        duplicate, = [f for _, f in report.index if f.code == "duplicate"]
+        self.assertEqual(duplicate.positions, (1, 2, 3, 4))
+        self.assertEqual(report.notice.count("声明重复待核"), 1)
+        self.assertRegex(report.notice, r"第 1 组.*输入位置 1，原行 21、输入位置 3，原行 23")
+        self.assertRegex(report.notice, r"第 2 组.*输入位置 2，原行 22、输入位置 4，原行 24")
+        self.assertEqual(duplicate.position_groups, ((1, 3), (2, 4)))

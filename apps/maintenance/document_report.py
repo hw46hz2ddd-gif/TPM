@@ -151,8 +151,14 @@ def _line_text(line, ledger, catalog):
             yield (f"{use}，{_row_source(row)}，{row.document or '文件待核'} / {row.revision or '版本待核'} / "
                    f"{row.page or '页码待核'}，制造商 {row.manufacturer or '待核'}{members}，依据“{evidence}”")
     for finding in line.findings:
-        sources = _sources(catalog, finding.positions)
-        yield f"{finding.reason}。{finding.advice}" + (f"（{sources}）" if sources else "")
+        text = f"{finding.reason}。{finding.advice}"
+        if len(finding.position_groups) > 1:
+            yield text
+            for index, positions in enumerate(finding.position_groups, 1):
+                yield f"第 {index} 组　{_sources(catalog, positions)}"
+        else:
+            sources = _sources(catalog, finding.positions)
+            yield text + (f"（{sources}）" if sources else "")
 
 
 def _notice(ledger, catalog, gaps, lines, quality, overall, stats):

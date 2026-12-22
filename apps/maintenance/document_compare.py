@@ -16,6 +16,7 @@ class Finding:
     positions: Positions
     reason: str
     advice: str
+    position_groups: tuple[Positions, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -43,8 +44,9 @@ def _merge(findings):
     merged = (
         Finding(code, tuple(dict.fromkeys(side for f in group for side in f.sides)),
                 tuple(sorted({p for f in group for p in f.positions})),
-                "；".join(dict.fromkeys(f.reason for f in group)),
-                "；".join(dict.fromkeys(f.advice for f in group)))
+                "。".join(dict.fromkeys(f.reason for f in group)),
+                "。".join(dict.fromkeys(f.advice for f in group)),
+                tuple(sorted({f.positions for f in group if f.positions})))
         for code, group in grouped.items()
     )
     return tuple(sorted(merged, key=lambda f: (
