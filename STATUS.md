@@ -129,7 +129,7 @@ The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness
 
 ## Next task
 
-The user accepted the [PR #33 post-merge results](#verification). Review the full [phase twenty candidate equipment signals design](docs/superpowers/specs/2026-12-21-candidate-equipment-signals-preflight-design.md) and its proposed clarifications with the user. The user selected option A, approved field-level conflict checks, four refinements and 60 scenario groups (SIG01–SIG40, C01–C12, F1–F8). The proposed read-only entry point reuses the complete activation gap report. Independent review and recheck are complete. No implementation plan or product changes have been made.
+The user accepted the [PR #33 post-merge results](#verification) and approved the full [phase twenty design](docs/superpowers/specs/2026-12-21-candidate-equipment-signals-preflight-design.md) at `69ba39d`, including all clarifications. Prepare the TDD plan for option A and all 60 scenario groups (SIG01–SIG40, C01–C12, F1–F8). Implementation has not been authorized.
 
 The plant still needs to verify equipment signal sources, trigger and reset wording, original manufacturer documents, equipment nameplates and supplier or component relationships. Candidate results cannot approve or activate a plan, schedule work or dispatch a work order.
 
