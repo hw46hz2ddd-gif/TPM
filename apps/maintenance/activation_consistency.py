@@ -9,6 +9,7 @@ from django.db import connection
 from .activation_baseline import Baseline, read_baseline
 from .activation_comparison import GapReport, build_report
 from .asset_plan_readiness import DraftFacts, _read_facts
+from .document_source import Ledger, read_ledger
 from .read_evidence import ReadEvidence, collect
 from .readiness_consistency import _coordinates
 from .simulation_consistency import SimulationCoordinates, _chain, _sequences, consistent_read
@@ -52,17 +53,36 @@ def _point(asset_id: UUID) -> _Point:
 
 
 def _checked_gaps(asset_id: UUID) -> GapReport:
+    return _checked_pair(asset_id, with_ledger=False)[0]
+
+
+def _same_asset(report: GapReport, ledger: Ledger) -> bool:
+    asset = report.current.header.asset
+    return (asset.id, asset.asset_code, asset.name) == (ledger.id, ledger.asset_code, ledger.name)
+
+
+def _checked_pair(asset_id: UUID, *, with_ledger: bool) -> tuple[GapReport, Ledger | None]:
     for _ in range(2):
         before = _point(asset_id)
+        first = read_ledger(asset_id) if with_ledger else None
         with collect() as evidence:
             facts, baseline = _read_once(asset_id)
-        if not before.includes(evidence, facts, baseline):
-            continue
+            used = read_ledger(asset_id) if with_ledger else None
+        matches = before.includes(evidence, facts, baseline)
         # A source failure can hide every report coordinate except the draft number.
-        if facts.report.problems and _read_facts(asset_id) != facts:
+        if matches and facts.report.problems:
+            matches = _read_facts(asset_id) == facts
+        # Keep the legacy short circuit. Joint reads always finish both observations.
+        if not matches and not with_ledger:
             continue
-        if before == _point(asset_id):
-            return build_report(facts, baseline)
+        after = _point(asset_id)
+        last = read_ledger(asset_id) if with_ledger else None
+        if matches and before == after and first == used == last:
+            report = build_report(facts, baseline)
+            if used is None or _same_asset(report, used):
+                return report, used
+    if with_ledger:
+        raise ValidationError("读取期间设备台账或计划资料已发生变化，请刷新后重新预检。", code="documents_changed")
     raise ValidationError("读取期间设备计划资料已变化，请刷新后重试。", code="activation_gaps_changed")
 
 
