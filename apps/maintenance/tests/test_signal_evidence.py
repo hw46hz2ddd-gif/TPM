@@ -82,6 +82,14 @@ class EvidenceFixture(SignalRaceFixture):
                 run(lambda: commit(restore))
             return value
 
+        real_build = service.build_report
+
+        def build(facts, baseline):
+            report = real_build(facts, baseline)
+            if get_ident() == reader:
+                self.trace.append(("built", (facts, baseline, report)))
+            return report
+
         def snapshot_writes():
             for write in writes:
                 commit(write)
@@ -93,6 +101,7 @@ class EvidenceFixture(SignalRaceFixture):
             writer = independent_commits() if not snapshot and (writes or restore) else nullcontext()
             with (writer as run, patch.object(service, "_point", point),
                   patch.object(service, "_read_once", read),
+                  patch.object(service, "build_report", build),
                   patch.object(service, "read_ledger", wraps=service.read_ledger) as ledger,
                   patch.object(asset_plan_signals, "prepare_signals",
                                wraps=asset_plan_signals.prepare_signals) as prepare,
@@ -226,11 +235,20 @@ class OuterSignalEvidence(SnapshotSignalEvidence):
             self.assertEqual(caught.exception.code, "activation_gaps_changed")
             self.assertIs(self.events("error")[0], caught.exception)
             self.assertFalse(self.events("return"))
+            self.assertFalse(self.events("built"))
         else:
             result = self.observe_attempts(writes)
             self.assertEqual(result, self.read_signals())
             self.assertEqual(len(self.events("read")), 2)
-            self.assertEqual(result.gaps, service.build_report(*self.events("read")[1]))
+            # Values can coincide after a single commit. Only the retry may supply the report.
+            first, retry = self.events("read")
+            self.assertIsNot(first[0], retry[0])
+            self.assertIsNot(first[1], retry[1])
+            self.assertEqual(len(self.events("built")), 1)
+            facts, baseline, report = self.events("built")[0]
+            self.assertIs(facts, retry[0])
+            self.assertIs(baseline, retry[1])
+            self.assertIs(result.gaps, report)
         self.assertEqual([coordinates(p.coordinates.draft) for p in self.events("before")], before)
         self.assertEqual([coordinates(f.report) for f, _ in self.events("read")], used)
 
