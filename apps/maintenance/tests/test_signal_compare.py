@@ -106,8 +106,10 @@ class SignalCompareTests(SignalPlanFixture, TestCase):
                 self.assertEqual((r.rank, len(c.conflicts)), (2, 1))
                 self.assertTrue({2, 3, 4} <= {f.rank for f in r.findings})
                 self.assertEqual(r.findings[0].positions, (1, 2))
-        self.assertIn(7, [f.rank for f in r.findings])
-        self.assertEqual(r.fields[7].state, "candidate_missing")
+                if row.reset is None:
+                    self.assertIn(7, [f.rank for f in r.findings])
+                    self.assertEqual([(f.field, f.position) for f in r.fields if f.state == "candidate_missing"],
+                                     [("reset", 2)])
 
     def test_never_join_fragments(self):
         left = replace(self.base, reset=None)
