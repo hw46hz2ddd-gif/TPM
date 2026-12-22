@@ -51,6 +51,8 @@ class ComparisonTests(SimpleTestCase):
         self.assertEqual([f.code for f in both.findings], ["incomplete", "insufficient"])
 
     def test_blocked_evidence_is_not_used(self):
+        stale = self.compare(row(), ref="", reconfirm=True, page="")
+        self.assertEqual([f.code for f in stale.findings], ["blocked"])
         for line in (self.compare(row(), ref=""), self.compare(row(), reconfirm=True, plan="Y")):
             self.assertEqual((line.primary, line.location, line.relation), ("blocked", None, "unknown"))
             self.assertIsNone(line.plan_side)

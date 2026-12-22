@@ -121,6 +121,9 @@ def _page_findings(location, catalog, manufacturer, models):
 
 
 def compare_item(item: DocumentItem, ledger: Ledger, catalog: Catalog) -> Line:
+    findings = []
+    if not item.reconfirm and (not item.model or not item.key):
+        findings.append(Finding("incomplete", ("plan",), (), "计划引用不完整", "请补齐计划型号、文件名称、版本和页码"))
     if item.reconfirm or not catalog.data.header.valid:
         causes = []
         if item.reconfirm:
@@ -128,20 +131,17 @@ def compare_item(item: DocumentItem, ledger: Ledger, catalog: Catalog) -> Line:
         if not catalog.data.header.valid:
             causes.append("候选清单表头无效")
         blocked = Finding("blocked", (), (), "、".join(causes), "请核实清单表头及计划参数后再试核")
-        return Line(item, None, "unknown", None, None, (), "blocked", (blocked,))
+        return Line(item, None, "unknown", None, None, (), "blocked", (blocked, *findings))
 
     model = clean(ledger.model)
     location = locate(catalog, item.key) if item.key else None
     ledger_side = assess_model(catalog, location, model) if location and model else None
     plan_side = assess_model(catalog, location, item.model) if location and item.model else None
-    findings = []
     relation = "unknown"
     if model and item.model:
         relation = "same" if model == item.model else "different"
     if relation == "different":
         findings.append(Finding("different", ("ledger", "plan"), (), "台账与计划型号不一致", "请核对铭牌和计划引用"))
-    if not item.model or not item.key:
-        findings.append(Finding("incomplete", ("plan",), (), "计划引用不完整", "请补齐计划型号、文件名称、版本和页码"))
     if not model:
         findings.append(Finding("insufficient", ("ledger",), (), "台账型号不可核实", "请核实铭牌与登记型号"))
     findings.extend(_model_findings(ledger_side, plan_side))

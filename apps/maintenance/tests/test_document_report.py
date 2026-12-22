@@ -227,3 +227,19 @@ class DocumentReportTests(MixedRosterFixture, TestCase):
         notice = self.report(replace(doc01(), rows=rows), gaps=gaps, model="X").notice
         self.assertRegex(notice, r"未署名：不适用.*输入位置 1，原行 21")
         self.assertRegex(notice, r"未署名：支持.*输入位置 2，原行 23")
+
+    def test_invalid_header_still_counts_missing_reference(self):
+        self.mixed()
+        gaps = read_plan_activation_gaps(self.asset.pk)
+        values = dict(next(g.values for g in gaps.current.gaps if g.code == "document"))
+        del values["page"]
+        self.maintain(TriggerChange(self.maker, "save", values, remove=("page",)), number=1)
+        report = self.report(replace(doc01(), ref=""))
+        line, = report.lines
+        self.assertEqual(line.item.missing, ("page",))
+        self.assertEqual((line.primary, line.location, line.ledger_side, line.plan_side),
+                         ("blocked", None, None, None))
+        self.assertEqual((report.stats.blocked, report.stats.clarify), (1, 0))
+        self.assertEqual([f.code for f in line.findings], ["blocked", "incomplete"])
+        self.assertEqual([(p, f.code) for p, f in report.index], [(5, "blocked"), (5, "incomplete")])
+        self.assertEqual(dict(report.stats.counts), {"blocked": 1, "incomplete": 1})
