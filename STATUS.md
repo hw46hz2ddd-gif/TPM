@@ -125,7 +125,7 @@ The [phase twelve design](docs/superpowers/specs/2026-12-20-asset-plan-readiness
 
 ## Next task
 
-The user accepted the phase eighteen post-merge results. Review the [phase nineteen candidate manufacturer documents design](docs/superpowers/specs/2026-12-21-candidate-manufacturer-documents-preflight-design.md) on `codex/task12-phase-nineteen` with the user. Option B adds an independent read-only comparison of the asset register, current plan references and one candidate list. It shares the existing consistency checks and preserves prior query interfaces and historical snapshots. The full design, D01–D18 and F1–F5 await sign-off. No implementation plan or product changes have been made. The plant still needs to verify the original manufacturer documents, nameplates and supplier relationships.
+The user approved the full [phase nineteen design](docs/superpowers/specs/2026-12-21-candidate-manufacturer-documents-preflight-design.md) at `d93962c`, including the supplementary rules, D01–D18 and F1–F5. Prepare the TDD plan on `codex/task12-phase-nineteen` for separate approval. Implementation remains pending. The plant still needs to verify the original manufacturer documents, nameplates and supplier relationships.
 
 Before relying on the phase eighteen roster results, confirm the plant time zone, calendar, shift records and overnight attribution evidence with the factory. The [roster preflight](apps/maintenance/asset_plan_roster.py) retains formal checks and grants no approval, activation, scheduling or dispatch authority.
 
