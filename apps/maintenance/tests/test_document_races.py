@@ -118,6 +118,27 @@ class DocumentRaces(SimulationFixture, TransactionTestCase):
         _, fresh = self.check_views(rename, '"assets_asset"')
         self.assertEqual((fresh[0].current.header.asset.name, fresh[1].name, fresh[1].model), ("新名", "新名", "Y"))
 
+    def check_single_field(self, field, changed):
+        self.ready()
+        pk = self.asset.pk
+        Asset.objects.filter(pk=pk).update(model="X", manufacturer="甲")
+
+        def update():
+            self.assertEqual(Asset.objects.filter(pk=pk).update(**{field: changed}), 1)
+
+        # Commit between the shared and dedicated reads for a standalone snapshot.
+        # Caller transactions need the first ledger observation before the commit.
+        needle = '"assets_asset"' if self.mode == "standalone" else '"assets_asset"."manufacturer"'
+        before, fresh = self.check_views(update, needle)
+        self.assertEqual((before[1].model, before[1].manufacturer), ("X", "甲"))
+        self.assertEqual(fresh, (before[0], replace(before[1], **{field: changed})))
+
+    def test_f5_only_model_changes(self):
+        self.check_single_field("model", "Y")
+
+    def test_f5_only_manufacturer_changes(self):
+        self.check_single_field("manufacturer", "乙")
+
 
 class OuterDocumentRaces(DocumentRaces):
     mode = "outer"
