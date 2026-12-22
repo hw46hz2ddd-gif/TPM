@@ -61,6 +61,10 @@ def _same_asset(report: GapReport, ledger: Ledger) -> bool:
     return (asset.id, asset.asset_code, asset.name) == (ledger.id, ledger.asset_code, ledger.name)
 
 
+def _documents_changed() -> ValidationError:
+    return ValidationError("读取期间设备台账或计划资料已发生变化，请刷新后重新预检。", code="documents_changed")
+
+
 def _checked_pair(asset_id: UUID, *, with_ledger: bool) -> tuple[GapReport, Ledger | None]:
     for _ in range(2):
         before = _point(asset_id)
@@ -82,7 +86,7 @@ def _checked_pair(asset_id: UUID, *, with_ledger: bool) -> tuple[GapReport, Ledg
             if used is None or _same_asset(report, used):
                 return report, used
     if with_ledger:
-        raise ValidationError("读取期间设备台账或计划资料已发生变化，请刷新后重新预检。", code="documents_changed")
+        raise _documents_changed()
     raise ValidationError("读取期间设备计划资料已变化，请刷新后重试。", code="activation_gaps_changed")
 
 
@@ -90,3 +94,20 @@ def consistent_gaps(asset_id: UUID) -> GapReport:
     if connection.vendor == "postgresql" and (connection.in_atomic_block or not connection.get_autocommit()):
         return _checked_gaps(asset_id)
     return consistent_read(asset_id, number=None, read=lambda: build_report(*_read_once(asset_id)))
+
+
+def consistent_document_source(asset_id: UUID) -> tuple[GapReport, Ledger]:
+    if connection.vendor == "postgresql" and (connection.in_atomic_block or not connection.get_autocommit()):
+        report, ledger = _checked_pair(asset_id, with_ledger=True)
+        assert ledger is not None
+        return report, ledger
+
+    def read_pair() -> tuple[GapReport, Ledger]:
+        for _ in range(2):
+            report = build_report(*_read_once(asset_id))
+            ledger = read_ledger(asset_id)
+            if _same_asset(report, ledger):
+                return report, ledger
+        raise _documents_changed()
+
+    return consistent_read(asset_id, number=None, read=read_pair)
