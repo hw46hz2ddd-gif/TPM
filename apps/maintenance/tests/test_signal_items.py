@@ -1,3 +1,4 @@
+from copy import deepcopy
 from dataclasses import replace
 from importlib.util import find_spec
 
@@ -24,8 +25,11 @@ class SignalItemTests(SignalPlanFixture, TestCase):
         self.assertIsNotNone(find_spec("apps.maintenance.signal_items"))
         from apps.maintenance.signal_items import select_signals
 
+        before = deepcopy(current)
         with self.assertNumQueries(0):
-            return select_signals(current)
+            selection = select_signals(current)
+        self.assertEqual(current, before)
+        return selection
 
     def tasks(self):
         return tuple(i.gap.task_id for i in self.select().items)
