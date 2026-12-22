@@ -94,7 +94,7 @@ def _freeze(value):
             target.append(current)
         else:
             name = type.__dict__["__name__"].__get__(type(current))
-            target.append(Unavailable(name))
+            target.append(Unavailable(str.__str__(name)))
     return result[0]
 
 

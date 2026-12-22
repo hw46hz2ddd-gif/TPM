@@ -101,3 +101,31 @@ class DocumentInputTests(SimpleTestCase):
         self.assertEqual(frozen[0], "文本")
         self.assertEqual(frozen[1].type_name, "list")
         self.assertEqual(asdict(row)["issues"][0]["field"], "summary")
+
+    def test_unavailable_type_name_is_detached_without_caller_hooks(self):
+        from copy import deepcopy
+        from dataclasses import asdict
+        from ..document_input import prepare_documents
+        from .document_fixtures import doc01
+
+        class Name(str):
+            def __str__(self):
+                raise AssertionError("unexpected caller conversion")
+
+            def __deepcopy__(self, memo):
+                raise AssertionError("unexpected caller copy")
+
+        class Bad:
+            pass
+
+        name = Name("Bad")
+        name.notes = []
+        Bad.__name__ = name
+        candidate = doc01()
+        row = replace(candidate.rows[0], summary=Bad())
+        data = prepare_documents(replace(candidate, rows=[row]))
+        name.notes.append("changed")
+        marker = data.rows[0].raw.summary
+        self.assertIs(type(marker.type_name), str)
+        self.assertEqual(marker.type_name, "Bad")
+        self.assertEqual(asdict(deepcopy(data))["rows"][0]["raw"]["summary"], {"type_name": "Bad"})
