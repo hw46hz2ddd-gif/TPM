@@ -5,8 +5,9 @@ from importlib.util import find_spec
 from django.test import TestCase
 
 from ..asset_plan_activation_gaps import read_plan_activation_gaps
+from ..asset_plan_applicability import Judgment
 from ..asset_plan_triggers import TriggerChange as C
-from ..models import ApplicabilityItem, TriggerCounter
+from ..models import ApplicabilityItem, ExemptionCounter, InspectionCounter, TriggerCounter
 from ..signal_catalog import build_catalog
 from ..signal_input import prepare_signals
 from .signal_fixtures import sig01
@@ -167,6 +168,62 @@ class SignalReportTests(SignalPlanFixture, TestCase):
         zero = blank_asset(self.only(round_number=1))
         self.assertEqual((blank.rank, blank.counts, blank.selection.total), (5, (0, 0, 0, 4), 4))
         self.assertEqual((zero.rank, zero.selection.total), (8, 0))
+
+    def checked_history(self):
+        self.seed_round("checked")
+        frozen = self.gaps().simulation.snapshot
+        self.assertEqual([row.task_key for row in frozen.rows], ["m02", "o01", "o02", "m03"])
+        return frozen
+
+    def assert_damaged_report(self, frozen, area, official_counts, ids, total):
+        gaps = self.gaps()
+        self.assertEqual([problem.area for problem in gaps.current.problems], [area])
+        self.assertEqual(gaps.current.counts, official_counts)
+        self.assertEqual(gaps.simulation.state, "模拟核对完成")
+        self.assertEqual(gaps.simulation.snapshot, frozen)
+        normal = [self.base, self.other, replace(self.rows[3], task_id="O02"), self.rows[4]]
+        conflicts = [replace(self.base, condition="高温预警", reset=None),
+                     replace(self.other, reset="人工复位")]
+        for rows, conflict_count in ((normal, 0), (normal + conflicts, 2)):
+            with self.subTest(catalog_conflicts=conflict_count):
+                report = self.report(gaps, rows)
+                self.assertEqual(len(report.catalog.conflicts), conflict_count)
+                self.assertEqual(report.gaps, self.gaps())
+                self.assertEqual(report.selection.total, total)
+                self.assertEqual(tuple(r.item.gap.item_id for r in report.items), ids)
+                if not ids:
+                    self.assertEqual((report.rank, report.counts, report.issues), (1, (0, 0, 0, 0), ()))
+                    continue
+                self.assertEqual(report.rank, 5)
+                if conflict_count:
+                    self.assertEqual(report.counts, (1, 0, 1, 0))
+                    self.assertEqual([r.rank for r in report.items], [2, 13])
+                    self.assertEqual([i.item_ids for i in report.issues if i.code == "conflict"], [(ids[0],)])
+                else:
+                    self.assertEqual((report.counts, report.issues), ((2, 0, 0, 0), ()))
+
+    def test_damaged_maintenance_keeps_inspections(self):
+        frozen = self.checked_history()
+        TriggerCounter._writer.update(number=3)
+        self.assert_damaged_report(frozen, "configuration", (0, 2, 2), (self.o01, self.o02), None)
+
+    def test_damaged_inspection_keeps_maintenance(self):
+        frozen = self.checked_history()
+        InspectionCounter._writer.update(number=3)
+        self.assert_damaged_report(frozen, "inspection", (0, 3, 2), (self.m02, self.m03), None)
+
+    def test_damaged_exemption_keeps_known_total(self):
+        frozen = self.checked_history()
+        self.review(Judgment(self.m02, "excluded", "无"), Judgment(self.m03, "excluded", "无"),
+                    expected_number=1, draft_number=2, expected_round=1)
+        self.exempt(expected_review_number=2, expected_round=1)
+        ExemptionCounter._writer.update(number=2)
+        self.assert_damaged_report(frozen, "exemption", (0, 2, 2), (self.o01, self.o02), 2)
+
+    def test_damaged_shared_review_never_uses_history(self):
+        frozen = self.checked_history()
+        ApplicabilityItem._writer.filter(plan_item_id=self.o01).update(note="")
+        self.assert_damaged_report(frozen, "review", (None, None, None), (), None)
 
     def test_partial_with_known_conflict(self):
         self.only(self.m02, self.o01)
