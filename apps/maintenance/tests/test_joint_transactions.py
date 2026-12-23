@@ -263,13 +263,17 @@ class JointTransactions(JointPlanFixture, TransactionTestCase):
                             report, queries = self.observe(partial(read, self.asset.pk, **supplied))
                         quality = report.summary.quality
                         self.assertEqual(quality.provided, kinds)
-                        if quality.calendar:
+                        if "calendar" in kinds:
+                            self.assertIsNotNone(quality.calendar)
                             self.assertEqual(len(quality.calendar.data.rows), size)
-                        if quality.roster:
+                        if "roster" in kinds:
+                            self.assertIsNotNone(quality.roster)
                             self.assertEqual(len(quality.roster.timed.data.rows), size)
-                        if quality.documents:
+                        if "documents" in kinds:
+                            self.assertIsNotNone(quality.documents)
                             self.assertEqual(len(quality.documents.data.rows), size)
-                        if quality.signals:
+                        if "signals" in kinds:
+                            self.assertIsNotNone(quality.signals)
                             self.assertEqual(len(quality.signals.prepared.rows), size)
                         self.assertEqual(attempts.call_count, 1)
                         samples.append((report.gaps, attempts.call_count, len(queries)))

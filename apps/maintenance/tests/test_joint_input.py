@@ -1,3 +1,4 @@
+from copy import deepcopy
 from dataclasses import asdict, replace
 
 from django.db import connection
@@ -36,14 +37,16 @@ class JointInputTests(SimpleTestCase):
         for (kind, value), version in zip(supplied.items(), versions, strict=True):
             supplied[kind] = replace(value, version=f" {version} ")
 
+        expected = deepcopy(supplied)
         fixed = prepare_candidates(**supplied)
-        headers = tuple(getattr(fixed, kind).header for kind in supplied)
+        self.assertEqual(supplied, expected)
+        headers = tuple(getattr(fixed, kind).header for kind in expected)
         self.assertEqual(tuple(h.version for h in headers), versions)
         self.assertEqual(tuple(h.source for h in headers), ("人事部门", "生产部门", "设备工程部", "自动化部门"))
         self.assertEqual(tuple(h.ref for h in headers), ("CAL-2027", "ROSTER-01", "DOC-01", "SIG-01"))
-        for kind, header in zip(supplied, headers, strict=True):
+        for kind, header in zip(expected, headers, strict=True):
             with self.subTest(kind=kind):
-                original = asdict(supplied[kind])
+                original = asdict(expected[kind])
                 original.pop("rows")
                 raw = dict(header.raw) if kind == "signals" else asdict(header.raw)
                 self.assertEqual(raw, original)
@@ -62,7 +65,9 @@ class JointInputTests(SimpleTestCase):
         pages.append(replace(pages[0], models=[" Y ", " "], source_ref=" 原件二 "))
         supplied["signals"].rows[0].reference = " 信号原表 "
 
+        expected = deepcopy(supplied)
         fixed = prepare_candidates(**supplied)
+        self.assertEqual(supplied, expected)
         first, second = fixed.documents.rows
         self.assertEqual((fixed.documents.header.version, first.revision), ("V2", "V3"))
         self.assertEqual((first.position, second.position, first.number, second.number), (1, 2, 2, 2))
@@ -74,7 +79,7 @@ class JointInputTests(SimpleTestCase):
         self.assertEqual((fixed.signals.header.source, signal.reference, signal.source),
                          ("自动化部门", "信号原表", "T1"))
 
-        for kind, candidate in supplied.items():
+        for kind, candidate in expected.items():
             with self.subTest(kind=kind):
                 rows = getattr(fixed, kind).rows
                 self.assertEqual((rows[0].position, rows[0].number), (1, 2))

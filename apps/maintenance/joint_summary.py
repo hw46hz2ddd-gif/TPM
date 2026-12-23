@@ -132,9 +132,11 @@ def _quality(sections: Sections) -> Quality:
     signals = sections.signals and sections.signals.catalog
     day, day_warning = _coverage_rank(calendar.data, calendar.issues) if calendar else (None, False)
     shift, shift_warning = _coverage_rank(roster.timed.data, roster.issues) if roster else (None, False)
-    doc_warning = documents and (documents.quality.auxiliary or any(
-        i.code in ("duplicate", "alternative", "unnamed") for i in documents.notices
-    ))
+    doc_warning = documents and (
+        documents.quality.auxiliary
+        or any(i.code in ("duplicate", "alternative", "unnamed") for i in documents.notices)
+        or any(i.code == "duplicate_member" for i in documents.data.issues)
+    )
     # The signal catalog counts auxiliary-field diagnostics independently of conflicts.
     signal_warning = signals and (signals.duplicates or signals.row_counts[7])
     ranks = (day, shift, documents and _DOCUMENT_RANKS[sections.documents.quality_state],

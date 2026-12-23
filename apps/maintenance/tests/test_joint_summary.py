@@ -148,6 +148,23 @@ class JointSummaryTests(JointPlanFixture, TestCase):
         self.assertEqual(quality.warnings, (B, S))
         self.assertEqual(set(quality.problems).intersection(quality.warnings), {S})
 
+    def test_duplicate_model_members_warn_once_even_with_a_required_field_error(self):
+        docs = candidates()[W]
+        page, = docs.rows
+        duplicate = replace(page, models=["X", " X "], evidence="仅限 X")
+        invalid = replace(page, page="13", number=3, evidence="")
+        for rows, rank, problems in (
+            ([duplicate], 5, ()),
+            ([duplicate, invalid], 3, (W,)),
+        ):
+            with self.subTest(rank=rank):
+                quality = self.summary(documents=replace(docs, rows=rows)).quality
+                catalog = quality.documents
+                self.assertEqual((catalog.notices, catalog.quality.auxiliary), ((), 0))
+                members = [(i.position, i.member) for i in catalog.data.issues if i.code == "duplicate_member"]
+                self.assertEqual(members, [(1, 1), (1, 2)])
+                self.assertEqual((quality.ranks[2], quality.problems, quality.warnings), (rank, problems, (W,)))
+
     def test_reconcile_device_a(self):
         self.device_a()
         supplied = candidates()
