@@ -10,6 +10,7 @@ from .joint_scope import Scope
 from .joint_sources import Sections
 from .roster_calendar import DayEvidence
 from .roster_coverage import RosterCoverage
+from .roster_match import Match
 from .roster_report import Line as RosterLine
 from .signal_compare import SignalResult
 
@@ -79,6 +80,34 @@ _SHIFT_CAUSES = {
 }
 
 
+def _shift_evidence(code: str, match: Match, coverage: RosterCoverage, hits: set[int]):
+    if match.state != "matched":
+        return match.related, match.advice
+    if code == "multiple":
+        return tuple(sorted(hits)), "请确认首期对应的班次，不能从执行依据原文选班"
+    rows = coverage.timed.rows
+    if code == "interference":
+        positions = tuple(p for p in match.related if p in hits or rows[p - 1].state != "inside")
+        return positions, "请核实同引用异常记录的起止时刻及覆盖范围"
+
+    # Coverage retains each group's, pair's and individual row's diagnostics.
+    positions = set()
+    advice = {}
+    for issue in coverage.issues:
+        if issue.code != code or not hits.intersection(issue.positions):
+            continue
+        if issue.field:
+            row = rows[issue.positions[0] - 1]
+            if issue.field not in ("day", "evidence") or row.day is not None:
+                continue
+        if code == "day_conflict":
+            positions.update(p for p in issue.positions if rows[p - 1].row.day is not None)
+        else:
+            positions.update(issue.positions)
+        advice[issue.advice] = None
+    return tuple(sorted(positions)), "。".join(advice)
+
+
 def _roster(line: RosterLine, coverage: RosterCoverage) -> Check:
     item_id = line.item.schedule.item_id
     match = line.match
@@ -91,10 +120,12 @@ def _roster(line: RosterLine, coverage: RosterCoverage) -> Check:
             reasons = tuple(s for s in ("outside", "unknown") if s in states)
             return Check(item_id, "roster", True, "blocked", line, (), reasons)
     progress = "done" if match.day or match.state in ("no_ref", "no_period") else "partial"
-    issues = tuple(_issue(item_id, "roster", code, _SHIFT_CAUSES.get(code, 7),
-                          match.related, order, match.advice)
-                   for order, code in enumerate(match.blockers))
-    return Check(item_id, "roster", True, progress, line, issues, match.blockers)
+    hits = {f.position for f in match.facts if f.ref == line.item.ref}
+    issues = []
+    for order, code in enumerate(match.blockers):
+        positions, advice = _shift_evidence(code, match, coverage, hits)
+        issues.append(_issue(item_id, "roster", code, _SHIFT_CAUSES.get(code, 7), positions, order, advice))
+    return Check(item_id, "roster", True, progress, line, tuple(issues), match.blockers)
 
 
 _DOCUMENT_CAUSES = {

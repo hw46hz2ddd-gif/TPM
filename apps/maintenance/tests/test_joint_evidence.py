@@ -383,3 +383,25 @@ class JointEvidenceTests(JointPlanFixture, TestCase):
                     days[2], shifts[1])
         for check, original in zip(checks, expected, strict=True):
             self.assertIs(check.native, original)
+
+    def test_shift_issues_cite_only_their_own_evidence(self):
+        src = self.plan_source(SHIFT)
+        roster = candidates()[B]
+        row = roster.rows[3]
+        incomplete = replace(row, start=None)
+        earlier = replace(row, start=at(10, 21), end=at(11, 1))
+        variants = (
+            ((row, replace(row, day=jan(11)), incomplete),
+             {"multiple": (1, 2), "day_conflict": (1, 2), "interference": (1, 2, 3)}),
+            ((row, replace(row, day=jan(11)), replace(row, day=None)),
+             {"multiple": (1, 2, 3), "day_conflict": (1, 2), "missing_day": (3,)}),
+            ((replace(row, evidence=None), earlier, incomplete),
+             {"overlap": (1, 2), "missing_evidence": (1,), "interference": (1, 3)}),
+        )
+        for rows, expected in variants:
+            with self.subTest(expected=expected):
+                _, shift = self.checks(src, roster=replace(roster, rows=rows))
+                self.assertEqual(shift.native.match.related, (1, 2, 3))
+                self.assertEqual({i.code: i.positions for i in shift.issues},
+                                 {code: ((B, positions),) for code, positions in expected.items()})
+                self.assertEqual(len({i.advice for i in shift.issues}), len(expected))
