@@ -89,7 +89,7 @@ git status -sb
 - Consumes: `prepare(candidate: Candidate) -> Prepared`、`prepare_roster(roster: Roster) -> PreparedRoster`、`prepare_documents(candidate: DocumentList) -> Prepared`、`prepare_signals(candidate: SignalList) -> Prepared`，分别来自四个 `*_input.py`。各 Prepared 用模块限定。
 - Produces: `joint_input.prepare_candidates(*, calendar: Candidate | None = None, roster: Roster | None = None, documents: DocumentList | None = None, signals: SignalList | None = None) -> Inputs`。`Inputs(calendar, roster, documents, signals)` 对应四个准备结果或 None。测试用 `tests/joint_fixtures.py` 的 `candidates() -> dict[str, object]` 每次新建四份第 7 节样本。
 
-- [ ] **Step 1 · 逐例写失败测试。** 用 SimpleTestCase。构造 `CAL-2027/V3`（9–12 日，工作、休息、工作、工作两条，均非调休）、`ROSTER-01/V5`（10–11 日，10 日 22 时至 11 日 06 时 A 班归开班日，其他班分段无缝补齐）、`DOC-01/V2`（甲公司 D/V3/12、完整只列 Y）、`SIG-01/V7`（A、M02、轴承温度、T1、高温报警、人工复位）。来源依次人事、生产、设备工程、自动化部门。两个时区均 Asia/Shanghai。
+- [x] **Step 1 · 逐例写失败测试。** 用 SimpleTestCase。构造 `CAL-2027/V3`（9–12 日，工作、休息、工作、工作两条，均非调休）、`ROSTER-01/V5`（10–11 日，10 日 22 时至 11 日 06 时 A 班归开班日，其他班分段无缝补齐）、`DOC-01/V2`（甲公司 D/V3/12、完整只列 Y）、`SIG-01/V7`（A、M02、轴承温度、T1、高温报警、人工复位）。来源依次人事、生产、设备工程、自动化部门。两个时区均 Asia/Shanghai。
 
 | 组 | 测试方法 | 输入及附加核对 | 核心断言 |
 |---|---|---|---|
@@ -98,10 +98,10 @@ git status -sb
 | J08 | `test_keep_member_provenance` | 跨表同行号、文件版和清单版不同、原引用与采集点不同，第二行第二个机型异常。保留各表原字段 | `assert (list_version,file_version,bad_member) == ("V2","V3",(2,2)) and raw_fields == supplied` |
 | X1 | `test_freeze_aliased_rows` | 同一厂家行放两次，固定后改原机型列表、清空原行集 | `assert [(x.position,x.models) for x in fixed.documents.rows] == [(1,("Y",)),(2,("Y",))]` |
 
-- [ ] **Step 2 · 确认红灯。** `p21_tests joint_input`。预期缺少 `prepare_candidates` 或类别、位置及副本断言失败。
-- [ ] **Step 3 · 最小实现。** 在 `joint_input.py` 按接口调用各准备器，严格以 `is not None` 判定。保留原安全复制诊断，不在此处执行 ORM、跨表校验或二次清洗。调用方在全部复制完毕前保持输入稳定。
-- [ ] **Step 4 · 回归。** `p21_tests joint_input`，本项及所列依赖全绿，零失败、零错误。
-- [ ] **Step 5 · 本地提交。** `p21_commit "Freeze optional plan candidate inputs before reading business evidence" joint_input.py tests/joint_fixtures.py tests/test_joint_input.py`。
+- [x] **Step 2 · 确认红灯。** `p21_tests joint_input`。预期缺少 `prepare_candidates` 或类别、位置及副本断言失败。
+- [x] **Step 3 · 最小实现。** 在 `joint_input.py` 按接口调用各准备器，严格以 `is not None` 判定。保留原安全复制诊断，不在此处执行 ORM、跨表校验或二次清洗。调用方在全部复制完毕前保持输入稳定。
+- [x] **Step 4 · 回归。** `p21_tests joint_input`，本项及所列依赖全绿，零失败、零错误。
+- [x] **Step 5 · 本地提交。** `p21_commit "Freeze optional plan candidate inputs before reading business evidence" joint_input.py tests/joint_fixtures.py tests/test_joint_input.py`。
 
 ### Task 2: 明细范围和实际需求
 
@@ -113,7 +113,7 @@ git status -sb
 - Consumes: `GapReport.current: Current`、`Current.rows`、`gaps`、`problems`、`replacements`、`reference`，见 [当前范围](../../../apps/maintenance/activation_current.py) 及 [缺口](../../../apps/maintenance/activation_items.py)。
 - Produces: `joint_scope.select_requirements(current: Current) -> Scope`。`Scope(rows, status, known, total, device, reference)` 的 rows 是 `Requirement(row: ReadinessRow, kinds: tuple[str,...], pending: bool, state: str, gaps: tuple[Gap,...])` 元组。known 为已知需求小计，total 为可证总数，均允许 None。`JointPlanFixture.device_a() -> None` 建第 2 稿并记录各明细主键。
 
-- [ ] **Step 1 · 逐例写失败测试。** 沿用 [SignalPlanFixture 的目录和发布方式](../../../apps/maintenance/tests/signal_plan_fixtures.py) 在 SimulationFixture 子类追加 M01（Weekly）、M02/M03/M04（Other 维护）、O01（Other 点检）。保留父类初始目录行。第 2 稿只选新增的五项，使用 `publish`、`save`、`applicable`、`maintain` 和 `inspect_save` 建立适用状态及配置，按设计第 7 节设置批次及时间，型号 X、制造商甲公司。M04 采用 `rule='runtime', unit='hours', threshold=500, baseline=0, sampled_at=at(9,10), source='表计'`。无稿用独立新设备，其他变体单独建合法稿。下表 external 按原 `Gap.kind` 逐项计数。
+- [x] **Step 1 · 逐例写失败测试。** 沿用 [SignalPlanFixture 的目录和发布方式](../../../apps/maintenance/tests/signal_plan_fixtures.py) 在 SimulationFixture 子类追加 M01（Weekly）、M02/M03/M04（Other 维护）、O01（Other 点检）。保留父类初始目录行。第 2 稿只选新增的五项，使用 `publish`、`save`、`applicable`、`maintain` 和 `inspect_save` 建立适用状态及配置，按设计第 7 节设置批次及时间，型号 X、制造商甲公司。M04 采用 `rule='runtime', unit='hours', threshold=500, baseline=0, sampled_at=at(9,10), source='表计'`。无稿用独立新设备，其他变体单独建合法稿。下表 external 按原 `Gap.kind` 逐项计数。
 
 | 组 | 测试方法 | 输入及附加核对 | 核心断言 |
 |---|---|---|---|
@@ -127,10 +127,10 @@ git status -sb
 | J16 | `test_unknown_branch` | 一项日历已知，另一项适用性未定或 Other 未选规则 | `assert (scope.known,scope.total,unknown.pending) == (1,None,True) and not unknown.kinds` |
 | J17 | `test_pending_manufacturer_base` | 仅厂家未选底层，文件相符。任务 8 核对整体 5 | `assert (req.kinds,req.pending,scope.known,scope.total) == ((W,),True,1,None)` |
 
-- [ ] **Step 2 · 确认红灯。** `p21_tests joint_scope`。预期失去待定厂家或每班被重复计数。先核第 2 稿实际正式数为 `(0,12,5)`。
-- [ ] **Step 3 · 最小实现。** 在 `joint_scope.py` 以 `row.item.plan_item_id` 关联当前可信外部码，calendar→D、schedule/overnight→B、document→W、signal→S。用 `judgment`、缺 `rule` 或 `underlying` 识别待定，依据实际证据判断未知部分能否新增需求。按第 3 节区分 `required, none, excluded, pending, unverified` 行状态，待选底层同时置 pending。范围状态用 `known, pending, partial, no_draft, damaged, reselect`，重选或无法建立范围时不生成匹配行。设备级 gap 单列，能证的零保留，未知不补零。
-- [ ] **Step 4 · 回归。** `p21_tests joint_scope activation_current`，本项及所列依赖全绿，零失败、零错误。
-- [ ] **Step 5 · 本地提交。** `p21_commit "Derive candidate requirements from trusted draft items and formal gaps" joint_scope.py tests/joint_plan_fixtures.py tests/test_joint_scope.py`。
+- [x] **Step 2 · 确认红灯。** `p21_tests joint_scope`。预期失去待定厂家或每班被重复计数。先核第 2 稿实际正式数为 `(0,12,5)`。
+- [x] **Step 3 · 最小实现。** 在 `joint_scope.py` 以 `row.item.plan_item_id` 关联当前可信外部码，calendar→D、schedule/overnight→B、document→W、signal→S。用 `judgment`、缺 `rule` 或 `underlying` 识别待定，依据实际证据判断未知部分能否新增需求。按第 3 节区分 `required, none, excluded, pending, unverified` 行状态，待选底层同时置 pending。范围状态用 `known, pending, partial, no_draft, damaged, reselect`，重选或无法建立范围时不生成匹配行。设备级 gap 单列，能证的零保留，未知不补零。
+- [x] **Step 4 · 回归。** `p21_tests joint_scope activation_current`，本项及所列依赖全绿，零失败、零错误。
+- [x] **Step 5 · 本地提交。** `p21_commit "Derive candidate requirements from trusted draft items and formal gaps" joint_scope.py tests/joint_plan_fixtures.py tests/test_joint_scope.py`。
 
 ### Task 3: 一次读取和四份原生报告
 
@@ -142,7 +142,7 @@ git status -sb
 - Consumes: 任务 1 的 Inputs，`read_plan_activation_gaps(asset_id: UUID) -> GapReport` 或 `consistent_document_source(asset_id: UUID) -> tuple[GapReport, Ledger]`。读取后的输入只传给 [日历](../../../apps/maintenance/calendar_report.py)、[班表](../../../apps/maintenance/roster_report.py)、[厂家](../../../apps/maintenance/document_report.py)、[信号](../../../apps/maintenance/signal_report.py) 构建器。
 - Produces: `joint_sources.read_sources(asset_id: UUID, inputs: Inputs) -> Sources`，`Sources(gaps: GapReport, ledger: Ledger | None)`。`joint_sources.build_sections(inputs: Inputs, src: Sources) -> Sections`，字段 calendar、roster、documents、signals 分别为 CalendarReport、RosterReport、DocumentReport、SignalReport 或 None。
 
-- [ ] **Step 1 · 逐例写失败测试。** 用 wraps 统计两个读取入口、四准备器、`calendar_report.summarize`、四构建器。读后构建全过程 `assertNumQueries(0)`。分别核对 J10 的维护与点检参考、以及以下变体。counts 依次为缺口入口、厂家入口次数。
+- [x] **Step 1 · 逐例写失败测试。** 用 wraps 统计两个读取入口、四准备器、`calendar_report.summarize`、四构建器。读后构建全过程 `assertNumQueries(0)`。分别核对 J10 的维护与点检参考、以及以下变体。counts 依次为缺口入口、厂家入口次数。
 
 | 组 | 测试方法 | 输入及附加核对 | 核心断言 |
 |---|---|---|---|
@@ -152,10 +152,10 @@ git status -sb
 | J20 | `test_roster_without_calendar` | 每班只交班表，保留 10 日归属，不生成日历 | `assert line.match.day == jan(10) and line.days.state == "not_provided" and sections.calendar is None` |
 | X2 | `test_bad_documents_without_draft` | 无稿提交空且坏表头的厂家清单，对照仅省略厂家 | `assert counts == (0,1) and absent_counts == (1,0) and src.gaps.current.gaps[0].code == "create_draft" and not header.valid` |
 
-- [ ] **Step 2 · 确认红灯。** `p21_tests joint_sources`。预期读取分流、重复查库或日历覆盖对象身份断言失败。
-- [ ] **Step 3 · 最小实现。** 在 `joint_sources.py` 实现两接口。无厂家只读 gaps，有厂家取一致 pair。按已交调用 `build_calendar_report(inputs.calendar, src.gaps)`，`build_roster_report(analyze_roster(inputs.roster), src.gaps, calendar.coverage if calendar is not None else None)`，`build_document_report(analyze_pages(inputs.documents), src.gaps, src.ledger)`，`build_signal_report(build_catalog(inputs.signals), src.gaps)`。检查传入的同一 gaps、coverage 的对象身份及每个已交构建器恰一次。
-- [ ] **Step 4 · 回归。** `p21_tests joint_input joint_scope joint_sources`，本项及所列依赖全绿，零失败、零错误。
-- [ ] **Step 5 · 本地提交。** `p21_commit "Share one consistent plan read and calendar coverage across candidate reports" joint_sources.py tests/test_joint_sources.py`。
+- [x] **Step 2 · 确认红灯。** `p21_tests joint_sources`。预期读取分流、重复查库或日历覆盖对象身份断言失败。
+- [x] **Step 3 · 最小实现。** 在 `joint_sources.py` 实现两接口。无厂家只读 gaps，有厂家取一致 pair。按已交调用 `build_calendar_report(inputs.calendar, src.gaps)`，`build_roster_report(analyze_roster(inputs.roster), src.gaps, calendar.coverage if calendar is not None else None)`，`build_document_report(analyze_pages(inputs.documents), src.gaps, src.ledger)`，`build_signal_report(build_catalog(inputs.signals), src.gaps)`。检查传入的同一 gaps、coverage 的对象身份及每个已交构建器恰一次。
+- [x] **Step 4 · 回归。** `p21_tests joint_input joint_scope joint_sources`，本项及所列依赖全绿，零失败、零错误。
+- [x] **Step 5 · 本地提交。** `p21_commit "Share one consistent plan read and calendar coverage across candidate reports" joint_sources.py tests/test_joint_sources.py`。
 
 ### Task 4: 提供、进度、结论三列独立
 
@@ -167,7 +167,7 @@ git status -sb
 - Consumes: `Scope.rows` 和 `Sections`。按 `TrialLine.item.gap`、`roster_report.Line.item.schedule`、`document_compare.Line.item.gap`、`SignalResult.item.gap` 的 item_id 对齐。保留各自完整对象，不解析提示文字。
 - Produces: `joint_evidence.collect_checks(scope: Scope, sections: Sections) -> tuple[Check,...]`。`Check(item_id, kind, provided, progress, native, issues, blockers)` 每个已知需求一条，未交为 `provided=False, progress="na", native=None`。progress 取 `na, done, partial, blocked`。`Issue(item_id, kinds, code, cause, target, positions, native_order, advice)` 的 cause 为 1–7，target 为日期、表对或 None。位置按类别保留，原值和成员位置回到 native。
 
-- [ ] **Step 1 · 逐例写失败测试。** 验证所有诊断、双方值、定位、问题依据和建议。`W` 的计划型号、台账型号及制造商分开核实，`S` 按任务归属逐字段判断。J44 的向量为 (已交, 进度, 首因或 None)，在任务 8 再测全部九项判例。
+- [x] **Step 1 · 逐例写失败测试。** 验证所有诊断、双方值、定位、问题依据和建议。`W` 的计划型号、台账型号及制造商分开核实，`S` 按任务归属逐字段判断。J44 的向量为 (已交, 进度, 首因或 None)，在任务 8 再测全部九项判例。
 
 | 组 | 测试方法 | 输入及附加核对 | 核心断言 |
 |---|---|---|---|
@@ -182,10 +182,10 @@ git status -sb
 | J36 | `test_technical_text_is_inert` | 原文、摘要、引用和备注含链接、条件及公式，原样保留且不改结构化比较 | `assert shown == original and actions == [] and decisions == control` |
 | J44 | `test_separate_supply_progress_and_result` | 空信号、坏表头、仅一侧型号、复位不同、计划缺复位、缺复位叠加坏表头 | `assert vectors == [(True,"done",6),(True,"blocked",None),(True,"partial",7),(True,"done",2),(True,"partial",7),(True,"blocked",None)]` |
 
-- [ ] **Step 2 · 确认红灯。** `p21_tests joint_evidence`。预期空清单被归成未交、失效证据被定性或唯一未标被误算冲突的断言失败。
-- [ ] **Step 3 · 最小实现。** 在 `joint_evidence.py` 按第 3.2、6.2、6.4 节从实际完成的动作取进度。检查阻断码后再按可信字段逐项映射。信号逐条按 Finding.rank 映射，必要时按结果 rank 补充无 finding 的事实。2→①、3/11→②、4→③、5→④、9/10→⑥、6/7/12→⑦，8 保留差异线索及定位事实，仅有相近记录而无目标时按缺对应依据⑥提示核实，不擅定设备接线，1 不拿表内信息定性，13 保留相符。厂家保留所有 findings，歧义不代选。只取可独立证实的原因，保留“其他型号冲突”等原有不影响目标的提示。日历和班表独立使用首期、引用、覆盖、匹配和归属事实。有效查找落空算完成，单纯表头、重确认或越界阻断不得报未找到。
-- [ ] **Step 4 · 回归。** `p21_tests joint_evidence document_compare signal_compare calendar_items`，本项及所列依赖全绿，零失败、零错误。
-- [ ] **Step 5 · 本地提交。** `p21_commit "Distinguish candidate supply and progress from specialist findings" joint_evidence.py tests/test_joint_evidence.py`。
+- [x] **Step 2 · 确认红灯。** `p21_tests joint_evidence`。预期空清单被归成未交、失效证据被定性或唯一未标被误算冲突的断言失败。
+- [x] **Step 3 · 最小实现。** 在 `joint_evidence.py` 按第 3.2、6.2、6.4 节从实际完成的动作取进度。检查阻断码后再按可信字段逐项映射。信号逐条按 Finding.rank 映射，必要时按结果 rank 补充无 finding 的事实。2→①、3/11→②、4→③、5→④、9/10→⑥、6/7/12→⑦，8 保留差异线索及定位事实，仅有相近记录而无目标时按缺对应依据⑥提示核实，不擅定设备接线，1 不拿表内信息定性，13 保留相符。厂家保留所有 findings，歧义不代选。只取可独立证实的原因，保留“其他型号冲突”等原有不影响目标的提示。日历和班表独立使用首期、引用、覆盖、匹配和归属事实。有效查找落空算完成，单纯表头、重确认或越界阻断不得报未找到。
+- [x] **Step 4 · 回归。** `p21_tests joint_evidence document_compare signal_compare calendar_items`，本项及所列依赖全绿，零失败、零错误。
+- [x] **Step 5 · 本地提交。** `p21_commit "Distinguish candidate supply and progress from specialist findings" joint_evidence.py tests/test_joint_evidence.py`。
 
 ### Task 5: 按可信证据分别核对交叉问题
 
@@ -197,7 +197,7 @@ git status -sb
 - Consumes: `Requirement` 和同一明细的 `tuple[Check,...]`，特别是 [班表匹配](../../../apps/maintenance/roster_report.py) 的 `match.facts`、`match.day`、[两日对照](../../../apps/maintenance/roster_calendar.py) 的 `days.natural, days.attributed, days.reasons`。
 - Produces: `joint_cross.compare_related(req: Requirement, checks: tuple[Check,...]) -> Cross`。`Cross(days, links, blockers, issues)` 保存原 Comparison 或 None、厂家与底层需求关联、交叉受阻原因、归回单类或属于组合的 Issue。交叉核对不增需求。
 
-- [ ] **Step 1 · 逐例写失败测试。** 只变一个证据，先核原专项，再核联合归类。日期取本地日，rests 为逐项 `rest_on_shift` 的日期，pair_count 只统计须两份资料才能认定的问题。
+- [x] **Step 1 · 逐例写失败测试。** 只变一个证据，先核原专项，再核联合归类。日期取本地日，rests 为逐项 `rest_on_shift` 的日期，pair_count 只统计须两份资料才能认定的问题。
 
 | 组 | 测试方法 | 输入及附加核对 | 核心断言 |
 |---|---|---|---|
@@ -211,10 +211,10 @@ git status -sb
 | J28 | `test_zone_conversion_and_bad_days` | 缺日、重复、矛盾、越界、跨区换日、夏令时回拨两偏移、不存在时刻和溢出。逐例核原偏移及阻断 | `assert states == ["missing","duplicate","conflict","outside"] and offsets[0] != offsets[1] and not invented_dates and not false_rests` |
 | X3 | `test_natural_rest_without_attribution` | 目标夜班在场但缺归属依据，11 日有效休息 | `assert rests == (jan(11),) and days.attributed is None and blockers` |
 
-- [ ] **Step 2 · 确认红灯。** `p21_tests joint_cross`。预期不可信时区被采信、自然日事实被抹去或同一天重复计数。
-- [ ] **Step 3 · 最小实现。** 在 `joint_cross.py` 实现 `compare_related`。先按第 4.1 节验证每个证据前提。只有两有效表且本项确需两类，时区名不同才单列一次。目标事实来自本项有效班次引用与首期事实，不从旁证代选。只有 `state == 'usable'` 且 `work is False` 和相应目标事实并存才报排班提示。仅归属日越界只留交叉阻断，期内缺日归 D。厂家与已知底层逐项链接，复核第 4.2–4.3 节所有组合，不由资料文字建立新关联。
-- [ ] **Step 4 · 回归。** `p21_tests joint_cross joint_evidence roster_calendar`，本项及所列依赖全绿，零失败、零错误。
-- [ ] **Step 5 · 本地提交。** `p21_commit "Check only supported calendar and shift facts for each draft item" joint_cross.py tests/test_joint_cross.py`。
+- [x] **Step 2 · 确认红灯。** `p21_tests joint_cross`。预期不可信时区被采信、自然日事实被抹去或同一天重复计数。
+- [x] **Step 3 · 最小实现。** 在 `joint_cross.py` 实现 `compare_related`。先按第 4.1 节验证每个证据前提。只有两有效表且本项确需两类，时区名不同才单列一次。目标事实来自本项有效班次引用与首期事实，不从旁证代选。只有 `state == 'usable'` 且 `work is False` 和相应目标事实并存才报排班提示。仅归属日越界只留交叉阻断，期内缺日归 D。厂家与已知底层逐项链接，复核第 4.2–4.3 节所有组合，不由资料文字建立新关联。
+- [x] **Step 4 · 回归。** `p21_tests joint_cross joint_evidence roster_calendar`，本项及所列依赖全绿，零失败、零错误。
+- [x] **Step 5 · 本地提交。** `p21_commit "Check only supported calendar and shift facts for each draft item" joint_cross.py tests/test_joint_cross.py`。
 
 ### Task 6: 一项一个主体及全部并存原因
 
@@ -226,7 +226,7 @@ git status -sb
 - Consumes: 任务 2 的 Scope，任务 4 的 Check 和 Issue，任务 5 的 `compare_related(req, checks) -> Cross`。
 - Produces: `joint_items.build_items(scope: Scope, checks: tuple[Check,...]) -> tuple[Item,...]`。`Item(item_id, requirement, checks, cross, rank, cause, issues, missing)` 通过 requirement 回溯原行、配置及正式待办，missing 为未交类别元组。rank 为第 6.2 节 1–5，无已知需求为 None。cause 只用于待澄清。
 
-- [ ] **Step 1 · 逐例写失败测试。** 逐项核对第 5.1 节六组信息、四类需求格（需核、已排除或不适用、待判断、无法核实各有依据）、各层索引原位置及建议。四个格按 ALL 顺序根据 requirement 和 checks 投影，另保留单独的待判断标记。以相同问题同类别多位置、一项同时多类问题分别验证。
+- [x] **Step 1 · 逐例写失败测试。** 逐项核对第 5.1 节六组信息、四类需求格（需核、已排除或不适用、待判断、无法核实各有依据）、各层索引原位置及建议。四个格按 ALL 顺序根据 requirement 和 checks 投影，另保留单独的待判断标记。以相同问题同类别多位置、一项同时多类问题分别验证。
 
 | 组 | 测试方法 | 输入及附加核对 | 核心断言 |
 |---|---|---|---|
@@ -236,10 +236,10 @@ git status -sb
 | J40 | `test_two_different_fields` | 同一项触发、复位均不同 | `assert codes == {"condition_difference","reset_difference"} and affected_ids == {M02}` |
 | X4 | `test_ties_follow_input_order` | 厂家与信号同为直接差异，两个信号位置原行号为 90、2，同一输入查两次 | `assert ordered_kinds == (W,S) and signal_positions == (1,2) and first == second` |
 
-- [ ] **Step 2 · 确认红灯。** `p21_tests joint_items`。预期主体或冲突重复，或某个并存原因被主因覆盖。
-- [ ] **Step 3 · 最小实现。** 在 `joint_items.py` 实现 `build_items`。按明细、单类、类型聚合，保留全部目标和位置。交叉另含组合与核对对象，未交按明细和类别。按稿内位置、主因 ①冲突 ②不适用或直接差异 ③身份或归属歧义 ④可能干扰 ⑤安排核实 ⑥缺对应依据 ⑦依据不足，再按日、班、厂、信、交叉及专项原顺位、输入位置排序。主分类依次待澄清、未交、有有效动作仍受阻、全阻断、未发现差异。仅有提示不升级。待定厂家只评价已知部分。
-- [ ] **Step 4 · 回归。** `p21_tests joint_items joint_cross joint_evidence`，本项及所列依赖全绿，零失败、零错误。
-- [ ] **Step 5 · 本地提交。** `p21_commit "Group findings by draft item and retain all supporting positions" joint_items.py tests/test_joint_items.py`。
+- [x] **Step 2 · 确认红灯。** `p21_tests joint_items`。预期主体或冲突重复，或某个并存原因被主因覆盖。
+- [x] **Step 3 · 最小实现。** 在 `joint_items.py` 实现 `build_items`。按明细、单类、类型聚合，保留全部目标和位置。交叉另含组合与核对对象，未交按明细和类别。按稿内位置、主因 ①冲突 ②不适用或直接差异 ③身份或归属歧义 ④可能干扰 ⑤安排核实 ⑥缺对应依据 ⑦依据不足，再按日、班、厂、信、交叉及专项原顺位、输入位置排序。主分类依次待澄清、未交、有有效动作仍受阻、全阻断、未发现差异。仅有提示不升级。待定厂家只评价已知部分。
+- [x] **Step 4 · 回归。** `p21_tests joint_items joint_cross joint_evidence`，本项及所列依赖全绿，零失败、零错误。
+- [x] **Step 5 · 本地提交。** `p21_commit "Group findings by draft item and retain all supporting positions" joint_items.py tests/test_joint_items.py`。
 
 ### Task 7: 专项质量、五层统计和影响索引
 
@@ -251,7 +251,7 @@ git status -sb
 - Consumes: `Scope`、`Sections`、`tuple[Item,...]` 与 `Current.counts`。质量从原覆盖、记录、组、声明、质量诊断取证，不能从单项差异反推。
 - Produces: `joint_summary.summarize_joint(scope: Scope, sections: Sections, items: tuple[Item,...], current: Current) -> Summary`。`Summary(quality, demand, detail, index, formal)` 对应五层。quality 含按 ALL 排序的 ranks、已交类别、问题及提示集合和原统计。demand 含 known、total、required_kinds、supplied、missing、done、partial、blocked。detail 含五类 counts 和单列范围。index 分列单类、交叉、未交、受影响主键及建议，formal 原样保留当前三数。
 
-- [ ] **Step 1 · 逐例写失败测试。** 每例断言提供数加未提供数为 4，已知小计可计时等于已交需求加未交需求，已交等于完成加部分加未具备。五类主数和等于有需求的不同明细数。分别用无来源表头、合法空表、任务规则冲突、日历重复日、无害信号重复和单条完整信号固定六档。另将冲突和追溯提示放在同类，断言 `assert problems.intersection(warnings) == {S}`，每个集合内仅计一次。
+- [x] **Step 1 · 逐例写失败测试。** 每例断言提供数加未提供数为 4，已知小计可计时等于已交需求加未交需求，已交等于完成加部分加未具备。五类主数和等于有需求的不同明细数。分别用无来源表头、合法空表、任务规则冲突、日历重复日、无害信号重复和单条完整信号固定六档。另将冲突和追溯提示放在同类，断言 `assert problems.intersection(warnings) == {S}`，每个集合内仅计一次。
 
 | 组 | 测试方法 | 输入及附加核对 | 核心断言 |
 |---|---|---|---|
@@ -261,10 +261,10 @@ git status -sb
 | J45 | `test_unrelated_quality_problems` | 其他设备、无关任务和未引用日期异常可排除，仅质量受影响。对照无法排扰及六档质量 | `assert unrelated_affected == 0 and interference_affected == 1 and ranks == (1,2,3,4,5,6)` |
 | J46 | `test_reconcile_device_a` | 组合 12，日历仅 12 日重复，补正索引逐项回溯。problems 为厂家、交叉、未交三项计数 | `assert (provided,known,supplied,missing,rows,required,counts,problems,affected_ids,formal) == (3,7,6,1,5,4,(2,1,0,0,1),(1,2,1),{M02,M03,O01},(0,12,5))` |
 
-- [ ] **Step 2 · 确认红灯。** `p21_tests joint_summary`。预期使用了已交类别总数作为需求分母，或错误累加索引。
-- [ ] **Step 3 · 最小实现。** 在 `joint_summary.py` 按第 5.2 节分别归集。质量未交 None，已交按表头无效、空、需核实、覆盖或完整性、仅提示、未发现异常的首个命中取 1–6。无害信号重复可仅提示，日历重复影响该日使用，未引用班表空档仅保留覆盖事实。每类收集动作只列一次并附全部受影响明细，受影响总数取主键并集。保留已知与未知边界及 device、reference，不累计待定标记。
-- [ ] **Step 4 · 回归。** `p21_tests joint_summary joint_items joint_scope`，本项及所列依赖全绿，零失败、零错误。
-- [ ] **Step 5 · 本地提交。** `p21_commit "Reconcile five independent summaries and candidate quality levels" joint_summary.py tests/test_joint_summary.py`。
+- [x] **Step 2 · 确认红灯。** `p21_tests joint_summary`。预期使用了已交类别总数作为需求分母，或错误累加索引。
+- [x] **Step 3 · 最小实现。** 在 `joint_summary.py` 按第 5.2 节分别归集。质量未交 None，已交按表头无效、空、需核实、覆盖或完整性、仅提示、未发现异常的首个命中取 1–6。无害信号重复可仅提示，日历重复影响该日使用，未引用班表空档仅保留覆盖事实。每类收集动作只列一次并附全部受影响明细，受影响总数取主键并集。保留已知与未知边界及 device、reference，不累计待定标记。
+- [x] **Step 4 · 回归。** `p21_tests joint_summary joint_items joint_scope`，本项及所列依赖全绿，零失败、零错误。
+- [x] **Step 5 · 本地提交。** `p21_commit "Reconcile five independent summaries and candidate quality levels" joint_summary.py tests/test_joint_summary.py`。
 
 ### Task 8: 整体标题与多异常保留
 
@@ -276,7 +276,7 @@ git status -sb
 - Consumes: `Sources` 和 `Sections`，顺序调用任务 2、4、6（含 5）、7。以原始 current.problems、replacements 及实际进度参与优先级，不用专项标题覆盖。
 - Produces: `joint_report.assemble(src: Sources, sections: Sections) -> JointReport`。`JointReport(gaps, scope, sections, items, summary, rank, title, notice)`。设备及历史来自 gaps，交叉从 items 逐项回溯。标题逐字对应第 6.1 节，notice 为全局固定限制语。
 
-- [ ] **Step 1 · 逐例写失败测试。** 每行除核心断言外都核对原专项、三层顺位和标题、未受影响事实、动作、索引及正式总数。`rank` 指整体，`item_rank` 指单项，质量按第 6.3 节。复用 J17、J21–22、J35、J43、J44，按第 6.4 节九行逐项断言 `assert pairs == [(1,6),(1,6),(4,9),(3,9),(4,9),(4,9),(3,9),(3,9),(1,6)]`，每对为单项及整体，后两项独立进度均 done。另对 J35 唯一未标相符断言 `assert (i.rank,i.cause,r.rank) == (1,7,6)`，原生信号仍为 12。
+- [x] **Step 1 · 逐例写失败测试。** 每行除核心断言外都核对原专项、三层顺位和标题、未受影响事实、动作、索引及正式总数。`rank` 指整体，`item_rank` 指单项，质量按第 6.3 节。复用 J17、J21–22、J35、J43、J44，按第 6.4 节九行逐项断言 `assert pairs == [(1,6),(1,6),(4,9),(3,9),(4,9),(4,9),(3,9),(3,9),(1,6)]`，每对为单项及整体，后两项独立进度均 done。另对 J35 唯一未标相符断言 `assert (i.rank,i.cause,r.rank) == (1,7,6)`，原生信号仍为 12。
 
 | 组 | 测试方法 | 输入及附加核对 | 核心断言 |
 |---|---|---|---|
@@ -295,10 +295,10 @@ git status -sb
 | P11 | `test_runtime_with_extra_bad_signals` | 纯运行量加无关异常信号 | `assert rank == 10 and signal_quality == 3 and (total,external) == (0,3)` |
 | P12 | `test_move_duplicate_to_target` | 唯一日历需求、未引用日重复，移到目标日后必须处理 | `assert (rank,item_rank,calendar_quality) == (11,5,4) and control.rank == 6 and control.items[0].rank == 1` |
 
-- [ ] **Step 2 · 确认红灯。** `p21_tests joint_report`。预期损坏与重选、未交与受阻、仅有质量问题的顺位断言失败。
-- [ ] **Step 3 · 最小实现。** 在 `joint_report.py` 实现 `assemble`。依次判断无法核实（含损坏且重选）、重选、无稿、局部损坏、待判断、明细待澄清、所需全未交、部分未交、已交受阻、已知无需求、全部完成无差异。仅对可匹配范围生成 items，保留原稿参考、可信排除行及独立诊断。质量和正式限制始终显示。
-- [ ] **Step 4 · 回归。** `p21_tests joint_report joint_summary joint_items joint_cross joint_evidence`，本项及所列依赖全绿，零失败、零错误。
-- [ ] **Step 5 · 本地提交。** `p21_commit "Rank joint preflight outcomes without masking concurrent findings" joint_report.py tests/test_joint_report.py`。
+- [x] **Step 2 · 确认红灯。** `p21_tests joint_report`。预期损坏与重选、未交与受阻、仅有质量问题的顺位断言失败。
+- [x] **Step 3 · 最小实现。** 在 `joint_report.py` 实现 `assemble`。依次判断无法核实（含损坏且重选）、重选、无稿、局部损坏、待判断、明细待澄清、所需全未交、部分未交、已交受阻、已知无需求、全部完成无差异。仅对可匹配范围生成 items，保留原稿参考、可信排除行及独立诊断。质量和正式限制始终显示。
+- [x] **Step 4 · 回归。** `p21_tests joint_report joint_summary joint_items joint_cross joint_evidence`，本项及所列依赖全绿，零失败、零错误。
+- [x] **Step 5 · 本地提交。** `p21_commit "Rank joint preflight outcomes without masking concurrent findings" joint_report.py tests/test_joint_report.py`。
 
 ### Task 9: 联合入口、历史和现有接口等价性
 
@@ -310,7 +310,7 @@ git status -sb
 - Consumes: 任务 1、3、8 的 `prepare_candidates`、`read_sources`、`build_sections`、`assemble`，比较对象为正式入口和四个既有 `preflight_plan_*`，在同候选及同一业务证据下分别调用。
 - Produces: `asset_plan_candidates.preflight_plan_candidates(asset_id: UUID, *, calendar: Candidate | None = None, roster: Roster | None = None, documents: DocumentList | None = None, signals: SignalList | None = None) -> JointReport`。下文 read 指此函数。
 
-- [ ] **Step 1 · 逐例写失败测试。** 用 `prepare_plan_review`、`submit_plan_review`、`decide_plan_review` 构造各轮状态，解锁后变更显式传有效 `expected_round`，借用 `test_activation_baseline` 和 `test_simulation_chain` 的诊断样本。复测任务 1、3 的顺序、调用次数和 J04 零业务 SQL。读 [冻结样本](../../../apps/maintenance/tests/signal_plan_fixtures.py) `legacy_signal_payload()`，原摘要 `f2b7162e3428a6163cfb4b58d7d44530dde3600e58308b09ae92cff489cb454f`。R04 按设计 01–16 输入顺序无、日、班、厂、信、日班、日厂、日信、班厂、班信、厂信、日班厂、日班信、日厂信、班厂信、全。固定期望 `expected = [(0,7,4),(3,4,3),(2,5,4),(1,6,4),(1,6,3),(5,2,2),(4,3,3),(4,3,2),(3,4,4),(3,4,3),(2,5,3),(6,1,1),(6,1,1),(5,2,2),(4,3,3),(7,0,0)]`，每组为已交需求、未交需求、缺资料明细。逐行检查已交类别及专项、是否走厂家路径、仅两日期资料均交且前提成立才对照。
+- [x] **Step 1 · 逐例写失败测试。** 用 `prepare_plan_review`、`submit_plan_review`、`decide_plan_review` 构造各轮状态，解锁后变更显式传有效 `expected_round`，借用 `test_activation_baseline` 和 `test_simulation_chain` 的诊断样本。复测任务 1、3 的顺序、调用次数和 J04 零业务 SQL。读 [冻结样本](../../../apps/maintenance/tests/signal_plan_fixtures.py) `legacy_signal_payload()`，原摘要 `f2b7162e3428a6163cfb4b58d7d44530dde3600e58308b09ae92cff489cb454f`。R04 按设计 01–16 输入顺序无、日、班、厂、信、日班、日厂、日信、班厂、班信、厂信、日班厂、日班信、日厂信、班厂信、全。固定期望 `expected = [(0,7,4),(3,4,3),(2,5,4),(1,6,4),(1,6,3),(5,2,2),(4,3,3),(4,3,2),(3,4,4),(3,4,3),(2,5,3),(6,1,1),(6,1,1),(5,2,2),(4,3,3),(7,0,0)]`，每组为已交需求、未交需求、缺资料明细。逐行检查已交类别及专项、是否走厂家路径、仅两日期资料均交且前提成立才对照。
 
 | 组 | 测试方法 | 输入及附加核对 | 核心断言 |
 |---|---|---|---|
@@ -324,10 +324,10 @@ git status -sb
 | R04 | `test_all_sixteen_combinations` | 按固定表逐行核对，含组合 12 的三项受影响、两个排班提示 | `assert observed == expected and all(x == (0,12,5) for x in formal) and all(route_and_days)` |
 | R07 | `test_legacy_interfaces` | 五个旧入口调用方式、结果类型、原生统计、错误及事务和格式 1。覆盖类型、设备、两次变化、数据库错误 | `assert contracts == originals and change_codes == ("activation_gaps_changed","documents_changed") and propagated is injected` |
 
-- [ ] **Step 2 · 确认红灯。** `p21_tests asset_plan_candidates`。预期公开入口缺失或联合与原入口的完整结果不同，确认合成记录和原版摘要先独立通过。
-- [ ] **Step 3 · 最小实现。** 在 `asset_plan_candidates.py` 按接口顺序只编排四步，不捕获并改写旧错误。当前和历史分别来自同次 gaps，保留 simulation、comparison、formal、scope。只读行为及两次变化在任务 10–12 用真实事务复核。
-- [ ] **Step 4 · 回归。** `p21_tests asset_plan_candidates asset_plan_calendar asset_plan_roster asset_plan_documents asset_plan_signals activation_service simulation_snapshot`，本项及所列依赖全绿，零失败、零错误。
-- [ ] **Step 5 · 本地提交。** `p21_commit "Expose an immutable joint candidate preflight for the latest asset draft" asset_plan_candidates.py tests/test_asset_plan_candidates.py`。
+- [x] **Step 2 · 确认红灯。** `p21_tests asset_plan_candidates`。预期公开入口缺失或联合与原入口的完整结果不同，确认合成记录和原版摘要先独立通过。
+- [x] **Step 3 · 最小实现。** 在 `asset_plan_candidates.py` 按接口顺序只编排四步，不捕获并改写旧错误。当前和历史分别来自同次 gaps，保留 simulation、comparison、formal、scope。只读行为及两次变化在任务 10–12 用真实事务复核。
+- [x] **Step 4 · 回归。** `p21_tests asset_plan_candidates asset_plan_calendar asset_plan_roster asset_plan_documents asset_plan_signals activation_service simulation_snapshot`，本项及所列依赖全绿，零失败、零错误。
+- [x] **Step 5 · 本地提交。** `p21_commit "Expose an immutable joint candidate preflight for the latest asset draft" asset_plan_candidates.py tests/test_asset_plan_candidates.py`。
 
 ### Task 10: 业务只读与调用方事务所有权
 
@@ -338,7 +338,7 @@ git status -sb
 - Consumes: 任务 9 的 read，[ReadOnly](../../../apps/maintenance/tests/test_activation_service.py)、[settings()](../../../apps/maintenance/tests/test_document_transactions.py)、`connection.execute_wrapper` 和 `transaction_mode(mode)`。先完成下文私有库启动及冒烟。
 - Produces: `tests/test_joint_transactions.py` 的 `JointTransactions(JointPlanFixture, TransactionTestCase)`，`observe(self, call: Callable[[], JointReport]) -> tuple[JointReport, tuple[str,...]]` 返回报告与业务 SQL，设置、锁、事务标识和副作用在调用边界断言。无新增产品接口。
 
-- [ ] **Step 1 · 写观测断言和回归用例。** 在两库按 standalone、outer、manual，零资料、单类、全交，以及两路各覆盖成功和受控失败。只统计被测调用。另对真正 DatabaseError 验证原异常向上传递，失败连接遵循数据库事务语义。
+- [x] **Step 1 · 写观测断言和回归用例。** 在两库按 standalone、outer、manual，零资料、单类、全交，以及两路各覆盖成功和受控失败。只统计被测调用。另对真正 DatabaseError 验证原异常向上传递，失败连接遵循数据库事务语义。
 
 | 组 | 测试方法 | 输入及附加核对 | 核心断言 |
 |---|---|---|---|
@@ -349,10 +349,10 @@ git status -sb
 | R06 | `test_no_lazy_or_mutable_results` | 递归遍历、deepcopy、尝试改字段、修改原列表及嵌套值后重查 | `assert queries == 0 and not mutable_or_orm and not tokens and old == saved and new != old` |
 | X5 | `test_outer_transaction_survives_not_found` | 两路对未知 UUID 报错后读取外层未提交值，退出时分别决定提交或撤销 | `assert exc.code == "asset_not_found" and visible == own_name and after == before and usable` |
 
-- [ ] **Step 2 · 验证观测能力。** `p21_tests joint_transactions`。先使观测器面对一条已知合成 SELECT、一次测试内副作用探针及不等计数，确认能检出。若漏检先修观察，不能以空捕获证明只读。
-- [ ] **Step 3 · 验证真实调用。** 在 `tests/test_joint_transactions.py` 按表实现真实观察。SQLite 每次业务 SELECT 后看底层 `in_transaction`，监控中途事务切换。PostgreSQL 观察 transaction_timestamp、设置和 SQL，独立调用内部为 `(False,'repeatable read','on')`。禁止写 SQL 和业务行锁，外层设置前后一致。比较 SQL 时按路径与实际尝试次数分组。
-- [ ] **Step 4 · 回归。** `p21_tests joint_transactions && p21_pg_tests joint_transactions`，两库三种模式全通过，无未解释跳过。
-- [ ] **Step 5 · 本地提交。** `p21_commit "Verify joint preflight transaction ownership and absence of side effects" tests/test_joint_transactions.py`。
+- [x] **Step 2 · 验证观测能力。** `p21_tests joint_transactions`。先使观测器面对一条已知合成 SELECT、一次测试内副作用探针及不等计数，确认能检出。若漏检先修观察，不能以空捕获证明只读。
+- [x] **Step 3 · 验证真实调用。** 在 `tests/test_joint_transactions.py` 按表实现真实观察。SQLite 每次业务 SELECT 后看底层 `in_transaction`，监控中途事务切换。PostgreSQL 观察 transaction_timestamp、设置和 SQL，独立调用内部为 `(False,'repeatable read','on')`。禁止写 SQL 和业务行锁，外层设置前后一致。比较 SQL 时按路径与实际尝试次数分组。
+- [x] **Step 4 · 回归。** `p21_tests joint_transactions && p21_pg_tests joint_transactions`，两库三种模式全通过，无未解释跳过。
+- [x] **Step 5 · 本地提交。** `p21_commit "Verify joint preflight transaction ownership and absence of side effects" tests/test_joint_transactions.py`。
 
 ### Task 11: 单次真实交错提交
 
@@ -364,7 +364,7 @@ git status -sb
 - Consumes: `JointPlanFixture`、任务 9 入口、[独立提交](../../../apps/maintenance/tests/test_document_races.py) 的 `independent_commits()` 和 `transaction_mode(mode)`、[interleave(read, write, needle)](../../../apps/maintenance/tests/test_simulation_read_races.py)、[信号观测样例](../../../apps/maintenance/tests/signal_race_fixtures.py)。
 - Produces: `tests/joint_race_fixtures.py` 定义继承 `JointPlanFixture` 的 `JointRaceFixture`，提供 `JointRaceFixture.observe(self, *, inputs: dict[str, object], writes: tuple[Callable[[], None],...], schedule: str) -> Trace`。`Trace(before, during, fresh, attempts, points, ledgers, commits, error, queries)` 保存独立前后对照、期间报告或 None、读方各轮实际 facts/baseline、观察点、台账、已提交 PID、异常及 SQL。模式取 `self.mode`。
 
-- [ ] **Step 1 · 写观测断言和回归用例。** 写方沿用 `test_signal_races` 中的变更服务及版本前置条件，用实际读到的批号、复核号和末轮号。每个编号继承出 standalone、outer、manual 三组 TransactionTestCase。C01–12 和 C16 含厂及无厂各跑，C10–12 加零资料，C13–15 含厂，C15 加无厂编号对照。每种变体独立建稿并清理连接，按 C03、C07、C08、C11 分开提交各变体。每次比较整个报告 `assert during == (before if standalone else fresh)`，`assert len(attempts) == (1 if standalone else 2)`，写方已提交且 PID 不同，`before != fresh`，核对对应原始证据。表内变化均指 fresh 相对 before。
+- [x] **Step 1 · 写观测断言和回归用例。** 写方沿用 `test_signal_races` 中的变更服务及版本前置条件，用实际读到的批号、复核号和末轮号。每个编号继承出 standalone、outer、manual 三组 TransactionTestCase。C01–12 和 C16 含厂及无厂各跑，C10–12 加零资料，C13–15 含厂，C15 加无厂编号对照。每种变体独立建稿并清理连接，按 C03、C07、C08、C11 分开提交各变体。每次比较整个报告 `assert during == (before if standalone else fresh)`，`assert len(attempts) == (1 if standalone else 2)`，写方已提交且 PID 不同，`before != fresh`，核对对应原始证据。表内变化均指 fresh 相对 before。
 
 | 组 | 测试方法 | 输入及附加核对 | 核心断言 |
 |---|---|---|---|
@@ -385,10 +385,10 @@ git status -sb
 | C15 | `test_code_and_model_atomically` | 一次事务改编号和型号，两侧来自同一组；无厂只核编号 | `assert observed_pair == (("A-01","Y") if with_ledger else ("A-01",None)) and signal_keys == {"a-01"}` |
 | C16 | `test_both_batches_atomically` | 同次合法改维护及点检，核两批原值、交叉、需求及正式统计 | `assert batches == (m+1,o+1) and summary == independent_summary and cross == expected_cross` |
 
-- [ ] **Step 2 · 验证观测能力。** `p21_pg_tests joint_races`。在 PostgreSQL 以 `schedule='once'` 验证非空记录、一次 on_commit、不同连接、确定性落点和超时均生效，断开交错时计数断言必须能失败。
-- [ ] **Step 3 · 验证真实调用。** 在上述两个测试文件实现观测。独立调用在读取资产的 SELECT 已执行后释放写方，保持完整旧快照，下次新调用见新值。outer/manual 用 READ COMMITTED，在读方第一次 `activation_consistency._read_once` 入口释放写方（已读前点及适用的首份台账）。以线程过滤的 wraps 记录实际读取，不能替换返回值。写方 `transaction.atomic()`，有界等待，finally 关闭连接。逐轮核对正式报告及共享 UUID、编号、名称，同步检查第 8.2 节全部坐标、计数、末记录及快照内容。SQLite 只作显式跳过。
-- [ ] **Step 4 · 回归。** `p21_pg_tests joint_races && p21_tests joint_races`，PostgreSQL 至少 48 个基本组合并完成各路径和变体，SQLite 仅跳过真实 PostgreSQL 交错。
-- [ ] **Step 5 · 本地提交。** `p21_commit "Exercise joint candidate preflight during committed changes in three transaction modes" tests/joint_race_fixtures.py tests/test_joint_races.py`。
+- [x] **Step 2 · 验证观测能力。** `p21_pg_tests joint_races`。在 PostgreSQL 以 `schedule='once'` 验证非空记录、一次 on_commit、不同连接、确定性落点和超时均生效，断开交错时计数断言必须能失败。
+- [x] **Step 3 · 验证真实调用。** 在上述两个测试文件实现观测。独立调用在读取资产的 SELECT 已执行后释放写方，保持完整旧快照，下次新调用见新值。outer/manual 用 READ COMMITTED，在读方第一次 `activation_consistency._read_once` 入口释放写方（已读前点及适用的首份台账）。以线程过滤的 wraps 记录实际读取，不能替换返回值。写方 `transaction.atomic()`，有界等待，finally 关闭连接。逐轮核对正式报告及共享 UUID、编号、名称，同步检查第 8.2 节全部坐标、计数、末记录及快照内容。SQLite 只作显式跳过。
+- [x] **Step 4 · 回归。** `p21_pg_tests joint_races && p21_tests joint_races`，PostgreSQL 至少 48 个基本组合并完成各路径和变体，SQLite 仅跳过真实 PostgreSQL 交错。
+- [x] **Step 5 · 本地提交。** `p21_commit "Exercise joint candidate preflight during committed changes in three transaction modes" tests/joint_race_fixtures.py tests/test_joint_races.py`。
 
 ### Task 12: 真实中间值、整份重读与候选隔离
 
@@ -400,7 +400,7 @@ git status -sb
 - Consumes: 任务 11 的 `JointRaceFixture.observe` 和 Trace，使用 [台账中间值测试](../../../apps/maintenance/tests/test_document_races.py) 及 [信号证据测试](../../../apps/maintenance/tests/test_signal_evidence.py) 的观察方式。
 - Produces: `tests/test_joint_retries.py` 定义 `JointRetries(JointRaceFixture, TransactionTestCase)`。扩充 `tests/joint_race_fixtures.py` 的 schedule 支持 `twice, asset_aba, ledger_aba, mutate, stable`。实际尝试以读方 `_read_once` 调用计，额外 `_read_facts` 补证单记。
 
-- [ ] **Step 1 · 写观测断言和回归用例。** outer/manual 各在 READ COMMITTED 验证两轮，适用时同时验证两路。除明确写出独立分支的断言，下表重读期望只用于 outer/manual。独立快照另核 F3–F8 及 F12，快照建立后写入时 `assert tries == 1 and during == before`，新调用核对最后已提交状态及当次候选。F9/F10 另用两库均发现的 TransactionTestCase，不受 PostgreSQL 跳过装饰影响。`tries` 表示尝试数，`expected_code` 无厂为 `activation_gaps_changed`，含厂为 `documents_changed`。报错还要核原刷新提示及空结果。
+- [x] **Step 1 · 写观测断言和回归用例。** outer/manual 各在 READ COMMITTED 验证两轮，适用时同时验证两路。除明确写出独立分支的断言，下表重读期望只用于 outer/manual。独立快照另核 F3–F8 及 F12，快照建立后写入时 `assert tries == 1 and during == before`，新调用核对最后已提交状态及当次候选。F9/F10 另用两库均发现的 TransactionTestCase，不受 PostgreSQL 跳过装饰影响。`tries` 表示尝试数，`expected_code` 无厂为 `activation_gaps_changed`，含厂为 `documents_changed`。报错还要核原刷新提示及空结果。
 
 | 组 | 测试方法 | 输入及附加核对 | 核心断言 |
 |---|---|---|---|
@@ -417,10 +417,10 @@ git status -sb
 | F11 | `test_one_retry_for_all_sections` | 两路首轮不稳次轮稳定，按 R05 再比小大输入。对照两轮变化 | `assert tries == 2 and during == fresh and small_sql == large_sql and failure_codes == ("activation_gaps_changed","documents_changed")` |
 | F12 | `test_calendar_and_roster_frozen_together` | 首次读取后改原日历和班表，触发计划变化，核自然日、归属日与班次及分析次数 | `assert (calendar_prepares,roster_prepares,summaries) == (1,1,1) and same_coverage and during == frozen_control` |
 
-- [ ] **Step 2 · 验证观测能力。** `p21_pg_tests joint_retries`。核对真实提交 PID、各轮事件及读取结果。计划观察点、实际中值或重读没有命中预设时，先修测试时序，不放宽断言。
-- [ ] **Step 3 · 验证真实调用。** 在两测试文件实现各落点。twice 分别在两次前点之后、实际读取前写入。asset_aba 在第一次实际读前改号、读后恢复。ledger_aba 在首轮第 1 次台账读取后改、实际第 2 次取值后恢复，第 3 次确认。mutate 在候选固定后、首轮实际读后修改原输入并提交变更，使后点失配。stable 不写。无厂允许提前作废，含厂逐轮校验三次台账。F4、F5 仅修改对应列保持原时间戳，另只更新时间戳作对照。稳定重读只构建一套专项，失败不构建，禁止第三轮。独立调用仍以快照可见性为准，未观察到的中间变化不要求重试。
-- [ ] **Step 4 · 回归。** `p21_pg_tests joint_retries joint_races joint_transactions && p21_tests joint_retries joint_transactions`，受控重读和真实交错在 PostgreSQL 全绿，SQLite 跳过仅限确需 PostgreSQL 的用例，稳定及旧报告断言两库通过。
-- [ ] **Step 5 · 本地提交。** `p21_commit "Verify bounded retries and immutable inputs across observed changes" tests/joint_race_fixtures.py tests/test_joint_retries.py`。
+- [x] **Step 2 · 验证观测能力。** `p21_pg_tests joint_retries`。核对真实提交 PID、各轮事件及读取结果。计划观察点、实际中值或重读没有命中预设时，先修测试时序，不放宽断言。
+- [x] **Step 3 · 验证真实调用。** 在两测试文件实现各落点。twice 分别在两次前点之后、实际读取前写入。asset_aba 在第一次实际读前改号、读后恢复。ledger_aba 在首轮第 1 次台账读取后改、实际第 2 次取值后恢复，第 3 次确认。mutate 在候选固定后、首轮实际读后修改原输入并提交变更，使后点失配。stable 不写。无厂允许提前作废，含厂逐轮校验三次台账。F4、F5 仅修改对应列保持原时间戳，另只更新时间戳作对照。稳定重读只构建一套专项，失败不构建，禁止第三轮。独立调用仍以快照可见性为准，未观察到的中间变化不要求重试。
+- [x] **Step 4 · 回归。** `p21_pg_tests joint_retries joint_races joint_transactions && p21_tests joint_retries joint_transactions`，受控重读和真实交错在 PostgreSQL 全绿，SQLite 跳过仅限确需 PostgreSQL 的用例，稳定及旧报告断言两库通过。
+- [x] **Step 5 · 本地提交。** `p21_commit "Verify bounded retries and immutable inputs across observed changes" tests/joint_race_fixtures.py tests/test_joint_retries.py`。
 
 ## 任务 10–12 和最终验收使用的 PostgreSQL 16
 
@@ -470,8 +470,8 @@ p21_tests "${P21_MODULES[@]}" && p21_pg_tests "${P21_MODULES[@]}"
 
 ## R08 · 全分支审查与同提交双库验收
 
-- [ ] 对照 `git diff --stat f54f12a HEAD` 做整分支独立审查，逐条复核设计第 12 节五项细则及所有变体。修复后重跑受影响任务。审查通过、工作树干净，记录待验收 SHA。按停机段关闭专项实例，再在新私有实例执行启动及冒烟。
-- [ ] 执行下列一次性检查。两库使用同一 SHA 和合成数据，要求项目自检 PASS、差异干净、两次系统检查 0 问题、两次迁移检查 No changes detected、两套全量均 OK。检查前后 SHA 和工作树不变。任一非零退出须保留日志并报告，不能用最后一条成功覆盖先前失败。
+- [x] 对照 `git diff --stat f54f12a HEAD` 做整分支独立审查，逐条复核设计第 12 节五项细则及所有变体。修复后重跑受影响任务。审查通过、工作树干净，记录待验收 SHA。按停机段关闭专项实例，再在新私有实例执行启动及冒烟。
+- [x] 执行下列一次性检查。两库使用同一 SHA 和合成数据，要求项目自检 PASS、差异干净、两次系统检查 0 问题、两次迁移检查 No changes detected、两套全量均 OK。检查前后 SHA 和工作树不变。任一非零退出须保留日志并报告，不能用最后一条成功覆盖先前失败。
 
 ```sh
 test -z "$(git status --porcelain)" && git rev-parse HEAD &&
@@ -483,7 +483,7 @@ p21_pg check && p21_pg makemigrations --check --dry-run &&
 p21_pg_tests > "$P21_DIR/postgresql.log" 2>&1
 ```
 
-- [ ] 逐个核对三份 `-v 2` 日志。下行 `test_full_suite_manifest` 是验收时对日志执行的核对，独立于 Django 发现集。baseline 取任务 1 前保存的完整名称，sqlite、pg 为两库完整名称集合，skip 集合另存每条理由。race_names 为展开三种模式后 16 个 C 组在 PostgreSQL 的完整方法名集合，变体另行核对。按方法、类和模块还原全名，核对无重复、发现数等于实际执行数（含跳过），每库通过数加跳过数等于总数，未覆盖变体单列。与 [上一阶段实测记录](../../../STATUS.md#verification) 比较已有测试及 PostgreSQL 唯一 SQLite 专用跳过，逐个解释新增与任何变化。
+- [x] 逐个核对三份 `-v 2` 日志。下行 `test_full_suite_manifest` 是验收时对日志执行的核对，独立于 Django 发现集。baseline 取任务 1 前保存的完整名称，sqlite、pg 为两库完整名称集合，skip 集合另存每条理由。race_names 为展开三种模式后 16 个 C 组在 PostgreSQL 的完整方法名集合，变体另行核对。按方法、类和模块还原全名，核对无重复、发现数等于实际执行数（含跳过），每库通过数加跳过数等于总数，未覆盖变体单列。与 [上一阶段实测记录](../../../STATUS.md#verification) 比较已有测试及 PostgreSQL 唯一 SQLite 专用跳过，逐个解释新增与任何变化。
 
 | 组 | 验收检查 | 比较范围 | 核心断言 |
 |---|---|---|---|
@@ -499,6 +499,62 @@ test "$(sed -n '2p' "$P21_DIR/data/postmaster.pid")" = "$P21_DIR/data" &&
 test ! -f "$P21_DIR/data/postmaster.pid" && test ! -S "$P21_DIR/.s.PGSQL.55621"
 ```
 
-- [ ] 在获准实施后将审查结果、实际 SHA、命令、两库数量/耗时/退出码、跳过原因、未覆盖范围、停机记录及 100 组实测索引写回本计划、[STATUS.md](../../../STATUS.md) 和 [Task 12 待办](2026-11-30-equipment-maintenance-backlog.md)。只把已验证的步骤改为完成。执行 `./scripts/codex-check && git diff --check`，通过后用 `git add -- STATUS.md docs/superpowers/plans/2026-11-30-equipment-maintenance-backlog.md docs/superpowers/plans/2026-12-22-joint-plan-candidate-preflight.md` 和 `git diff --cached --check && git commit -m "Record phase twenty-one joint preflight acceptance" -- STATUS.md docs/superpowers/plans/2026-11-30-equipment-maintenance-backlog.md docs/superpowers/plans/2026-12-22-joint-plan-candidate-preflight.md` 本地提交上述三份文档，区分实际验收 SHA 与其后的记录提交。停在合并前验收审定。
+- [x] 在获准实施后将审查结果、实际 SHA、命令、两库数量/耗时/退出码、跳过原因、未覆盖范围、停机记录及 100 组实测索引写回本计划、[STATUS.md](../../../STATUS.md) 和 [Task 12 待办](2026-11-30-equipment-maintenance-backlog.md)。只把已验证的步骤改为完成。执行 `./scripts/codex-check && git diff --check`，通过后用 `git add -- STATUS.md docs/superpowers/plans/2026-11-30-equipment-maintenance-backlog.md docs/superpowers/plans/2026-12-22-joint-plan-candidate-preflight.md` 和 `git diff --cached --check && git commit -m "Record phase twenty-one joint preflight acceptance" -- STATUS.md docs/superpowers/plans/2026-11-30-equipment-maintenance-backlog.md docs/superpowers/plans/2026-12-22-joint-plan-candidate-preflight.md` 本地提交上述三份文档，区分实际验收 SHA 与其后的记录提交。停在合并前验收审定。
 
-**批准边界。** 这份计划将 J01–J52、P01–P12、C01–C16、F1–F12 和 R01–R08 映射为 100 个主验收组。X1–X5 为额外防回归检查，不改变业务组数。计划审批后才进入实施，最终按实际发现集报告方法数和变体数。
+**批准边界。** 这份计划将 J01–J52、P01–P12、C01–C16、F1–F12 和 R01–R08 映射为 100 个主验收组。X1–X5 为额外防回归检查，不改变业务组数。实施、独立审查和双库验收结果见下文。
+
+## 场景实测索引
+
+2026-12-22（纽约），本地分支 `codex/task12-phase-twenty-one`。从 `8035eaa` 开始，设计 `f54f12a`、计划 `bb9664d` 及审批记录 `03e2413`、`d7f0d59` 均在本分支。双库全量验收使用干净提交 `57611efbd5926ba706130ef290a22450740b03f4`。其后仅提交验收文档，等用户审定。未推送、未建 PR、未合并。
+
+[联合只读入口](../../../apps/maintenance/asset_plan_candidates.py) 接受设备 UUID 和 0～4 类资料。调用方在复制完成前须保持输入稳定。是否提交厂家清单决定读取路径，有效空清单和坏表头均走含台账路径。四个专项共用同一份正式报告，班表复用日历覆盖。与计划提交相比，新增 9 个产品模块、12 个测试模块及 3 个测试辅助文件。既有入口、历史快照、表结构和依赖均未改动。
+
+### 逐项审查和实测结果
+
+12 项均按顺序完成实施和独立审查，任务 4 经修复后复审通过。表内各编号对应上文同号测试，链接指向实际测试文件。C、F 组乘数含独立命名的变体和不同事务模式，省略乘数表示 1 项。各模块测试数包含补充回归，`subTest` 不另计。R08 单列在表后。
+
+| 任务 | 测试模块 | 已核对的场景 | SQLite 通过 | SQLite 跳过 | PostgreSQL 通过 | 本地提交 |
+|---|---|---|---:|---:|---:|---|
+| 1 | [四类输入只固定一次](../../../apps/maintenance/tests/test_joint_input.py) | J04、J07、J08、X1 | 4 | 0 | 4 | `25021f1` |
+| 2 | [明细范围和实际需求](../../../apps/maintenance/tests/test_joint_scope.py) | J09、J10、J11、J12、J13、J14、J15、J16、J17 | 18 | 0 | 18 | `2c76cbf` |
+| 3 | [一次读取和四份原生报告](../../../apps/maintenance/tests/test_joint_sources.py) | J05、J06、J19、J20、X2 | 6 | 0 | 6 | `04179e8` |
+| 4 | [提供、进度、结论三列独立](../../../apps/maintenance/tests/test_joint_evidence.py) | J18、J29、J30、J31、J32、J33、J34、J35、J36、J44 | 19 | 0 | 19 | `9f2ef8e`、`6b13a1a` |
+| 5 | [按可信证据分别核对交叉问题](../../../apps/maintenance/tests/test_joint_cross.py) | J21、J22、J23、J24、J25、J26、J27、J28、X3 | 14 | 0 | 14 | `f0fa3ff` |
+| 6 | [一项一个主体及全部并存原因](../../../apps/maintenance/tests/test_joint_items.py) | J37、J38、J39、J40、X4 | 11 | 0 | 11 | `d21c160` |
+| 7 | [专项质量、五层统计和影响索引](../../../apps/maintenance/tests/test_joint_summary.py) | J41、J42、J43、J45、J46 | 15 | 0 | 15 | `620a3f2` |
+| 8 | [整体标题与多异常保留](../../../apps/maintenance/tests/test_joint_report.py) | J47、J48、P01、P02、P03、P04、P05、P06、P07、P08、P09、P10、P11、P12 | 20 | 0 | 20 | `c9bedf4` |
+| 9 | [联合入口、历史和现有接口等价性](../../../apps/maintenance/tests/test_asset_plan_candidates.py) | J01、J02、J03、J49、J50、J51、J52、R04、R07 | 12 | 0 | 12 | `824ca7c` |
+| 10 | [业务只读与调用方事务所有权](../../../apps/maintenance/tests/test_joint_transactions.py) | R01、R02、R03、R05、R06、X5 | 7 | 0 | 7 | `7406a0e` |
+| 11 | [单次真实交错提交](../../../apps/maintenance/tests/test_joint_races.py) | C01×6、C02×6、C03×12、C04×6、C05×6、C06×6、C07×12、C08×12、C09×6、C10×9、C11×18、C12×9、C13×3、C14×3、C15×6、C16×6 | 0 | 126 | 126 | `e83969f` |
+| 12 | [真实中间值、整份重读与候选隔离](../../../apps/maintenance/tests/test_joint_retries.py) | F1×6、F2×4、F3×3、F4×3、F5×3、F6×18、F7×3、F8×3、F9、F10、F11×2、F12×6 | 2 | 51 | 53 | `4e94651` |
+
+**R08 发现集对账。** 从两库全量日志提取模块、类、方法组成的完整名称，逐条比对结果及跳过理由。两库无重复、无缺项、无共同跳过。与 `bb9664d` 的 SQLite 基线和上阶段实际合并 `5155d72` 的 PostgreSQL 全量逐项比较，原 1,533 项全部保留，原结果和跳过原因均相同。新增 167 个测试方法定义，继承展开后为 305 个不同的完整测试名，PostgreSQL 全部通过。J、P、C、F、R 分别为 52、12、16、12、8 组，合计 100 组。前 99 组和 X1–X5 均在相应模块找到实际执行记录。R08 使用全量日志独立核对，未把它计入 Django 测试。未发现漏跑的计划变体。
+
+- C01–C16 覆盖独立快照、已有事务、手动事务。每种模式含厂家 20、无厂家 18、零资料 4，共 126 项，含 48 个基本组合。C03 建稿并配置、C07 切换到每班、C08 更正豁免、C11 退回另设方法。按写方独立连接、提交回调、读方实际证据及前后整份对照确认交错。断开写入的反例使 126 项全部失败。
+- F1–F12 共 53 项，独立快照 13、已有事务 19、手动事务 19，另有两库均执行的 F9、F10。逐名复核 179 个 C、F 用例。两轮变化后按路径返回 `activation_gaps_changed` 或 `documents_changed`，不拼接跨轮结果。R05 在稳定和强制重读时均比较 1 行与 1,000 行，R07 的受控异常另由真实交错和调用方事务测试补证。
+- R04 穷举 16 种提交组合。J46 的设备 A 已交 3 类，5 条可信明细中 4 条有需求。7 个需求已交 6 个，缺 1 个。五档明细数为 2／1／0／0／1。厂家问题 1 项、排班提示 2 项、未交需求 1 项，去重后影响 M02、M03、O01 三条。正式内部 0、外部 12、涉及 5 条，保持原值。
+- 设计第 12 节五项细则分别落在 J18／J44 的缺字段判断，J25／J41 的同一日历证据去重，J22／P08 的引用和有效表头判定，J21／J24 的归属日越界与范围内缺行，J47 的全排除且豁免证据受损。J51 验证格式 1 快照、摘要、决定与旧报告，J52 核对四类原生报告，R07 核对五个既有入口。
+
+### 审查修正
+
+- 任务 4 在 `9f2ef8e` 后补充失败用例。`6b13a1a` 使班次多条命中、归属日冲突和干扰记录分别引用各自的位置和建议。相关 48 项回归通过。
+- 整分支独立审查覆盖 `8035eaa..4e94651`。发现厂家同页机型去首尾空白后重复时，联合提示集合可能漏掉厂家类别。仅重复及另行缺少必填依据两个子例均先复现失败。`57611ef` 读取原生 `duplicate_member`，保留两处成员位置，按类别只计一次提示。两例分别为第 5、3 档，后者同时计质量问题和提示。
+- 同次修正三条测试建议。任务 1 在调用前复制原输入，任务 5 在班次开始、班中、结束分别核实休息日及提示类型，任务 10 按所请求类别断言专项存在与行数。独立复审确认四项全部解决，无新增问题。
+
+### 双库全量验收
+
+执行上文的专项命令和 R08 命令块。实施前另跑 10 个既有模块，SQLite 79 项全部通过（18.771 秒）。`./scripts/codex-check` 返回 PASS，`git diff --check f54f12a HEAD` 无输出。两库 `manage.py check` 均为 0 个问题，`makemigrations --check --dry-run` 均为 `No changes detected`。下表各命令均退出 0，无失败或错误。
+
+| 提交 | 校验范围与命令 | 发现 | 通过 | 跳过 | 用时（秒） |
+|---|---|---:|---:|---:|---:|
+| `bb9664d` | SQLite 基线 `p21_tests` | 1,533 | 1,246 | 287 | 100.108 |
+| `4e94651` | SQLite 12 模块 `p21_tests "${P21_MODULES[@]}"` | 304 | 127 | 177 | 25.260 |
+| `4e94651` | PostgreSQL 12 模块 `p21_pg_tests "${P21_MODULES[@]}"` | 304 | 304 | 0 | 141.367 |
+| `57611ef` 对应代码 | SQLite `p21_tests joint_input joint_cross joint_summary joint_transactions` | 40 | 40 | 0 | 9.746 |
+| `57611ef` | PostgreSQL `p21_pg_tests joint_input joint_cross joint_summary joint_transactions` | 40 | 40 | 0 | 19.556 |
+| `57611ef` | 内存 SQLite 全量 `p21_tests` | 1,838 | 1,374 | 464 | 127.224 |
+| `57611ef` | PostgreSQL 16.15 全量 `p21_pg_tests` | 1,838 | 1,837 | 1 | 417.045 |
+
+SQLite 保留原 287 项 PostgreSQL 专用跳过，另跳过 126 项真实交错和 51 项并发重读。PostgreSQL 唯一跳过的是 `test_apply_rejects_sqlite_without_bypassing_vendor_guard`，已在 SQLite 通过。两个私有实例分别启动并通过冒烟检查，仅监听私有 Unix 套接字。每次测试释放测试库，专项实例停机后才新建全量实例。两次停机均确认 PID 文件和套接字消失。全量验收前后 SHA 相同，工作树干净。
+
+**适用边界。** 本次只使用合成资料。已有事务按调用方可见性核对，未观察到的瞬时变化无法据此认定。现场仍须核实真实日历、排班、跨夜归属、厂家原件及台账、信号来源和触发复位规则。候选结果不消除正式待核，不授权批准、生效或派工。
